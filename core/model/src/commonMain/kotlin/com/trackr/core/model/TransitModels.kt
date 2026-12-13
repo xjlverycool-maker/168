@@ -460,6 +460,15 @@ data class TimetableSegment(
 )
 
 /**
+ * 时刻表附带的线路信息（票价、运营时间、里程等）
+ */
+@Serializable
+data class TimetableSummary(
+    val title: String,
+    val content: String // 多段时用换行分隔
+)
+
+/**
  * 始发站发车时刻表（含今日预测与昨日实际班次回落）
  */
 @Serializable
@@ -471,6 +480,7 @@ data class LineTimetable(
     val todayDepartures: List<String> = emptyList(),
     val yesterdayDepartures: List<String> = emptyList(),
     val segments: List<TimetableSegment> = emptyList(),
+    val summaries: List<TimetableSummary> = emptyList(),
     val depDesc: String = ""
 )
 

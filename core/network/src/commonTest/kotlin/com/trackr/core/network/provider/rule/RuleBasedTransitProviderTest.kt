@@ -5,6 +5,7 @@ import com.trackr.core.model.BusLineDirection
 import com.trackr.core.model.CustomSourceConfig
 import com.trackr.core.model.CustomSourceMode
 import com.trackr.core.model.LineOperatingState
+import com.trackr.core.model.TimetableSummary
 import com.trackr.core.model.TransitCity
 import com.trackr.core.network.provider.custom.CustomTransitProvider
 import com.trackr.core.network.provider.custom.DataSourceNotConfiguredException
@@ -164,6 +165,16 @@ class RuleBasedTransitProviderTest {
               "request": { "method": "GET", "url": "{{baseUrl}}/timetable?line={{line.lineId|url}}" },
               "nextDeparture": "$.next",
               "todayDeparturesPath": "$.today[*]",
+              "summaries": {
+                "itemsPath": "$.info[*]",
+                "title": "$.label",
+                "content": "$.text",
+                "details": {
+                  "itemsPath": "$.periods[*]",
+                  "title": "$.season",
+                  "content": "$.range"
+                }
+              },
               "depDesc": "$.desc"
             }
           }
@@ -234,7 +245,23 @@ class RuleBasedTransitProviderTest {
                     MockReply("""{ "stops": [{ "id": "s1", "name": "北站", "lat": $gcjLat, "lng": $gcjLng }] }""")
                 }
                 "/api/geo" -> MockReply("""{ "city": "上海", "district": "黄浦区" }""")
-                "/api/timetable" -> MockReply("""{ "next": "08:15", "today": ["08:00", "08:15"], "desc": "间隔15分钟" }""")
+                "/api/timetable" -> MockReply(
+                    """
+                    {
+                      "next": "08:15",
+                      "today": ["08:00", "08:15"],
+                      "info": [
+                        { "label": "票价", "text": "2元" },
+                        { "label": "运营时间", "periods": [
+                          { "season": "冬季", "range": "06:00~20:00" },
+                          { "season": "夏季", "range": "06:00~21:00" }
+                        ] },
+                        { "label": "发车时间", "link": "https://example.org/forecast" }
+                      ],
+                      "desc": "间隔15分钟"
+                    }
+                    """.trimIndent()
+                )
                 else -> error("unexpected path: ${req.encodedPath}")
             }
         }
@@ -283,6 +310,14 @@ class RuleBasedTransitProviderTest {
         val tt = provider.getTimetable(shanghai, BusLineDirection("49-0", "49路", startStop = "北站", endStop = "南站"))
         assertEquals("08:15", tt.nextDeparture)
         assertEquals(listOf("08:00", "08:15"), tt.todayDepartures)
+        // 只有链接、没有正文的条目被过滤掉；运营时间的子条目拼成多行
+        assertEquals(
+            listOf(
+                TimetableSummary("票价", "2元"),
+                TimetableSummary("运营时间", "冬季 06:00~20:00\n夏季 06:00~21:00")
+            ),
+            tt.summaries
+        )
     }
 
     @Test

@@ -631,5 +631,26 @@ data class TimetableEndpoint(
     val todayDeparturesPath: String? = null,
     val yesterdayDeparturesPath: String? = null,
     val depDesc: FieldRule? = null,
-    val segments: TimetableSegmentMapping? = null
+    val segments: TimetableSegmentMapping? = null,
+    /** 线路信息（票价、运营时间、里程等）：每项渲染为「标题 + 正文」，正文为空的不显示 */
+    val summaries: TimetableSummaryMapping? = null
+)
+
+@Serializable
+data class TimetableSummaryMapping(
+    /** 本层的命名中间值：先按字段规则算出来，再给本层和下层的 `template` 用 */
+    val vars: Map<String, FieldRule> = emptyMap(),
+    val itemsPath: String,
+    val title: FieldRule? = null,
+    val content: FieldRule? = null,
+    /** 子条目（如运营时间按季节分段），每项渲染成「标题 正文」一行，接到正文后面 */
+    val details: TimetableSummaryDetailsMapping? = null
+)
+
+@Serializable
+data class TimetableSummaryDetailsMapping(
+    val vars: Map<String, FieldRule> = emptyMap(),
+    val itemsPath: String,
+    val title: FieldRule? = null,
+    val content: FieldRule? = null
 )

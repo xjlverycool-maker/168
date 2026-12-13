@@ -637,6 +637,18 @@ object RuleValidator {
                 checkField(seg.intervalTips, "endpoints.timetable.segments.intervalTips")
                 checkPath(seg.departuresPath, "endpoints.timetable.segments.departuresPath")
             }
+            tt.summaries?.let { sm ->
+                checkVars(sm.vars, "endpoints.timetable.summaries")
+                checkPath(sm.itemsPath, "endpoints.timetable.summaries.itemsPath")
+                checkField(sm.title, "endpoints.timetable.summaries.title")
+                checkField(sm.content, "endpoints.timetable.summaries.content")
+                sm.details?.let { dm ->
+                    checkVars(dm.vars, "endpoints.timetable.summaries.details")
+                    checkPath(dm.itemsPath, "endpoints.timetable.summaries.details.itemsPath")
+                    checkField(dm.title, "endpoints.timetable.summaries.details.title")
+                    checkField(dm.content, "endpoints.timetable.summaries.details.content")
+                }
+            }
         }
         eps.lines?.let { checkLinesList(it.lines, "endpoints.lines.lines") }
     }

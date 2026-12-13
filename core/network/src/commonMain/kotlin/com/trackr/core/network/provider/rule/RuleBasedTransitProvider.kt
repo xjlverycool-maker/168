@@ -17,6 +17,7 @@ import com.trackr.core.model.NearbyStopLineStatus
 import com.trackr.core.model.ProvinceCityCatalog
 import com.trackr.core.model.StandardCityCatalog
 import com.trackr.core.model.TimetableSegment
+import com.trackr.core.model.TimetableSummary
 import com.trackr.core.model.TransitCity
 import com.trackr.core.model.TransitSearchResult
 import com.trackr.core.network.provider.ITransitProvider
@@ -516,6 +517,30 @@ class RuleBasedTransitProvider(
                 )
             }
         }.orEmpty()
+        val summaries = endpoint.summaries?.let { sm ->
+            RuleJsonPath.selectAll(root, sm.itemsPath, RuleValidator.MAX_ITEMS).mapNotNull { el ->
+                val itemScope = scope.enter(el, sm.vars)
+                val sf = itemScope.on(el)
+                val title = sf.readString(sm.title, "").trim()
+                val details = sm.details?.let { dm ->
+                    RuleJsonPath.selectAll(el, dm.itemsPath, RuleValidator.MAX_ITEMS).mapNotNull { dEl ->
+                        val df = itemScope.enter(dEl, dm.vars).on(dEl)
+                        listOf(df.readString(dm.title, "").trim(), df.readString(dm.content, "").trim())
+                            .filter { it.isNotEmpty() }
+                            .joinToString(" ")
+                            .ifEmpty { null }
+                    }
+                }.orEmpty()
+                val content = (listOf(sf.readString(sm.content, "").trim()) + details)
+                    .filter { it.isNotEmpty() }
+                    .joinToString("\n")
+                if (title.isEmpty() || content.isEmpty()) {
+                    null
+                } else {
+                    TimetableSummary(title = title, content = content)
+                }
+            }
+        }.orEmpty()
         return LineTimetable(
             lineId = line.lineId,
             lineName = line.name,
@@ -524,6 +549,7 @@ class RuleBasedTransitProvider(
             todayDepartures = today,
             yesterdayDepartures = yesterday,
             segments = segments,
+            summaries = summaries,
             depDesc = rf.readString(endpoint.depDesc, "")
         )
     }
