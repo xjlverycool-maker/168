@@ -30,6 +30,11 @@
     <string name="line_timetable_planned">计划发车</string>
     <string name="line_timetable_today_count">今日预估班次表（共 %1$s 班）：</string>
     <string name="line_timetable_yesterday">昨日实际发车时刻（参考）：</string>
+    <string name="line_timetable_view_segments">按时段</string>
+    <string name="line_timetable_view_full">完整列表</string>
+    <string name="line_timetable_segment_count">%1$s 班</string>
+    <string name="line_timetable_no_departures">该时段暂无班次</string>
+    <string name="line_timetable_other_period">其他时段</string>
     <string name="line_detail_loading">正在连接实时公交数据…</string>
     <string name="line_detail_error">未获取到该线路信息</string>
     <string name="line_detail_reminder">定时提醒</string>
