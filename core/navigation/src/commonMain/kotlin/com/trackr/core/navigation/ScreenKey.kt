@@ -62,6 +62,10 @@ sealed interface ScreenKey : NavKey {
     @Serializable
     data object ThemeSettings : ScreenKey
 
+    /** 导入的主题方案（从 [ThemeSettings] 进来）：导入、导出、切换、删除 */
+    @Serializable
+    data object ThemeSchemes : ScreenKey
+
     /** 编辑一个定时提醒（§3.1「我的」页签子页，第 25 步） */
     @Serializable
     data class ReminderEdit(val reminderId: String) : ScreenKey

@@ -15,26 +15,27 @@ import java.io.ByteArrayOutputStream
 
 @Composable
 internal actual fun rememberJsonFilePicker(
-    onResult: (JsonFilePickResult) -> Unit
+    onResult: (JsonFilePickResult) -> Unit,
+    anyFileType: Boolean,
 ): (() -> Unit)? {
     val context = LocalContext.current
     val latestOnResult = rememberUpdatedState(onResult)
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
-        latestOnResult.value(readJsonFromUri(context, uri))
+        latestOnResult.value(readTextFromUri(context, uri, anyFileType))
     }
-    return remember(launcher) {
+    return remember(launcher, anyFileType) {
         {
             try {
-                launcher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                launcher.launch(if (anyFileType) arrayOf("*/*") else arrayOf("application/json", "text/plain", "*/*"))
             } catch (_: ActivityNotFoundException) {
-                latestOnResult.value(JsonFilePickResult.Error("无法打开系统文件选择器，请直接粘贴 JSON 规则"))
+                latestOnResult.value(JsonFilePickResult.Error(pickerUnavailableMessage(anyFileType)))
             }
         }
     }
 }
 
-private fun readJsonFromUri(context: Context, uri: Uri): JsonFilePickResult {
+private fun readTextFromUri(context: Context, uri: Uri, anyFileType: Boolean): JsonFilePickResult {
     return try {
         val displayName = queryDisplayName(context, uri)
         val input = context.contentResolver.openInputStream(uri)
@@ -49,7 +50,7 @@ private fun readJsonFromUri(context: Context, uri: Uri): JsonFilePickResult {
                 if (n < 0) break
                 total += n
                 if (total > maxBytes) {
-                    return JsonFilePickResult.Error("规则文件超过 ${maxBytes / 1024} KB 上限")
+                    return JsonFilePickResult.Error(tooLargeMessage(maxBytes, anyFileType))
                 }
                 out.write(buf, 0, n)
             }

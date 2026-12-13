@@ -24,6 +24,7 @@ val TrackrSavedStateConfiguration: SavedStateConfiguration = SavedStateConfigura
             subclass(ScreenKey.More.serializer())
             subclass(ScreenKey.About.serializer())
             subclass(ScreenKey.ThemeSettings.serializer())
+            subclass(ScreenKey.ThemeSchemes.serializer())
             subclass(ScreenKey.ReminderEdit.serializer())
             subclass(ScreenKey.AmapKey.serializer())
             subclass(ScreenKey.DataSource.serializer())

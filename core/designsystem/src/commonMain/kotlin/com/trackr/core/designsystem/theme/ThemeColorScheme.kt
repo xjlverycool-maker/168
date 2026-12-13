@@ -12,6 +12,7 @@ import com.trackr.core.model.SystemThemeSeed
 import com.trackr.core.model.ThemeColorSource
 import com.trackr.core.model.ThemeColorStyle
 import com.trackr.core.model.ThemeColors
+import com.trackr.core.model.ThemeRole
 
 @Immutable
 data class SystemThemeColors(
@@ -36,6 +37,8 @@ fun themeSeedColor(colors: ThemeColors, system: SystemThemeColors?): Color = whe
     ThemeColorSource.System -> system?.seed(colors.systemSeed) ?: Color(0xFF000000L or colors.preset.rgb.toLong())
     ThemeColorSource.Preset -> Color(0xFF000000L or colors.preset.rgb.toLong())
     ThemeColorSource.Custom -> Color(0xFF000000L or colors.normalized().customRgb.toLong())
+    ThemeColorSource.Imported -> colors.activeScheme()?.colors?.get(ThemeRole.Primary.key)?.let { Color(it) }
+        ?: Color(0xFF000000L or colors.preset.rgb.toLong())
 }
 
 /** The same MCU spec as the approved mockup; all nine styles use the actual palette algorithm. */
@@ -53,12 +56,14 @@ fun rememberThemeColorScheme(
     dark: Boolean,
     system: SystemThemeColors? = rememberSystemThemeColors(),
 ): ColorScheme {
+    val imported = colors.activeScheme()
     val seed = themeSeedColor(colors, system)
-    return remember(colors, dark, system, seed) {
-        if (colors.source == ThemeColorSource.System && colors.followSystem && system != null) {
-            if (dark) system.dark else system.light
-        } else {
-            generatedThemeColorScheme(seed, colors.style, dark)
+    return remember(colors, dark, system, seed, imported) {
+        when {
+            imported != null -> imported.toColorScheme()
+            colors.source == ThemeColorSource.System && colors.followSystem && system != null ->
+                if (dark) system.dark else system.light
+            else -> generatedThemeColorScheme(seed, colors.style, dark)
         }
     }
 }

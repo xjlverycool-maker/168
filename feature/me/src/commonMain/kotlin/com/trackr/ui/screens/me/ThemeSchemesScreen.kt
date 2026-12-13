@@ -1,0 +1,266 @@
+@file:OptIn(ExperimentalMaterial3Api::class)
+
+package com.trackr.ui.screens.me
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.dp
+import com.trackr.core.designsystem.resources.Res as DsRes
+import com.trackr.core.designsystem.resources.action_back
+import com.trackr.core.designsystem.resources.ic_back
+import com.trackr.core.designsystem.resources.ic_check
+import com.trackr.core.designsystem.theme.TrackrTheme
+import com.trackr.core.designsystem.theme.toColorScheme
+import com.trackr.core.model.ThemeScheme
+import org.jetbrains.compose.resources.stringResource
+import org.jetbrains.compose.resources.vectorResource
+
+/**
+ * 「导入的主题」页：导出当前主题成 JSON 模板（发给 AI 改色）、导入改好的文件或粘贴内容、
+ * 在保存的几套之间切换 / 导出 / 删除。
+ *
+ * @param current 当前生效的配色（页面层从 `MaterialTheme.colorScheme` 取），导出「当前主题」用
+ * @param canPickFile 平台能调起文件选择器
+ * @param canExport 平台能调起保存 / 分享
+ */
+@Composable
+fun ThemeSchemesScreen(
+    state: ThemeSchemesUiState,
+    current: ThemeScheme,
+    canPickFile: Boolean,
+    canExport: Boolean,
+    onEvent: (ThemeSchemesEvent) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val dimens = TrackrTheme.dimens
+    var pendingDelete by rememberSaveable { mutableStateOf<String?>(null) }
+
+    Scaffold(
+        modifier = modifier,
+        contentWindowInsets = WindowInsets.safeDrawing,
+        topBar = {
+            TopAppBar(
+                title = { Text("导入的主题") },
+                navigationIcon = {
+                    IconButton(onClick = { onEvent(ThemeSchemesEvent.Back) }) {
+                        Icon(vectorResource(DsRes.drawable.ic_back), stringResource(DsRes.string.action_back))
+                    }
+                },
+            )
+        },
+    ) { padding ->
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).testTag("theme_schemes"),
+            contentPadding = PaddingValues(dimens.cardPadding),
+            verticalArrangement = Arrangement.spacedBy(dimens.spaceL),
+        ) {
+            item("intro") {
+                Text(
+                    "导出当前主题成 JSON 模板，发给 AI 改色后再导入；也可以直接导入 aShellYou 的 .ashellyoucolorscheme 主题文件。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            item("current") {
+                CurrentThemeCard(current, canPickFile, canExport, onEvent)
+            }
+            state.notice?.let { notice ->
+                item("notice") {
+                    NoticeCard(notice, state.noticeIsError) { onEvent(ThemeSchemesEvent.DismissNotice) }
+                }
+            }
+            item("saved_header") {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("已保存的主题", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                    Text("${state.schemes.size} / ${ThemeScheme.MAX_SAVED}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            if (state.schemes.isEmpty()) {
+                item("empty") {
+                    Text("还没有导入的主题。", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            items(state.schemes, key = { it.id }) { scheme ->
+                SchemeCard(
+                    scheme = scheme,
+                    active = scheme.id == state.activeId,
+                    canExport = canExport,
+                    onApply = { onEvent(ThemeSchemesEvent.Apply(scheme.id)) },
+                    onExport = { onEvent(ThemeSchemesEvent.Export(scheme.id)) },
+                    onDelete = { pendingDelete = scheme.id },
+                )
+            }
+            item("hint") {
+                Text(
+                    "把导出的 JSON 发给 AI 时，可以顺带说明想要的背景色、按钮颜色、边框线条颜色和主要色调搭配，改完再导入。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+
+    if (state.pasteOpen) PasteDialog(state.pasteText, onEvent)
+
+    val deleting = state.schemes.firstOrNull { it.id == pendingDelete }
+    if (deleting != null) {
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            title = { Text("删除主题") },
+            text = { Text("删除「${deleting.name}」？想再用需要重新导入。") },
+            confirmButton = {
+                TextButton(onClick = { onEvent(ThemeSchemesEvent.Delete(deleting.id)); pendingDelete = null }) { Text("删除") }
+            },
+            dismissButton = { TextButton(onClick = { pendingDelete = null }) { Text("取消") } },
+        )
+    }
+}
+
+@Composable
+private fun CurrentThemeCard(
+    current: ThemeScheme,
+    canPickFile: Boolean,
+    canExport: Boolean,
+    onEvent: (ThemeSchemesEvent) -> Unit,
+) {
+    val dimens = TrackrTheme.dimens
+    val scheme = remember(current) { current.toColorScheme() }
+    OutlinedCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(dimens.cardPadding), verticalArrangement = Arrangement.spacedBy(dimens.spaceS)) {
+            Text("当前主题", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            SchemeSpecimen(scheme)
+            Text(current.name, style = MaterialTheme.typography.titleMedium)
+            Text(if (current.isDark) "深色" else "浅色", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(horizontalArrangement = Arrangement.spacedBy(dimens.spaceS)) {
+                FilledTonalButton(
+                    onClick = { onEvent(ThemeSchemesEvent.ExportCurrent) },
+                    enabled = canExport,
+                    modifier = Modifier.weight(1f).testTag("theme_export_current"),
+                ) { Text("导出") }
+                OutlinedButton(
+                    onClick = { onEvent(ThemeSchemesEvent.PickFile) },
+                    enabled = canPickFile,
+                    modifier = Modifier.weight(1f).testTag("theme_import_file"),
+                ) { Text("导入文件") }
+            }
+            TextButton(
+                onClick = { onEvent(ThemeSchemesEvent.OpenPaste) },
+                modifier = Modifier.fillMaxWidth().testTag("theme_import_paste"),
+            ) { Text("粘贴主题内容导入") }
+        }
+    }
+}
+
+@Composable
+private fun SchemeCard(
+    scheme: ThemeScheme,
+    active: Boolean,
+    canExport: Boolean,
+    onApply: () -> Unit,
+    onExport: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    val dimens = TrackrTheme.dimens
+    val colors = remember(scheme) { scheme.toColorScheme() }
+    OutlinedCard(
+        onClick = { if (!active) onApply() },
+        modifier = Modifier.fillMaxWidth().testTag("theme_scheme_${scheme.id}"),
+        border = BorderStroke(
+            if (active) 2.dp else 1.dp,
+            if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+        ),
+    ) {
+        Column(Modifier.padding(dimens.cardPadding), verticalArrangement = Arrangement.spacedBy(dimens.spaceS)) {
+            SchemeSpecimen(colors)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(scheme.name, style = MaterialTheme.typography.titleMedium)
+                    Text(if (scheme.isDark) "深色" else "浅色", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (active) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(dimens.spaceXs)) {
+                        Icon(vectorResource(DsRes.drawable.ic_check), null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                        Text("使用中", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                    }
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(dimens.spaceS)) {
+                TextButton(onClick = onExport, enabled = canExport, modifier = Modifier.testTag("theme_export_${scheme.id}")) { Text("导出") }
+                TextButton(onClick = onDelete, modifier = Modifier.testTag("theme_delete_${scheme.id}")) { Text("删除") }
+            }
+        }
+    }
+}
+
+/** 装饰性的配色小样：没有任何现成组件能代表一套缩小的配色。 */
+@Composable
+private fun SchemeSpecimen(scheme: ColorScheme) {
+    Surface(color = scheme.surface, shape = MaterialTheme.shapes.small, modifier = Modifier.fillMaxWidth()) {
+        Box(Modifier.height(64.dp).padding(8.dp)) {
+            Surface(color = scheme.secondaryContainer, shape = MaterialTheme.shapes.small, modifier = Modifier.fillMaxSize()) {
+                Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Box(Modifier.fillMaxWidth(0.5f).height(5.dp).background(scheme.onSecondaryContainer, MaterialTheme.shapes.small))
+                    Box(Modifier.width(40.dp).height(14.dp).background(scheme.primary, MaterialTheme.shapes.small))
+                }
+            }
+            Box(Modifier.align(Alignment.BottomEnd).padding(6.dp).size(18.dp).background(scheme.tertiary, MaterialTheme.shapes.small))
+        }
+    }
+}
+
+@Composable
+private fun NoticeCard(text: String, isError: Boolean, onDismiss: () -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth().testTag("theme_notice"),
+        colors = CardDefaults.cardColors(
+            containerColor = if (isError) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.secondaryContainer,
+            contentColor = if (isError) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSecondaryContainer,
+        ),
+    ) {
+        Row(Modifier.fillMaxWidth().padding(TrackrTheme.dimens.cardPadding), verticalAlignment = Alignment.CenterVertically) {
+            Text(text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+            TextButton(onClick = onDismiss) { Text("知道了") }
+        }
+    }
+}
+
+@Composable
+private fun PasteDialog(text: String, onEvent: (ThemeSchemesEvent) -> Unit) {
+    AlertDialog(
+        onDismissRequest = { onEvent(ThemeSchemesEvent.DismissPaste) },
+        title = { Text("粘贴主题内容") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { onEvent(ThemeSchemesEvent.PasteChanged(it)) },
+                    placeholder = { Text("{\"format\": \"trackr-theme\", …}") },
+                    minLines = 6,
+                    maxLines = 12,
+                    textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                    modifier = Modifier.fillMaxWidth().testTag("theme_paste_input"),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onEvent(ThemeSchemesEvent.ImportPasted) },
+                enabled = text.isNotBlank(),
+                modifier = Modifier.testTag("theme_paste_import"),
+            ) { Text("导入") }
+        },
+        dismissButton = { TextButton(onClick = { onEvent(ThemeSchemesEvent.DismissPaste) }) { Text("取消") } },
+    )
+}

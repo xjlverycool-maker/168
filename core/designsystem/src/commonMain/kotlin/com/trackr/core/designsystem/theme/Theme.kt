@@ -43,15 +43,17 @@ fun TrackrTheme(
     content: @Composable () -> Unit,
 ) {
     val tokens = tokensFor(uiMode)
+    // 导入的主题自带明暗：用上它时整应用的深浅跟着它走（系统栏图标、到站状态色都按它取）
+    val dark = themeColors?.activeScheme()?.takeIf { uiMode == UiMode.Standard }?.isDark ?: darkTheme
     val colorScheme = if (themeColors != null && uiMode == UiMode.Standard) {
-        rememberThemeColorScheme(themeColors, darkTheme)
-    } else tokens.colorScheme(darkTheme)
-    val trackrColors = tokens.colors(darkTheme)
+        rememberThemeColorScheme(themeColors, dark)
+    } else tokens.colorScheme(dark)
+    val trackrColors = tokens.colors(dark)
     val busColors = remember(trackrColors, colorScheme) { legacyBusColors(trackrColors, colorScheme) }
     val extendedColors = remember(trackrColors, colorScheme) { legacyExtendedColors(trackrColors, colorScheme) }
 
     CompositionLocalProvider(
-        LocalDarkTheme provides darkTheme,
+        LocalDarkTheme provides dark,
         LocalUiMode provides uiMode,
         LocalTrackrColors provides trackrColors,
         LocalTrackrDimens provides tokens.dimens,

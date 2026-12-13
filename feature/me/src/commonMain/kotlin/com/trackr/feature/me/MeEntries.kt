@@ -6,6 +6,8 @@ import com.trackr.ui.screens.me.ThemeSettingsViewModel
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.material3.MaterialTheme
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -13,8 +15,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.dropUnlessResumed
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
+import com.trackr.core.designsystem.theme.TrackrTheme
+import com.trackr.core.designsystem.theme.toThemeRoleColors
+import com.trackr.core.model.ThemeScheme
+import com.trackr.core.model.ThemeSchemeCodec
 import com.trackr.core.navigation.TrackrNavigator
 import com.trackr.core.navigation.ScreenKey
+import com.trackr.feature.me.resources.Res
+import com.trackr.feature.me.resources.theme_current
 import com.trackr.ui.screens.me.AboutEvent
 import com.trackr.ui.screens.me.AboutScreen
 import com.trackr.ui.screens.me.AboutViewModel
@@ -36,6 +44,13 @@ import com.trackr.ui.screens.me.rememberBackgroundLocationRequester
 import com.trackr.ui.screens.me.ReminderEditEvent
 import com.trackr.ui.screens.me.ReminderEditScreen
 import com.trackr.ui.screens.me.ReminderEditViewModel
+import com.trackr.ui.screens.me.ThemeExportResult
+import com.trackr.ui.screens.me.ThemeSchemesEvent
+import com.trackr.ui.screens.me.ThemeSchemesScreen
+import com.trackr.ui.screens.me.ThemeSchemesViewModel
+import com.trackr.ui.screens.me.exportFileName
+import com.trackr.ui.screens.me.rememberThemeExporter
+import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.parameter.parametersOf
 
@@ -71,9 +86,18 @@ fun EntryProviderScope<NavKey>.meEntries(navigator: TrackrNavigator) {
         val viewModel: ThemeSettingsViewModel = koinViewModel()
         val state by viewModel.uiState.collectAsStateWithLifecycle()
         val back = dropUnlessResumed { navigator.popChildPage() }
+        val openSchemes = dropUnlessResumed { navigator.open(ScreenKey.ThemeSchemes) }
         ThemeSettingsScreen(state = state, onEvent = { event ->
-            if (event == ThemeSettingsEvent.Back) back() else viewModel.onEvent(event)
+            when (event) {
+                ThemeSettingsEvent.Back -> back()
+                ThemeSettingsEvent.OpenSchemes -> openSchemes()
+                else -> viewModel.onEvent(event)
+            }
         })
+    }
+
+    entry<ScreenKey.ThemeSchemes> {
+        ThemeSchemesRoute(viewModel = koinViewModel(), navigator = navigator)
     }
 
     entry<ScreenKey.About> {
@@ -203,14 +227,17 @@ private fun DataSourceRoute(viewModel: DataSourceViewModel, navigator: TrackrNav
 private fun RuleImportRoute(viewModel: RuleImportViewModel, navigator: TrackrNavigator) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val back = dropUnlessResumed { navigator.popChildPage() }
-    val filePicker = rememberJsonFilePicker { result ->
-        viewModel.onEvent(
-            when (result) {
-                is JsonFilePickResult.Content -> RuleImportEvent.FileLoaded(result.text, result.displayName)
-                is JsonFilePickResult.Error -> RuleImportEvent.FileFailed(result.message)
-            }
-        )
-    }
+    // 必须用具名参数：anyFileType（带默认值）在参数表末尾，尾随 lambda 会被当成它
+    val filePicker = rememberJsonFilePicker(
+        onResult = { result ->
+            viewModel.onEvent(
+                when (result) {
+                    is JsonFilePickResult.Content -> RuleImportEvent.FileLoaded(result.text, result.displayName)
+                    is JsonFilePickResult.Error -> RuleImportEvent.FileFailed(result.message)
+                }
+            )
+        },
+    )
 
     // 导入完回「数据源」页（提示在那边显示）
     LaunchedEffect(state.closed) {
@@ -245,6 +272,56 @@ private fun AboutRoute(viewModel: AboutViewModel, navigator: TrackrNavigator) {
         state = state,
         onEvent = { event ->
             if (event == AboutEvent.Back) back() else viewModel.onEvent(event)
+        }
+    )
+}
+
+@Composable
+private fun ThemeSchemesRoute(viewModel: ThemeSchemesViewModel, navigator: TrackrNavigator) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val back = dropUnlessResumed { navigator.popChildPage() }
+    val filePicker = rememberJsonFilePicker(
+        anyFileType = true,
+        onResult = { result ->
+            viewModel.onEvent(
+                when (result) {
+                    is JsonFilePickResult.Content -> ThemeSchemesEvent.FileLoaded(result.text, result.displayName)
+                    is JsonFilePickResult.Error -> ThemeSchemesEvent.FileFailed(result.message)
+                }
+            )
+        },
+    )
+    val exporter = rememberThemeExporter { result ->
+        viewModel.onEvent(
+            when (result) {
+                ThemeExportResult.Saved -> ThemeSchemesEvent.ShowNotice("已导出主题文件")
+                is ThemeExportResult.Failed -> ThemeSchemesEvent.ShowNotice(result.message, isError = true)
+            }
+        )
+    }
+
+    // 导出「当前主题」：导出的是界面此刻真正生效的配色（导入方案缺的色由主色补齐后也在这里）
+    val currentName = state.schemes.firstOrNull { it.id == state.activeId }?.name ?: stringResource(Res.string.theme_current)
+    val isDark = TrackrTheme.isDark
+    val roleColors = MaterialTheme.colorScheme.toThemeRoleColors()
+    val current = remember(roleColors, isDark, currentName) {
+        ThemeScheme(id = "", name = currentName, isDark = isDark, colors = roleColors)
+    }
+
+    ThemeSchemesScreen(
+        state = state,
+        current = current,
+        canPickFile = filePicker != null,
+        canExport = exporter != null,
+        onEvent = { event ->
+            when (event) {
+                ThemeSchemesEvent.Back -> back()
+                ThemeSchemesEvent.PickFile -> filePicker?.invoke()
+                ThemeSchemesEvent.ExportCurrent -> exporter?.invoke(current.exportFileName(), ThemeSchemeCodec.export(current))
+                is ThemeSchemesEvent.Export -> state.schemes.firstOrNull { it.id == event.id }
+                    ?.let { exporter?.invoke(it.exportFileName(), ThemeSchemeCodec.export(it)) }
+                else -> viewModel.onEvent(event)
+            }
         }
     )
 }

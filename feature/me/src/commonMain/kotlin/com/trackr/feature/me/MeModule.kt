@@ -1,6 +1,7 @@
 package com.trackr.feature.me
 
 import com.trackr.ui.screens.me.ThemeSettingsViewModel
+import com.trackr.ui.screens.me.ThemeSchemesViewModel
 import com.trackr.core.data.repository.PendingRuleImportHolder
 import com.trackr.core.domain.platform.AppVersionInfo
 import com.trackr.core.navigation.ScreenKey
@@ -59,6 +60,7 @@ val meModule = module {
         )
     }
     viewModel { ThemeSettingsViewModel(settings = get()) }
+    viewModel { ThemeSchemesViewModel(settings = get()) }
     viewModel { AmapKeyViewModel(amapKeys = get(), signingInfo = get(), defaults = get(), notices = get()) }
     viewModel {
         val version = getOrNull<AppVersionInfo>() ?: AppVersionInfo(1, "0.0.1")

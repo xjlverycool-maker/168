@@ -22,32 +22,34 @@ import platform.UIKit.UIDocumentPickerViewController
 import platform.UIKit.UIViewController
 import platform.UIKit.UIWindow
 import platform.UIKit.UIWindowScene
+import platform.UniformTypeIdentifiers.UTTypeData
 import platform.UniformTypeIdentifiers.UTTypeJSON
 import platform.UniformTypeIdentifiers.UTTypePlainText
 import platform.darwin.NSObject
 
 @Composable
 internal actual fun rememberJsonFilePicker(
-    onResult: (JsonFilePickResult) -> Unit
+    onResult: (JsonFilePickResult) -> Unit,
+    anyFileType: Boolean,
 ): (() -> Unit)? {
     val latestOnResult = rememberUpdatedState(onResult)
     var activeDelegate by remember { mutableStateOf<IosJsonPickerDelegate?>(null) }
     DisposableEffect(Unit) {
         onDispose { activeDelegate = null }
     }
-    return remember {
+    return remember(anyFileType) {
         {
             val presenter = findTopViewController()
             if (presenter == null) {
-                latestOnResult.value(JsonFilePickResult.Error("无法打开系统文件选择器，请直接粘贴 JSON 规则"))
+                latestOnResult.value(JsonFilePickResult.Error(pickerUnavailableMessage(anyFileType)))
             } else {
-                val delegate = IosJsonPickerDelegate { result ->
+                val delegate = IosJsonPickerDelegate(anyFileType) { result ->
                     activeDelegate = null
                     if (result != null) latestOnResult.value(result)
                 }
                 activeDelegate = delegate
                 val picker = UIDocumentPickerViewController(
-                    forOpeningContentTypes = listOf(UTTypeJSON, UTTypePlainText),
+                    forOpeningContentTypes = if (anyFileType) listOf(UTTypeJSON, UTTypePlainText, UTTypeData) else listOf(UTTypeJSON, UTTypePlainText),
                     asCopy = true
                 )
                 picker.allowsMultipleSelection = false
@@ -59,6 +61,7 @@ internal actual fun rememberJsonFilePicker(
 }
 
 private class IosJsonPickerDelegate(
+    private val anyFileType: Boolean,
     private val onFinish: (JsonFilePickResult?) -> Unit
 ) : NSObject(), UIDocumentPickerDelegateProtocol {
 
@@ -77,7 +80,7 @@ private class IosJsonPickerDelegate(
             if (data == null) {
                 JsonFilePickResult.Error("无法读取所选文件")
             } else if (data.length.toLong() > RuleValidator.MAX_RULE_BYTES.toLong()) {
-                JsonFilePickResult.Error("规则文件超过 ${RuleValidator.MAX_RULE_BYTES / 1024} KB 上限")
+                JsonFilePickResult.Error(tooLargeMessage(RuleValidator.MAX_RULE_BYTES, anyFileType))
             } else {
                 val text = NSString.create(data = data, encoding = NSUTF8StringEncoding)?.toString()
                 if (text.isNullOrBlank()) {
@@ -99,7 +102,7 @@ private class IosJsonPickerDelegate(
     }
 }
 
-private fun findTopViewController(): UIViewController? {
+internal fun findTopViewController(): UIViewController? {
     val scenes = UIApplication.sharedApplication.connectedScenes
     val windowScene = scenes.firstOrNull { it is UIWindowScene } as? UIWindowScene
     val windows = windowScene?.windows ?: return null

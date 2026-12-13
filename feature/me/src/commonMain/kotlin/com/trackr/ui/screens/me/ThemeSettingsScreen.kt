@@ -58,6 +58,7 @@ fun ThemeSettingsScreen(
     val dimens = TrackrTheme.dimens
     val colors = state.colors
     val nativeSystem = colors.source == ThemeColorSource.System && colors.followSystem && systemColors != null
+    val importedActive = colors.source == ThemeColorSource.Imported
     val seed = themeSeedColor(colors, systemColors)
     val enabled = !state.elderMode
     val styleName = stringResource(styleLabel(colors.style))
@@ -65,6 +66,7 @@ fun ThemeSettingsScreen(
         ThemeColorSource.System -> stringResource(if (nativeSystem) Res.string.theme_follow else systemSeedLabel(colors.systemSeed))
         ThemeColorSource.Preset -> stringResource(seedLabel(colors.preset))
         ThemeColorSource.Custom -> stringResource(Res.string.theme_custom)
+        ThemeColorSource.Imported -> colors.activeScheme()?.name ?: stringResource(Res.string.theme_imported)
     }
 
     Scaffold(
@@ -88,7 +90,7 @@ fun ThemeSettingsScreen(
         ) {
             item("preview") {
                 Column(verticalArrangement = Arrangement.spacedBy(dimens.spaceM)) {
-                    Text(if (nativeSystem) seedName else "$seedName · $styleName", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(if (nativeSystem || importedActive) seedName else "$seedName · $styleName", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     ThemePreview()
                 }
             }
@@ -99,11 +101,13 @@ fun ThemeSettingsScreen(
                             SegmentedButton(
                                 selected = state.mode == mode,
                                 onClick = { onEvent(ThemeSettingsEvent.SetMode(mode)) },
+                                enabled = !importedActive,
                                 shape = SegmentedButtonDefaults.itemShape(index, ThemeMode.entries.size),
                                 modifier = Modifier.testTag("theme_mode_${mode.name}"),
                             ) { Text(stringResource(modeLabel(mode))) }
                         }
                     }
+                    if (importedActive) Text(stringResource(Res.string.theme_imported_mode), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             if (state.elderMode) item("elder_notice") {
@@ -160,6 +164,10 @@ fun ThemeSettingsScreen(
                         ThemeColorSource.Custom -> CustomColorField(colors.customRgb, enabled) {
                             onEvent(ThemeSettingsEvent.SetCustomColor(it))
                         }
+                        ThemeColorSource.Imported -> Text(
+                            text = colors.activeScheme()?.name ?: stringResource(Res.string.theme_imported_empty),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
                     }
                 }
             }
@@ -172,7 +180,7 @@ fun ThemeSettingsScreen(
                         Text(stringResource(Res.string.theme_style_managed_desc), style = MaterialTheme.typography.bodySmall)
                     }
                 }
-            } else item("style") {
+            } else if (!importedActive) item("style") {
                 ThemeSection(stringResource(Res.string.theme_style), styleName) {
                     BoxWithConstraints {
                         val columns = if (maxWidth >= 300.dp && !state.elderMode) 3 else 2
@@ -191,6 +199,15 @@ fun ThemeSettingsScreen(
                         }
                     }
                     Text(stringResource(styleDescription(colors.style)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            item("imported") {
+                ThemeSection(stringResource(Res.string.theme_imported_title), "${colors.schemes.size} / ${ThemeScheme.MAX_SAVED}") {
+                    Text(stringResource(Res.string.theme_imported_desc), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    OutlinedButton(
+                        onClick = { onEvent(ThemeSettingsEvent.OpenSchemes) },
+                        modifier = Modifier.fillMaxWidth().testTag("theme_open_schemes"),
+                    ) { Text(stringResource(Res.string.theme_imported_manage)) }
                 }
             }
             item("saved") {
@@ -358,6 +375,7 @@ private fun sourceLabel(source: ThemeColorSource): StringResource = when (source
     ThemeColorSource.System -> Res.string.theme_system
     ThemeColorSource.Preset -> Res.string.theme_preset
     ThemeColorSource.Custom -> Res.string.theme_custom
+    ThemeColorSource.Imported -> Res.string.theme_imported
 }
 private fun seedLabel(seed: ThemeSeed): StringResource = when (seed) {
     ThemeSeed.Blue -> Res.string.theme_blue

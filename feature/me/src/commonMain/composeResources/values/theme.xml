@@ -6,6 +6,13 @@
     <string name="theme_system">系统颜色</string>
     <string name="theme_preset">预设颜色</string>
     <string name="theme_custom">自定义</string>
+    <string name="theme_imported">导入主题</string>
+    <string name="theme_current">当前主题</string>
+    <string name="theme_imported_title">导入的主题</string>
+    <string name="theme_imported_desc">导出当前主题成 JSON 模板，发给 AI 改色后再导入；可以保存多套，随时切换。</string>
+    <string name="theme_imported_manage">导入 / 管理</string>
+    <string name="theme_imported_empty">还没有导入的主题</string>
+    <string name="theme_imported_mode">导入的主题自带明暗；想换明暗，先换回其他颜色来源</string>
     <string name="theme_follow">原样跟随系统</string>
     <string name="theme_follow_desc">使用系统当前的完整配色</string>
     <string name="theme_system_pick">也可以选择一种系统颜色，自由搭配风格</string>

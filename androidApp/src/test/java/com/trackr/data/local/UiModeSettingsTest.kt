@@ -5,6 +5,7 @@ import com.trackr.core.model.ThemeSeed
 import com.trackr.core.model.ThemeColorStyle
 import com.trackr.core.model.ThemeColorSource
 import com.trackr.core.model.ThemeColors
+import com.trackr.core.model.ThemeScheme
 import android.app.Application
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
@@ -215,14 +216,7 @@ class UiModeSettingsTest {
     fun themeColors_surviveReopeningBothStoresWithAllChoices() = runBlocking {
         for (legacy in listOf(false, true)) {
             for (source in ThemeColorSource.entries) {
-                val choice = ThemeColors(
-                    source = source,
-                    preset = ThemeSeed.Teal,
-                    customRgb = 0xCF304A,
-                    style = ThemeColorStyle.Fidelity,
-                    systemSeed = SystemThemeSeed.Tertiary,
-                    followSystem = false,
-                )
+                val choice = choiceOf(source)
                 val first = repo(open(forceLegacy = legacy))
                 first.setThemeColors(choice)
                 first.flushWrites()
@@ -231,6 +225,29 @@ class UiModeSettingsTest {
                 closeAll()
             }
         }
+    }
+
+    /** 导入来源得带上一套方案才存得住：没有方案的导入来源会被 normalized() 退回预设颜色 */
+    private fun choiceOf(source: ThemeColorSource) = ThemeColors(
+        source = source,
+        preset = ThemeSeed.Teal,
+        customRgb = 0xCF304A,
+        style = ThemeColorStyle.Fidelity,
+        systemSeed = SystemThemeSeed.Tertiary,
+        followSystem = false,
+    ).let { base ->
+        if (source != ThemeColorSource.Imported) base
+        else base.copy(
+            schemes = listOf(
+                ThemeScheme(
+                    id = "night",
+                    name = "夜间",
+                    isDark = true,
+                    colors = mapOf("primary" to 0xFFB69AE0.toInt(), "background" to 0xFF17121F.toInt()),
+                )
+            ),
+            schemeId = "night",
+        )
     }
 
     @Test

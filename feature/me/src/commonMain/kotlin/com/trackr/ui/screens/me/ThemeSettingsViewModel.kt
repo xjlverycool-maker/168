@@ -22,6 +22,7 @@ data class ThemeSettingsUiState(
 
 sealed interface ThemeSettingsEvent {
     data object Back : ThemeSettingsEvent
+    data object OpenSchemes : ThemeSettingsEvent
     data class SetMode(val mode: ThemeMode) : ThemeSettingsEvent
     data class SetSource(val source: ThemeColorSource) : ThemeSettingsEvent
     data class SetPreset(val preset: ThemeSeed) : ThemeSettingsEvent
@@ -44,9 +45,9 @@ class ThemeSettingsViewModel(private val settings: SettingsRepository) : ViewMod
         // Read the repository, not the asynchronously combined UI state: rapid taps must retain every choice.
         val colors = settings.themeColors.value
         when (event) {
-            ThemeSettingsEvent.Back -> Unit
+            ThemeSettingsEvent.Back, ThemeSettingsEvent.OpenSchemes -> Unit
             is ThemeSettingsEvent.SetMode -> settings.setThemeMode(event.mode)
-            is ThemeSettingsEvent.SetSource -> settings.setThemeColors(colors.copy(source = event.source))
+            is ThemeSettingsEvent.SetSource -> setSource(colors, event.source)
             is ThemeSettingsEvent.SetPreset -> settings.setThemeColors(colors.copy(preset = event.preset))
             is ThemeSettingsEvent.SetStyle -> settings.setThemeColors(colors.copy(style = event.style))
             is ThemeSettingsEvent.SetSystemSeed -> settings.setThemeColors(colors.copy(systemSeed = event.seed, followSystem = false))
@@ -55,5 +56,17 @@ class ThemeSettingsViewModel(private val settings: SettingsRepository) : ViewMod
                 settings.setThemeColors(colors.copy(customRgb = event.rgb))
             }
         }
+    }
+
+    /** 切到「导入主题」时用回上次那套；一套都没导入过就保持原样（页面会提示去导入）。 */
+    private fun setSource(colors: ThemeColors, source: ThemeColorSource) {
+        if (source != ThemeColorSource.Imported) {
+            settings.setThemeColors(colors.copy(source = source))
+            return
+        }
+        val id = colors.schemeId?.takeIf { wanted -> colors.schemes.any { it.id == wanted } }
+            ?: colors.schemes.lastOrNull()?.id
+            ?: return
+        settings.setThemeColors(colors.copy(source = source, schemeId = id))
     }
 }

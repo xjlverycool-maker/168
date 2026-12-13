@@ -6,6 +6,13 @@
     <string name="theme_system">System</string>
     <string name="theme_preset">Presets</string>
     <string name="theme_custom">Custom</string>
+    <string name="theme_imported">Imported</string>
+    <string name="theme_current">Current theme</string>
+    <string name="theme_imported_title">Imported themes</string>
+    <string name="theme_imported_desc">Export the current theme as a JSON template, let AI recolor it, then import it back. Save several and switch anytime.</string>
+    <string name="theme_imported_manage">Import / manage</string>
+    <string name="theme_imported_empty">No imported themes yet</string>
+    <string name="theme_imported_mode">Imported themes bring their own light or dark mode. Switch back to another color source to change it.</string>
     <string name="theme_follow">Follow system colors</string>
     <string name="theme_follow_desc">Use the current system color scheme</string>
     <string name="theme_system_pick">Or choose a system color and customize its style</string>

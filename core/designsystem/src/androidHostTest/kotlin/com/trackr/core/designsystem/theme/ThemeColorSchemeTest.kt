@@ -82,4 +82,74 @@ class ThemeColorSchemeTest {
         assertEquals(ElderDarkColorScheme.primary, primary)
         assertEquals(Color.Black, background)
     }
+
+    @Test
+    fun importedSchemeIsUsedVerbatimAndDecidesPolarity() {
+        val scheme = ThemeScheme(
+            id = "night",
+            name = "夜间",
+            isDark = true,
+            colors = mapOf(
+                ThemeRole.Primary.key to 0xFFB69AE0.toInt(),
+                ThemeRole.Background.key to 0xFF17121F.toInt(),
+                ThemeRole.Outline.key to 0xFF938F99.toInt(),
+            ),
+        )
+        val colors = ThemeColors(source = ThemeColorSource.Imported, schemes = listOf(scheme), schemeId = scheme.id)
+        var primary = Color.Unspecified
+        var background = Color.Unspecified
+        var outline = Color.Unspecified
+        var surface = Color.Unspecified
+        var isDark = false
+        rule.setContent {
+            val schemeColors = rememberThemeColorScheme(colors, dark = false)
+            primary = schemeColors.primary
+            background = schemeColors.background
+            outline = schemeColors.outline
+            surface = schemeColors.surface
+            TrackrTheme(themeColors = colors, darkTheme = false) { isDark = TrackrTheme.isDark }
+        }
+        rule.waitForIdle()
+        assertEquals(Color(0xFFB69AE0.toInt()), primary)
+        assertEquals(Color(0xFF17121F.toInt()), background)
+        assertEquals(Color(0xFF938F99.toInt()), outline)
+        // 文件里没给的角色按方案自己的主色和深浅补齐
+        assertEquals(generatedThemeColorScheme(Color(0xFFB69AE0.toInt()), ThemeColorStyle.TonalSpot, true).surface, surface)
+        assertTrue(isDark)
+    }
+
+    @Test
+    fun savedSchemeStaysOutOfTheWayUntilTheImportedSourceIsSelected() {
+        val scheme = ThemeScheme(
+            id = "night",
+            name = "夜间",
+            isDark = true,
+            colors = mapOf(ThemeRole.Primary.key to 0xFFB69AE0.toInt()),
+        )
+        val saved = ThemeColors(preset = ThemeSeed.Teal, schemes = listOf(scheme), schemeId = scheme.id)
+        var primary = Color.Unspecified
+        rule.setContent { primary = rememberThemeColorScheme(saved, dark = false).primary }
+        rule.waitForIdle()
+        assertEquals(generatedThemeColorScheme(Color(0xFF00796B), ThemeColorStyle.TonalSpot, false).primary, primary)
+    }
+
+    @Test
+    fun elderModeKeepsItsOwnColorsEvenWithAnImportedSchemeSelected() {
+        val scheme = ThemeScheme(
+            id = "night",
+            name = "夜间",
+            isDark = true,
+            colors = mapOf(ThemeRole.Primary.key to 0xFFB69AE0.toInt()),
+        )
+        var primary = Color.Unspecified
+        rule.setContent {
+            TrackrTheme(
+                uiMode = UiMode.Elder,
+                darkTheme = false,
+                themeColors = ThemeColors(source = ThemeColorSource.Imported, schemes = listOf(scheme), schemeId = scheme.id),
+            ) { primary = MaterialTheme.colorScheme.primary }
+        }
+        rule.waitForIdle()
+        assertEquals(ElderLightColorScheme.primary, primary)
+    }
 }
