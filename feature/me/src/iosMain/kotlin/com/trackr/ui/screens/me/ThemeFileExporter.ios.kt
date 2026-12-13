@@ -31,7 +31,7 @@ internal actual fun rememberThemeExporter(
                     animated = true,
                     completion = null,
                 )
-                latestOnResult.value(ThemeExportResult.Saved)
+                latestOnResult.value(ThemeExportResult.Saved())
             }
         }
     }

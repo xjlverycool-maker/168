@@ -6,6 +6,7 @@ import com.trackr.ui.screens.me.ThemeSettingsViewModel
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.material3.MaterialTheme
 import androidx.lifecycle.Lifecycle
@@ -49,6 +50,7 @@ import com.trackr.ui.screens.me.ThemeSchemesEvent
 import com.trackr.ui.screens.me.ThemeSchemesScreen
 import com.trackr.ui.screens.me.ThemeSchemesViewModel
 import com.trackr.ui.screens.me.exportFileName
+import com.trackr.ui.screens.me.loadBuiltInThemes
 import com.trackr.ui.screens.me.rememberThemeExporter
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.viewmodel.koinViewModel
@@ -294,11 +296,13 @@ private fun ThemeSchemesRoute(viewModel: ThemeSchemesViewModel, navigator: Track
     val exporter = rememberThemeExporter { result ->
         viewModel.onEvent(
             when (result) {
-                ThemeExportResult.Saved -> ThemeSchemesEvent.ShowNotice("已导出主题文件")
+                is ThemeExportResult.Saved -> ThemeSchemesEvent.ShowNotice(result.location?.let { "已保存到 $it" } ?: "已导出主题文件")
                 is ThemeExportResult.Failed -> ThemeSchemesEvent.ShowNotice(result.message, isError = true)
             }
         )
     }
+    // 内置主题随包提供，读一次就缓存起来；读取失败不阻塞页面
+    val builtIns by produceState(emptyList<ThemeScheme>()) { value = loadBuiltInThemes() }
 
     // 导出「当前主题」：导出的是界面此刻真正生效的配色（导入方案缺的色由主色补齐后也在这里）
     val currentName = state.schemes.firstOrNull { it.id == state.activeId }?.name ?: stringResource(Res.string.theme_current)
@@ -311,6 +315,7 @@ private fun ThemeSchemesRoute(viewModel: ThemeSchemesViewModel, navigator: Track
     ThemeSchemesScreen(
         state = state,
         current = current,
+        builtIns = builtIns,
         canPickFile = filePicker != null,
         canExport = exporter != null,
         onEvent = { event ->

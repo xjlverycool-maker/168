@@ -136,6 +136,33 @@ class ThemeSchemesViewModelTest {
     }
 
     @Test
+    fun addingBuiltInSchemeSavesItAndReusesAnIdenticalEntry() = runTest(main.dispatcher) {
+        val settings = FakeSettingsRepository()
+        val vm = ThemeSchemesViewModel(settings)
+        val night = ThemeScheme(
+            id = "builtin-night",
+            name = "夜间",
+            isDark = true,
+            colors = mapOf(
+                ThemeRole.Primary.key to 0xFFB69AE0.toInt(),
+                ThemeRole.Background.key to 0xFF17121F.toInt(),
+            ),
+        )
+        vm.onEvent(ThemeSchemesEvent.AddBuiltIn(night))
+        testScheduler.runCurrent()
+        assertEquals(1, settings.themeColors.value.schemes.size)
+        assertEquals(ThemeColorSource.Imported, settings.themeColors.value.source)
+        assertEquals("builtin-night", settings.themeColors.value.schemeId)
+        assertTrue(vm.uiState.value.notice!!.contains("夜间"))
+
+        // 内容相同的另一条（比如之前从文件导入过同一套）：直接启用已有那条，不再新增
+        vm.onEvent(ThemeSchemesEvent.AddBuiltIn(night.copy(id = "imported-copy")))
+        testScheduler.runCurrent()
+        assertEquals(1, settings.themeColors.value.schemes.size)
+        assertEquals("builtin-night", settings.themeColors.value.schemeId)
+    }
+
+    @Test
     fun exportedFileNameDropsCharactersFilesystemsReject() {
         val scheme = ThemeScheme(id = "s", name = "a/b:c*d", isDark = false, colors = mapOf(ThemeRole.Primary.key to 0xFF000000.toInt()))
         assertEquals("a_b_c_d.json", scheme.exportFileName())

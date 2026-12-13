@@ -28,6 +28,7 @@ sealed interface ThemeSchemesEvent {
     data object PickFile : ThemeSchemesEvent
     data class FileLoaded(val text: String, val displayName: String?) : ThemeSchemesEvent
     data class FileFailed(val message: String) : ThemeSchemesEvent
+    data class AddBuiltIn(val scheme: ThemeScheme) : ThemeSchemesEvent
     data object OpenPaste : ThemeSchemesEvent
     data object DismissPaste : ThemeSchemesEvent
     data class PasteChanged(val text: String) : ThemeSchemesEvent
@@ -78,6 +79,7 @@ class ThemeSchemesViewModel(private val settings: SettingsRepository) : ViewMode
             is ThemeSchemesEvent.Export -> Unit
             is ThemeSchemesEvent.FileLoaded -> importScheme(colors, event.text, event.displayName)
             is ThemeSchemesEvent.FileFailed -> showNotice(event.message, isError = true)
+            is ThemeSchemesEvent.AddBuiltIn -> saveAndActivate(colors, event.scheme)
             ThemeSchemesEvent.OpenPaste -> local.update { it.copy(pasteOpen = true) }
             ThemeSchemesEvent.DismissPaste -> local.update { it.copy(pasteOpen = false) }
             is ThemeSchemesEvent.PasteChanged -> local.update { it.copy(pasteText = event.text) }
@@ -104,7 +106,12 @@ class ThemeSchemesViewModel(private val settings: SettingsRepository) : ViewMode
             local.update { it.copy(pasteOpen = false, notice = error.message ?: "导入失败", noticeIsError = true) }
             return
         }
-        val existing = colors.schemes.firstOrNull { it.name == parsed.name && it.isDark == parsed.isDark && it.colors == parsed.colors }
+        saveAndActivate(colors, parsed)
+    }
+
+    /** 导入 / 内置主题共用：已保存过的同款直接启用，没存过的入库并启用 */
+    private fun saveAndActivate(colors: ThemeColors, scheme: ThemeScheme) {
+        val existing = colors.schemes.firstOrNull { it.name == scheme.name && it.isDark == scheme.isDark && it.colors == scheme.colors }
         if (existing != null) {
             settings.setThemeColors(colors.copy(source = ThemeColorSource.Imported, schemeId = existing.id))
             imported("已启用保存的主题「${existing.name}」")
@@ -114,8 +121,8 @@ class ThemeSchemesViewModel(private val settings: SettingsRepository) : ViewMode
             showNotice("最多保存 ${ThemeScheme.MAX_SAVED} 套主题，请先删除一套", isError = true)
             return
         }
-        settings.setThemeColors(colors.copy(schemes = colors.schemes + parsed, source = ThemeColorSource.Imported, schemeId = parsed.id))
-        imported("已导入并启用「${parsed.name}」")
+        settings.setThemeColors(colors.copy(schemes = colors.schemes + scheme, source = ThemeColorSource.Imported, schemeId = scheme.id))
+        imported("已导入并启用「${scheme.name}」")
     }
 
     private fun applyScheme(colors: ThemeColors, id: String) {

@@ -5,6 +5,7 @@ package com.trackr.ui.screens.me
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -14,6 +15,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
@@ -23,15 +25,17 @@ import com.trackr.core.designsystem.resources.ic_back
 import com.trackr.core.designsystem.resources.ic_check
 import com.trackr.core.designsystem.theme.TrackrTheme
 import com.trackr.core.designsystem.theme.toColorScheme
+import com.trackr.core.model.ThemeRole
 import com.trackr.core.model.ThemeScheme
 import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.resources.vectorResource
 
 /**
  * 「导入的主题」页：导出当前主题成 JSON 模板（发给 AI 改色）、导入改好的文件或粘贴内容、
- * 在保存的几套之间切换 / 导出 / 删除。
+ * 在保存的几套之间切换 / 导出 / 删除；随 App 打包的 aShellYou 主题可一键添加。
  *
  * @param current 当前生效的配色（页面层从 `MaterialTheme.colorScheme` 取），导出「当前主题」用
+ * @param builtIns 内置的 aShellYou 主题（读取失败时为空，整块不显示）
  * @param canPickFile 平台能调起文件选择器
  * @param canExport 平台能调起保存 / 分享
  */
@@ -39,6 +43,7 @@ import org.jetbrains.compose.resources.vectorResource
 fun ThemeSchemesScreen(
     state: ThemeSchemesUiState,
     current: ThemeScheme,
+    builtIns: List<ThemeScheme> = emptyList(),
     canPickFile: Boolean,
     canExport: Boolean,
     onEvent: (ThemeSchemesEvent) -> Unit,
@@ -68,10 +73,24 @@ fun ThemeSchemesScreen(
         ) {
             item("intro") {
                 Text(
-                    "导出当前主题成 JSON 模板，发给 AI 改色后再导入；也可以直接导入 aShellYou 的 .ashellyoucolorscheme 主题文件。",
+                    "导出当前主题成 JSON 模板，发给 AI 改色后再导入；也可以直接导入 aShellYou 的 .ashellyoucolorscheme 主题文件。" +
+                        "导出的文件保存在 Download/zhuike_theme/aShellYouThemeFile/，导入文件时也会先打开这个文件夹。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+            if (builtIns.isNotEmpty()) {
+                item("builtin_header") {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("内置主题", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                        Text("${builtIns.size} 套", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                items(builtIns, key = { "builtin_${it.id}" }) { scheme ->
+                    val saved = state.schemes.any { sameScheme(it, scheme) }
+                    val active = saved && sameScheme(state.schemes.firstOrNull { it.id == state.activeId }, scheme)
+                    BuiltInRow(scheme, active, saved, onAdd = { onEvent(ThemeSchemesEvent.AddBuiltIn(scheme)) })
+                }
             }
             item("current") {
                 CurrentThemeCard(current, canPickFile, canExport, onEvent)
@@ -125,6 +144,54 @@ fun ThemeSchemesScreen(
             },
             dismissButton = { TextButton(onClick = { pendingDelete = null }) { Text("取消") } },
         )
+    }
+}
+
+/** 同款主题判定：导入时可能就是同一套（渲染值一致就算） */
+private fun sameScheme(a: ThemeScheme?, b: ThemeScheme): Boolean =
+    a != null && a.name == b.name && a.isDark == b.isDark && a.colors == b.colors
+
+@Composable
+private fun BuiltInRow(
+    scheme: ThemeScheme,
+    active: Boolean,
+    saved: Boolean,
+    onAdd: () -> Unit,
+) {
+    val dimens = TrackrTheme.dimens
+    val swatch = remember(scheme) {
+        Color(scheme.colors[ThemeRole.Primary.key] ?: scheme.colors[ThemeRole.Background.key] ?: 0xFF888888.toInt())
+    }
+    OutlinedCard(Modifier.fillMaxWidth().testTag("builtin_${scheme.id}")) {
+        Row(
+            Modifier.padding(horizontal = dimens.cardPadding, vertical = dimens.spaceS).fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(dimens.spaceM),
+        ) {
+            Box(Modifier.size(28.dp).background(swatch, CircleShape))
+            Column(Modifier.weight(1f)) {
+                Text(scheme.name, style = MaterialTheme.typography.titleSmall)
+                Text(
+                    if (scheme.isDark) "深色" else "浅色",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            TextButton(
+                onClick = onAdd,
+                enabled = !active,
+                modifier = Modifier.testTag("builtin_add_${scheme.id}"),
+            ) {
+                Text(
+                    when {
+                        active -> "使用中"
+                        saved -> "启用"
+                        else -> "添加"
+                    },
+                    color = if (active) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
+                )
+            }
+        }
     }
 }
 
