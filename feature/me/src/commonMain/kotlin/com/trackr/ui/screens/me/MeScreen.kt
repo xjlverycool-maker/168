@@ -36,7 +36,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SheetValue
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -205,13 +208,24 @@ fun MeScreen(
 
             item(key = "group_trip", contentType = "settings_group") {
                 SettingsGroup(title = stringResource(MeRes.string.me_group_travel)) {
-                    SettingRow(
-                        title = stringResource(MeRes.string.me_data_source),
-                        value = customSourceLabel(state.customSource),
-                        valueColor = if (state.customSource.isConfigured) null else TrackrTheme.colors.warn,
-                        onClick = { onEvent(MeEvent.OpenDataSource) },
-                        modifier = Modifier.testTag("row_data_source")
-                    )
+                    val choices = sourceChoices(state.customSource)
+                    if (choices.isEmpty()) {
+                        SettingRow(
+                            title = stringResource(MeRes.string.me_data_source),
+                            value = customSourceLabel(state.customSource),
+                            valueColor = if (state.customSource.isConfigured) null else TrackrTheme.colors.warn,
+                            onClick = { onEvent(MeEvent.OpenDataSource) },
+                            modifier = Modifier.testTag("row_data_source")
+                        )
+                    } else {
+                        DataSourceSwitchRow(
+                            title = stringResource(MeRes.string.me_data_source),
+                            choices = choices,
+                            onSelect = { onEvent(MeEvent.UseDataSourceRule(it)) },
+                            onOpen = { onEvent(MeEvent.OpenDataSource) },
+                            modifier = Modifier.testTag("row_data_source")
+                        )
+                    }
                     GroupDivider()
                     SwitchRow(
                         title = stringResource(MeRes.string.me_transit_code_button),
@@ -548,6 +562,39 @@ private fun SettingRow(
             tint = valueColor ?: MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(20.dp)
         )
+    }
+}
+
+/** 「数据来源」：车来了 / 掌上公交 两段（照搬 ReTrackr 作者的 EngineModeRow，样式不改） */
+@Composable
+private fun DataSourceSwitchRow(
+    title: String,
+    choices: List<SourceChoice>,
+    onSelect: (String) -> Unit,
+    onOpen: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable(onClick = onOpen)
+            .heightIn(min = 56.dp)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        RowTexts(title = title, subtitle = null, modifier = Modifier.weight(1f))
+        Spacer(Modifier.width(12.dp))
+        SingleChoiceSegmentedButtonRow {
+            choices.forEachIndexed { index, choice ->
+                SegmentedButton(
+                    selected = choice.active,
+                    onClick = { onSelect(choice.digest) },
+                    shape = SegmentedButtonDefaults.itemShape(index = index, count = choices.size),
+                    icon = {},
+                    label = { Text(text = choice.label, style = MaterialTheme.typography.labelMedium) }
+                )
+            }
+        }
     }
 }
 

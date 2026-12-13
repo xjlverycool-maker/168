@@ -22,6 +22,39 @@ internal fun customSourceLabel(config: CustomSourceConfig): String {
     }
 }
 
+/** 「我的」页数据源那一行的一个胶囊选项 */
+internal data class SourceChoice(
+    val digest: String,
+    val label: String,
+    val active: Boolean
+)
+
+/**
+ * 胶囊选项：按规则名认出「车来了」「掌上公交」，同一家有多份规则（不同城市）只留一条。
+ * 认不出的自定义规则不放进胶囊，这一行仍按原来的文字显示。
+ */
+internal fun sourceChoices(config: CustomSourceConfig): List<SourceChoice> {
+    if (!config.isConfigured || config.mode != CustomSourceMode.LOCAL_RULE) return emptyList()
+    return config.ruleLibrary
+        .mapNotNull { rule -> shortSourceLabel(rule.displayName())?.let { label -> label to rule } }
+        .groupBy({ it.first }, { it.second })
+        .map { (label, rules) ->
+            val active = rules.firstOrNull { config.isActiveRule(it) }
+            val target = active ?: rules.first()
+            SourceChoice(digest = target.ruleDigest, label = label, active = active != null)
+        }
+}
+
+/** 规则名 → 胶囊上的短名字；不是已知数据源返回 null */
+internal fun shortSourceLabel(name: String): String? {
+    val trimmed = name.trim()
+    return when {
+        trimmed.contains("车来了") -> "车来了"
+        trimmed.contains("掌上公交") -> "掌上公交"
+        else -> null
+    }
+}
+
 /** 地址里的主机名（`https://a.b/c` → `a.b`） */
 internal fun protocolHost(url: String): String =
     url.trim().substringAfter("://").substringBefore('/')

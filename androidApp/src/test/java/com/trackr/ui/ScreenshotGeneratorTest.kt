@@ -26,11 +26,14 @@ import com.trackr.core.designsystem.theme.TrackrTheme
 import com.trackr.core.model.BusLineDetail
 import com.trackr.core.model.BusLineDirection
 import com.trackr.core.model.BusStop
+import com.trackr.core.model.CustomSourceConfig
+import com.trackr.core.model.CustomSourceMode
 import com.trackr.core.model.DataSourceType
 import com.trackr.core.model.FavoriteStationLine
 import com.trackr.core.model.LiveBus
 import com.trackr.core.model.NearbyStop
 import com.trackr.core.model.NearbyStopLineStatus
+import com.trackr.core.model.SavedRule
 import com.trackr.core.model.ScheduledReminder
 import com.trackr.core.model.TrackingSessionState
 import com.trackr.core.model.TrackingTarget
@@ -1064,8 +1067,28 @@ class ScreenshotGeneratorTest {
                 autoStartLiveTracking = false
             )
         )
+        val settings = FakeTransitRepository(initialCity = shanghai)
+        fun rule(name: String, digest: String) = SavedRule(
+            ruleJson = """{"schemaVersion":1}""",
+            ruleName = name,
+            ruleDigest = digest,
+            approvedHostsCsv = "api.example.org",
+            token = ""
+        )
+        val chelaile = rule("车来了 H5（玉林 · 西安）", "chelaile")
+        settings.setCustomSource(
+            CustomSourceConfig(
+                mode = CustomSourceMode.LOCAL_RULE,
+                ruleJson = chelaile.ruleJson,
+                ruleName = chelaile.ruleName,
+                ruleDigest = chelaile.ruleDigest,
+                approvedHostsCsv = chelaile.approvedHostsCsv,
+                privacyConfirmed = true,
+                savedRules = listOf(chelaile, rule("掌上公交（玉林）", "mygolbs"))
+            )
+        )
         val vm = MeViewModel(
-            settings = FakeTransitRepository(initialCity = shanghai),
+            settings = settings,
             reminderRepository = FakeScheduledReminderRepository(initialReminders = initialReminders),
             amapKeys = FakeAmapKeyRepository(),
             notices = MeNotices(),

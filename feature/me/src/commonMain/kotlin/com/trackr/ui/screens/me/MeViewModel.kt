@@ -88,6 +88,8 @@ sealed interface MeEvent {
     data class SetThemeMode(val mode: ThemeMode) : MeEvent
     data class MessageShown(val id: Long) : MeEvent
 
+    /** 「我的」页数据源胶囊：直接切到已导入的某份规则 */
+    data class UseDataSourceRule(val digest: String) : MeEvent
     data class OpenReminder(val id: String) : MeEvent
     data object OpenAmapKey : MeEvent
     data object OpenDataSource : MeEvent
@@ -110,7 +112,8 @@ class MeViewModel(
     private val versionName: String? = null,
     private val notificationHealthAccess: NotificationHealthAccess? = null,
     private val boardingTrace: BoardingTraceLog? = null,
-    private val locationSource: LocationSource? = null
+    private val locationSource: LocationSource? = null,
+    private val switcher: DataSourceSwitcher? = null
 ) : ViewModel() {
 
     private val liveUpdateStatus = MutableStateFlow(liveUpdateAccess?.status())
@@ -211,6 +214,14 @@ class MeViewModel(
             is MeEvent.SetRailMode -> settings.setRailMode(event.mode)
             is MeEvent.SetThemeMode -> settings.setThemeMode(event.mode)
             is MeEvent.MessageShown -> notices.consume(event.id)
+            is MeEvent.UseDataSourceRule -> {
+                val dataSources = switcher ?: return
+                val current = dataSources.current
+                val rule = current.ruleLibrary.firstOrNull { it.ruleDigest == event.digest } ?: return
+                if (current.isActiveRule(rule)) return
+                dataSources.save(activateSavedRule(current, rule))
+                notices.post("已切换到「${rule.displayName()}」")
+            }
             // 导航与系统权限申请由 Route 处理
             is MeEvent.OpenReminder,
             MeEvent.OpenAmapKey,

@@ -6,6 +6,7 @@ import com.trackr.core.model.CustomSourceConfig
 import com.trackr.core.model.CustomSourceMode
 import com.trackr.core.model.EngineMode
 import com.trackr.core.model.RailMode
+import com.trackr.core.model.SavedRule
 import com.trackr.core.model.ThemeMode
 import com.trackr.core.model.ScheduledReminder
 import com.trackr.core.model.TransitCodeProvider
@@ -57,7 +58,8 @@ class MeViewModelTest {
         liveUpdateAccess: LiveUpdateAccess? = liveUpdate,
         versionName: String? = "0.0.3",
         boardingTrace: BoardingTraceLog? = null,
-        locationSource: LocationSource? = null
+        locationSource: LocationSource? = null,
+        switcher: DataSourceSwitcher? = null
     ) = MeViewModel(
         settings = settings,
         reminderRepository = reminders,
@@ -66,7 +68,8 @@ class MeViewModelTest {
         liveUpdateAccess = liveUpdateAccess,
         versionName = versionName,
         boardingTrace = boardingTrace,
-        locationSource = locationSource
+        locationSource = locationSource,
+        switcher = switcher
     )
 
     /** 假的判定记录：[shareResult] 是分享面板开没开成 */
@@ -201,6 +204,42 @@ class MeViewModelTest {
         settings.setCustomSource(ruleConfig)
         testScheduler.advanceUntilIdle()
         assertEquals("规则：示例开放公交", customSourceLabel(viewModel.uiState.value.customSource))
+        // 认不出的自定义规则仍走原来的文字行，不硬塞进胶囊
+        assertTrue(sourceChoices(viewModel.uiState.value.customSource).isEmpty())
+    }
+
+    @Test
+    fun dataSource_capsuleShowsShortNamesAndSwitchesRule() = runTest(main.dispatcher) {
+        fun rule(name: String, digest: String) = SavedRule(
+            ruleJson = """{"schemaVersion":1}""",
+            ruleName = name,
+            ruleDigest = digest,
+            approvedHostsCsv = "api.example.org",
+            token = ""
+        )
+        val chelaile = rule("车来了 H5（玉林 · 西安）", "chelaile")
+        val mygolbs = rule("掌上公交（玉林）", "mygolbs")
+        val config = CustomSourceConfig(
+            mode = CustomSourceMode.LOCAL_RULE,
+            ruleJson = chelaile.ruleJson,
+            ruleName = chelaile.ruleName,
+            ruleDigest = chelaile.ruleDigest,
+            approvedHostsCsv = chelaile.approvedHostsCsv,
+            privacyConfirmed = true,
+            savedRules = listOf(chelaile, mygolbs)
+        )
+        settings.setCustomSource(config)
+
+        val viewModel = createViewModel(switcher = DataSourceSwitcher(settings, notices))
+        testScheduler.advanceUntilIdle()
+        assertEquals(listOf("车来了", "掌上公交"), sourceChoices(config).map { it.label })
+        assertTrue(sourceChoices(config).first { it.label == "车来了" }.active)
+
+        viewModel.onEvent(MeEvent.UseDataSourceRule(mygolbs.ruleDigest))
+        testScheduler.advanceUntilIdle()
+        assertEquals(mygolbs.ruleDigest, settings.customSource.value.ruleDigest)
+        assertTrue(sourceChoices(settings.customSource.value).first { it.label == "掌上公交" }.active)
+        assertEquals(listOf("已切换到「掌上公交（玉林）」"), viewModel.uiState.value.userMessages.map { it.text })
     }
 
     @Test

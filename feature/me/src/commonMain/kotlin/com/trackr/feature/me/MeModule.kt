@@ -36,7 +36,8 @@ val meModule = module {
             versionName = getOrNull<AppVersionInfo>()?.name,
             notificationHealthAccess = getOrNull(),
             boardingTrace = getOrNull(),
-            locationSource = getOrNull()
+            locationSource = getOrNull(),
+            switcher = get()
         )
     }
     // 换数据源后对城市要等网络，不跟页面走（页面关了也要做完）
