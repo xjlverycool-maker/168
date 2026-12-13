@@ -38,6 +38,7 @@ import com.trackr.feature.line.resources.line_timetable_intervals
 import com.trackr.feature.line.resources.line_timetable_next
 import com.trackr.feature.line.resources.line_timetable_planned
 import com.trackr.feature.line.resources.line_timetable_predicted
+import com.trackr.feature.line.resources.line_timetable_summary
 import com.trackr.feature.line.resources.line_timetable_terminals
 import com.trackr.feature.line.resources.line_timetable_title
 import com.trackr.feature.line.resources.line_timetable_today_count
@@ -112,6 +113,36 @@ fun TimetableBottomSheet(
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(14.dp))
+            }
+
+            // 线路信息（票价、运营时间、里程等）
+            if (timetable.summaries.isNotEmpty()) {
+                Text(
+                    text = stringResource(LineRes.string.line_timetable_summary),
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                timetable.summaries.forEach { item ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text(
+                            text = item.title,
+                            fontSize = 13.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = item.content,
+                            fontSize = 13.sp,
+                            modifier = Modifier.weight(1f)
                         )
                     }
                 }

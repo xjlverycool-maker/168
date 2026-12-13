@@ -23,6 +23,7 @@
     <string name="line_timetable_title">%1$s 发车时刻表</string>
     <string name="line_timetable_terminals">始发站：%1$s → 终点：%2$s</string>
     <string name="line_timetable_next">预计下一班发车：%1$s （%2$s）</string>
+    <string name="line_timetable_summary">线路信息：</string>
     <string name="line_timetable_predicted">预测班次</string>
     <string name="line_timetable_intervals">运营时段发车间隔：</string>
     <string name="line_timetable_interval_minutes">%1$s 分钟/班</string>
