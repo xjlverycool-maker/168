@@ -100,6 +100,29 @@ sealed interface ScreenKey : NavKey {
      */
     @Serializable
     data class ChooseBoardedBus(val sessionId: String) : ScreenKey, OverlayKey
+
+    /**
+     * 公告列表（公交首页右上角的公告入口进来）。
+     *
+     * 数据直接复用首页已经拉好的那批公告（同一个 Activity 级 ViewModel），
+     * 这里不带参数——换城市由首页负责，列表跟着首页的状态走。
+     */
+    @Serializable
+    data object NoticeList : ScreenKey
+
+    /**
+     * 一篇公告。
+     *
+     * @param url 公告原文地址（只接受 `*.chelaile.net.cn/nt4web/`，白名单在加载器里）
+     * @param fallbackTitle 列表接口给的标题：正文页解析失败退 WebView 时，顶栏仍有东西可显示
+     * @param fallbackTime 列表接口给的时间（可能是「今天」「昨天」这种相对说法）
+     */
+    @Serializable
+    data class NoticeDetail(
+        val url: String,
+        val fallbackTitle: String = "",
+        val fallbackTime: String = ""
+    ) : ScreenKey
 }
 
 /** 叠在页面上的弹层 Key：在栈里，但不算「离开了页签根页」（底栏照常显示）。 */

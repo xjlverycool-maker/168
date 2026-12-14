@@ -61,4 +61,41 @@
     <string name="bus_elder_arrived_title">车到站了！</string>
     <string name="bus_elder_arrived_go">快去%1$s上车</string>
     <string name="bus_elder_arrived_transit_code">出示乘车码</string>
+    <!-- 公告入口与列表页（顶栏右侧带文字的入口、公告列表） -->
+    <string name="bus_home_notices_entry">公告</string>
+    <string name="bus_notice_list_title">城市公告</string>
+    <string name="bus_notice_list_empty">当前城市暂无公告</string>
+    <string name="bus_notice_list_empty_hint">线路调整、临时停运等信息会显示在这里</string>
+    <string name="bus_notice_detail_source">来源：%1$s</string>
+    <string name="bus_notice_detail_related">涉及线路</string>
+    <string name="bus_notice_detail_open_original">查看原文</string>
+    <string name="bus_notice_detail_retry">重新加载</string>
+    <string name="bus_notice_detail_failed">公告加载失败，请检查网络后重试</string>
+    <string name="bus_notice_change_added">新增</string>
+    <string name="bus_notice_change_removed">取消</string>
+    <string name="bus_notice_change_modified">调整</string>
+    <string name="bus_notice_change_renamed">更名</string>
+    <string name="bus_notice_change_moved">迁移</string>
+    <!-- 公告分享：对齐车来了官方分享弹窗（分享到朋友圈 / 微信 / QQ / QQ空间 / 取消，另加二维码与系统分享） -->
+    <string name="bus_notice_detail_share">分享公告</string>
+    <string name="bus_notice_share_title">分享公交公告</string>
+    <string name="bus_notice_share_moments">朋友圈</string>
+    <string name="bus_notice_share_wechat">微信好友</string>
+    <string name="bus_notice_share_qq">QQ好友</string>
+    <string name="bus_notice_share_qzone">QQ空间</string>
+    <string name="bus_notice_share_qr">分享二维码</string>
+    <string name="bus_notice_share_system">系统分享</string>
+    <string name="bus_notice_share_cancel">取消</string>
+    <string name="bus_notice_share_launched">已打开分享面板</string>
+    <string name="bus_notice_share_copied">链接已复制，粘贴即可分享到朋友圈</string>
+    <string name="bus_notice_share_missing">未安装该应用，已打开系统分享</string>
+    <string name="bus_notice_share_failed">分享失败，请重试</string>
+    <!-- 二维码海报 -->
+    <string name="bus_notice_qr_title">扫码看公告</string>
+    <string name="bus_notice_qr_hint">长按识别或扫码查看完整线路调整</string>
+    <string name="bus_notice_qr_send">分享海报图片</string>
+    <string name="bus_notice_qr_close">关闭</string>
+    <string name="bus_notice_qr_failed">海报生成失败，请重试</string>
+    <string name="bus_notice_image_gif">动图</string>
+    <string name="bus_notice_image_failed">图片加载失败</string>
 </resources>

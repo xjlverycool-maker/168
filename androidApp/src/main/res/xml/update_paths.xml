@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- FileProvider 只暴露两个缓存目录：updates/ 应用内更新下载好的安装包；diagnostics/ 用户在「我的」里导出的判上车判定记录 -->
+<!-- FileProvider 只暴露三个缓存目录：updates/ 应用内更新下载好的安装包；diagnostics/ 用户在「我的」里导出的判上车判定记录；
+     shared_posters/ 公告二维码海报（分享给微信/QQ 时以 content:// 交出，不导出、只给临时读权限） -->
 <paths>
     <cache-path name="updates" path="updates/" />
     <cache-path name="diagnostics" path="diagnostics/" />
+    <cache-path name="shared_posters" path="shared_posters/" />
 </paths>

@@ -18,6 +18,7 @@ import com.trackr.core.model.FavoriteStation
 import com.trackr.core.model.FavoriteStationLine
 import com.trackr.core.model.LineTimetable
 import com.trackr.core.model.NearbyStop
+import com.trackr.core.model.NoticeArticle
 import com.trackr.core.model.RailMode
 import com.trackr.core.model.ThemeMode
 import com.trackr.core.model.TransitCity
@@ -397,4 +398,22 @@ interface RoutePlanRepository {
         city: TransitCity,
         useAmap: Boolean
     ): List<AmapTransitSchemeResult>
+}
+
+/**
+ * 公告详情仓库：把一篇车来了公告页（`nt4web/<hash>.html`）取回来并解析成结构化区块。
+ *
+ * UI 只依赖这个抽象，不直接碰 [com.trackr.core.network.chelaile.NoticeArticleLoader]——
+ * 换数据源、换解析实现（比如以后改服务端渲染）都不需要动页面。
+ */
+interface NoticeArticleRepository {
+
+    /**
+     * @return 解析成功返回文章；解析不出正文返回 `null`，调用方据此降级到 WebView。
+     *   网络错误仍以 failure 返回（要区分「没网」和「这页解析不了」）。
+     */
+    suspend fun getArticle(url: String): Result<NoticeArticle?>
+
+    /** 运营改稿后主动失效，避免看到缓存里的旧内容 */
+    fun invalidate(url: String)
 }

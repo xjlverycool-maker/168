@@ -42,6 +42,12 @@
             <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
         </intent>
 
+        <!-- 公告分享：精确包名发 ACTION_SEND。Android 11+ 不在 queries 里声明，
+             resolveActivity 恒返回 null，会被误判成「没装微信/QQ」而退到系统面板 -->
+        <package android:name="com.tencent.mm" />
+        <package android:name="com.tencent.mobileqq" />
+        <package android:name="com.qzone" />
+
         <!-- 外部地图（站点页「导航到此站」）：查装没装高德 / 百度 / 腾讯，并按 scheme 跳路线页 -->
         <package android:name="com.autonavi.minimap" />
         <package android:name="com.baidu.BaiduMap" />

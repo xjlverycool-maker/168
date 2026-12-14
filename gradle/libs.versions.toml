@@ -42,12 +42,19 @@ composeMultiplatformMaterial3 = "1.12.0-alpha03"
 navigation3Multiplatform = "1.2.0"
 lifecycleMultiplatform = "2.11.0"
 koin = "4.2.2"
-ktor = "3.6.1"
+ktor = "3.6.2"
+# 公告页 HTML 解析（纯 Kotlin 的 Jsoup 移植，commonMain 可用，Android + iosArm64 + iosSimulatorArm64）
+ksoup = "0.2.6"
 room = "2.8.5"
 sqlite = "2.7.1"
 kotlinxDatetime = "0.8.0"
 # commonMain 里的非挂起锁（SingleFlightCache / LRU）；Ktor、coroutines 也依赖它
 atomicfu = "0.33.0"
+# 公告二维码：纯 Kotlin 多平台，commonMain 直接出 PNG 字节，不依赖 java.awt / zxing
+qrcodeKotlin = "4.5.0"
+# 公告多图 / GIF：Coil 3 多平台，网络层复用 Ktor 3.6.2 的 HttpClient。
+# 不用 3.6+/3.7：它们的 AAR 元数据要求 compileSdk 37.1，本机 SDK 只到 37.0（见 TECH_STACK.md 的构建约束）。
+coil = "3.5.0"
 # DataStore 的 Okio 存储（:core:datastore 的追踪会话 JSON 文件用）
 okio = "3.18.2"
 
@@ -132,6 +139,8 @@ ktor-client-darwin = { group = "io.ktor", name = "ktor-client-darwin", version.r
 ktor-client-content-negotiation = { group = "io.ktor", name = "ktor-client-content-negotiation", version.ref = "ktor" }
 ktor-serialization-kotlinx-json = { group = "io.ktor", name = "ktor-serialization-kotlinx-json", version.ref = "ktor" }
 ktor-client-mock = { group = "io.ktor", name = "ktor-client-mock", version.ref = "ktor" }
+# 车来了公告页 HTML → 结构化区块（core:network 的 NoticeArticleParser）
+ksoup = { group = "com.fleeksoft.ksoup", name = "ksoup", version.ref = "ksoup" }
 # Room KMP + DataStore KMP（第 9 步）
 androidx-room-runtime = { group = "androidx.room", name = "room-runtime", version.ref = "room" }
 androidx-room-compiler = { group = "androidx.room", name = "room-compiler", version.ref = "room" }
@@ -144,6 +153,12 @@ okio = { group = "com.squareup.okio", name = "okio", version.ref = "okio" }
 kotlinx-datetime = { group = "org.jetbrains.kotlinx", name = "kotlinx-datetime", version.ref = "kotlinxDatetime" }
 # atomicfu（第 8 步）
 atomicfu = { group = "org.jetbrains.kotlinx", name = "atomicfu", version.ref = "atomicfu" }
+# 公告分享二维码（:feature:bus 的 QrSharePoster）
+qrcode-kotlin = { group = "io.github.g0dkar", name = "qrcode-kotlin", version.ref = "qrcodeKotlin" }
+# 公告多图加载：coil-compose 提供 AsyncImage，coil-network-ktor3 复用现有 HttpClient，coil-gif 解动图
+coil-compose = { group = "io.coil-kt.coil3", name = "coil-compose", version.ref = "coil" }
+coil-network-ktor3 = { group = "io.coil-kt.coil3", name = "coil-network-ktor3", version.ref = "coil" }
+coil-gif = { group = "io.coil-kt.coil3", name = "coil-gif", version.ref = "coil" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

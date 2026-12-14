@@ -33,6 +33,8 @@ val TrackrSavedStateConfiguration: SavedStateConfiguration = SavedStateConfigura
             subclass(ScreenKey.RouteEdit.serializer())
             subclass(ScreenKey.FavoritesEdit.serializer())
             subclass(ScreenKey.ChooseBoardedBus.serializer())
+            subclass(ScreenKey.NoticeList.serializer())
+            subclass(ScreenKey.NoticeDetail.serializer())
         }
     }
 }

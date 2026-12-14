@@ -122,6 +122,25 @@ class BusHomeScreenTest {
         }
     }
 
+    /**
+     * 顶栏公告入口：必须有文字，且点击发出「进公告列表」事件。
+     *
+     * 断言文字而不只是图标，是因为这个入口的产品要求就是「带文字友善」——
+     * 只给一个铃铛，用户分不清是城市公告还是消息通知。
+     */
+    @Test
+    fun noticesEntry_inTopBar_showsLabelAndOpensNoticeList() {
+        setContent(stateOf())
+        composeTestRule
+            .onNode(hasTestTag(BusHomeTags.NOTICE_ENTRY) and hasText("公告"))
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithTag(BusHomeTags.NOTICE_ENTRY).performClick()
+        assertTrue(
+            "点击顶栏公告入口应发出 OpenNoticeList，实际：${events.map { it::class.simpleName }}",
+            events.contains(BusHomeEvent.OpenNoticeList)
+        )
+    }
+
     @Test
     fun transitCodeFab_tracksPlatformBarHeight_withoutFixedMaterialClearance() {
         val height = mutableStateOf(80.dp)

@@ -318,6 +318,8 @@ class BusHomeViewModel(
             BusHomeEvent.TransitCodeSheetDismissed -> edit { it.copy(isTransitCodeSheetOpen = false) }
             BusHomeEvent.OpenNotices -> edit { it.copy(isNoticeSheetOpen = true) }
             BusHomeEvent.CloseNotices -> edit { it.copy(isNoticeSheetOpen = false) }
+            // 顶栏「公告」入口是导航事件，已在 BusHomeRoute 里拦掉；这里保持无状态变更
+            BusHomeEvent.OpenNoticeList -> Unit
             is BusHomeEvent.MessageShown -> onMessageShown(event.id)
             is BusHomeEvent.ReadAloud -> readAloud(event.text)
             BusHomeEvent.OpenCityPicker -> setCityPickerOpen(true)

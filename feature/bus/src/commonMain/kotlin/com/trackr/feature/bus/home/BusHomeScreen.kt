@@ -68,6 +68,7 @@ import com.trackr.core.model.TransitNotice
 import com.trackr.feature.bus.citypicker.CityPickerBottomSheet
 import com.trackr.feature.bus.resources.Res as BusRes
 import com.trackr.feature.bus.resources.bus_home_notice_more
+import com.trackr.feature.bus.resources.bus_home_notices_entry
 import com.trackr.feature.bus.resources.bus_home_search_hint
 import com.trackr.feature.bus.resources.bus_home_switch_city
 import com.trackr.feature.bus.resources.bus_home_weather
@@ -97,6 +98,7 @@ internal object BusHomeTags {
     const val NEARBY_HEADER = "bus_home_nearby_header"
     const val NOTICE_BANNER = "bus_home_notice_banner"
     const val NOTICE_SHEET = "bus_home_notice_sheet"
+    const val NOTICE_ENTRY = "bus_home_notice_entry"
     fun favoriteRow(key: String) = "bus_home_fav_$key"
     fun groupChip(id: String?) = "bus_home_group_${id ?: "all"}"
 
@@ -140,6 +142,7 @@ fun BusHomeScreen(
                 cityName = state.currentCity.cityName,
                 weather = state.cityWeather,
                 onCityClick = { onEvent(BusHomeEvent.OpenCityPicker) },
+                onNoticesClick = { onEvent(BusHomeEvent.OpenNoticeList) },
                 scrollBehavior = topBarScrollBehavior
             )
         },
@@ -280,6 +283,7 @@ private fun BusHomeTopBar(
     cityName: String,
     weather: CityWeather?,
     onCityClick: () -> Unit,
+    onNoticesClick: () -> Unit,
     scrollBehavior: TopAppBarScrollBehavior
 ) {
     TopAppBar(
@@ -316,6 +320,26 @@ private fun BusHomeTopBar(
                         maxLines = 1
                     )
                 }
+            }
+        },
+        actions = {
+            // 公告入口：图标必须带文字。只给一个铃铛的话，用户分不清这是「城市公告」还是「消息通知」，
+            // 而这页的公告是运营发的线路调整，属于强信息，不该靠猜。
+            TextButton(
+                onClick = onNoticesClick,
+                contentPadding = PaddingValues(horizontal = 10.dp),
+                modifier = Modifier.testTag(BusHomeTags.NOTICE_ENTRY)
+            ) {
+                Icon(
+                    imageVector = vectorResource(Res.drawable.ic_bell),
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(
+                    text = stringResource(BusRes.string.bus_home_notices_entry),
+                    style = MaterialTheme.typography.labelLarge
+                )
             }
         },
         scrollBehavior = scrollBehavior,

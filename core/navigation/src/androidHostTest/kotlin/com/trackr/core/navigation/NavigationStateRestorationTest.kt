@@ -58,6 +58,12 @@ class NavigationStateRestorationTest {
         ScreenKey.RouteDetail(groupId = "g1"), ScreenKey.RouteEdit(groupId = "g1"), ScreenKey.FavoritesEdit,
         ScreenKey.ChooseBoardedBus(sessionId = "s-1"),
         ScreenKey.ReminderEdit(reminderId = "r1"), ScreenKey.AmapKey, ScreenKey.ThemeSettings,
+        ScreenKey.ThemeSchemes, ScreenKey.NoticeList,
+        ScreenKey.NoticeDetail(
+            url = "https://www.chelaile.net.cn/nt4web/202612/fbb4c571.html",
+            fallbackTitle = "25路、71路站点调整",
+            fallbackTime = "昨天"
+        ),
         ScreenKey.DataSource, ScreenKey.DataSourceImport,
     )
 
@@ -256,10 +262,13 @@ class NavigationStateRestorationTest {
             ScreenKey.More -> ScreenKey.More.serializer()
             ScreenKey.About -> ScreenKey.About.serializer()
             ScreenKey.ThemeSettings -> ScreenKey.ThemeSettings.serializer()
+            ScreenKey.ThemeSchemes -> ScreenKey.ThemeSchemes.serializer()
             is ScreenKey.RouteDetail -> ScreenKey.RouteDetail.serializer()
             is ScreenKey.RouteEdit -> ScreenKey.RouteEdit.serializer()
             ScreenKey.FavoritesEdit -> ScreenKey.FavoritesEdit.serializer()
             is ScreenKey.ChooseBoardedBus -> ScreenKey.ChooseBoardedBus.serializer()
+            ScreenKey.NoticeList -> ScreenKey.NoticeList.serializer()
+            is ScreenKey.NoticeDetail -> ScreenKey.NoticeDetail.serializer()
             is ScreenKey.ReminderEdit -> ScreenKey.ReminderEdit.serializer()
             ScreenKey.AmapKey -> ScreenKey.AmapKey.serializer()
             ScreenKey.DataSource -> ScreenKey.DataSource.serializer()

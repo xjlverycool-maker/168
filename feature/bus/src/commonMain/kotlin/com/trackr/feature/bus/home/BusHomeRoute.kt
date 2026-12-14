@@ -54,6 +54,8 @@ fun BusHomeRoute(
                 BusHomeEvent.CreateRoute -> if (canNavigate) navigator.open(ScreenKey.RouteEdit(null))
                 is BusHomeEvent.OpenRoute -> if (canNavigate) navigator.open(ScreenKey.RouteDetail(event.routeId))
                 BusHomeEvent.OpenSettings -> if (canNavigate) navigator.open(ScreenKey.More)
+                // 顶栏「公告」进列表页；点横幅仍是弹层（OpenNotices 走 ViewModel）
+                BusHomeEvent.OpenNoticeList -> if (canNavigate) navigator.open(ScreenKey.NoticeList)
                 else -> viewModel.onEvent(event)
             }
         }

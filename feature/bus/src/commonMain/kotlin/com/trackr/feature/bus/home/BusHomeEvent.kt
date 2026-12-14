@@ -56,6 +56,9 @@ sealed interface BusHomeEvent {
     data object OpenNotices : BusHomeEvent
     data object CloseNotices : BusHomeEvent
 
+    /** 顶栏「公告」入口：进独立的公告列表页（弹层保留，两处入口并存） */
+    data object OpenNoticeList : BusHomeEvent
+
     data class MessageShown(val id: Long) : BusHomeEvent
 
     /** 长辈版卡片上的「读给我听」：[text] 是卡片的朗读整句 */

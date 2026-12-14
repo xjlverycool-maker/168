@@ -14,6 +14,15 @@ kotlin {
         commonMain.dependencies {
             // :core:designsystem 的图标（Res.drawable.*）
             implementation(libs.compose.mp.components.resources)
+            // 公告分享二维码：纯 Kotlin 生成 PNG 字节，不需要 Canvas 矩阵绘制
+            implementation(libs.qrcode.kotlin)
+            // 公告多图：AsyncImage + 复用 Ktor HttpClient 的网络 fetcher
+            implementation(libs.coil.compose)
+            implementation(libs.coil.network.ktor3)
+        }
+        androidMain.dependencies {
+            // 公告尾部引导图是 GIF，Android 需要显式的动图解码器（API 28+ 用 AnimatedImageDecoder）
+            implementation(libs.coil.gif)
         }
     }
 }

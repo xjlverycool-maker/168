@@ -11,6 +11,15 @@ import org.jetbrains.kotlin.compose.compiler.gradle.ComposeCompilerGradlePluginE
 /** 全工程统一的 SDK / JDK 版本。 */
 internal object TrackrVersions {
     const val COMPILE_SDK = 37
+
+    /**
+     * compileSdk 的小版本。
+     *
+     * Compose Multiplatform 1.13.0（Jetpack Compose 1.13.0）的 AAR 元数据要求
+     * `compileSdk >= 37.1`；只写 `compileSdk = 37` 会落到 android-37.0，干净构建时
+     * `checkDebugAarMetadata` 直接失败，只有增量缓存能「假绿」。
+     */
+    const val COMPILE_SDK_MINOR = 1
     const val MIN_SDK = 26
     const val TARGET_SDK = 36
 
@@ -33,6 +42,7 @@ internal fun Project.configureJavaToolchain() {
 /** `com.android.application`（`:androidApp`）的通用配置；KMP 库的 Android 目标在 `KmpLibraryConventionPlugin` 里配。 */
 internal fun Project.configureAndroidCommon(android: CommonExtension) {
     android.compileSdk = TrackrVersions.COMPILE_SDK
+    android.compileSdkMinor = TrackrVersions.COMPILE_SDK_MINOR
     android.defaultConfig.minSdk = TrackrVersions.MIN_SDK
     android.compileOptions.sourceCompatibility = TrackrVersions.JAVA_TARGET
     android.compileOptions.targetCompatibility = TrackrVersions.JAVA_TARGET
