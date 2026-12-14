@@ -58,6 +58,20 @@ class RuleCodecTest {
     }
 
     @Test
+    fun `模板 split 过滤器按分隔符拆复合 ID`() {
+        val vars = mapOf("lineId" to "1路@@@2@@@兴义市")
+        assertEquals("1路", RuleTemplate.render("{{lineId|split:@@@:0}}", vars))
+        assertEquals("2", RuleTemplate.render("{{lineId|split:@@@:1}}", vars))
+        assertEquals("兴义市", RuleTemplate.render("{{lineId | split:@@@:2}}", vars))
+        // 越界给空串；序号不是数字时按未加过滤器处理（导入校验会先拦下）
+        assertEquals("", RuleTemplate.render("{{lineId|split:@@@:9}}", vars))
+        assertEquals("1路@@@2@@@兴义市", RuleTemplate.render("{{lineId|split:@@@:x}}", vars))
+        assertEquals(null, RuleTemplate.validate("{{lineId|split:@@@:1}}"))
+        assertTrue(RuleTemplate.validate("{{lineId|split:@@@}}")!!.contains("split"))
+        assertTrue(RuleTemplate.validate("{{a|md5:x}}")!!.contains("不支持参数"))
+    }
+
+    @Test
     fun `extract 按标记剥掉前后缀，找不到标记时报错`() {
         val raw = "**YG{\"a\":\"x}YG##\"}YG##"
         assertEquals("{\"a\":\"x}YG##\"}", RuleCodec.extract(raw, ExtractStep(after = "**YG", beforeLast = "YG##")))

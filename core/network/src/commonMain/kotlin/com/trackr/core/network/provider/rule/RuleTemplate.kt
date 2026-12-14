@@ -4,19 +4,21 @@ import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
 
 /**
- * 纯字符串模板渲染器，只支持 `{{var}}` 和一个过滤器：`|url`、`|json`、`|md5`、`|sha256`、`|base64`，
- * 不执行任何脚本或表达式。md5 / sha256 输出小写十六进制，base64 按 UTF-8 编码。
+ * 纯字符串模板渲染器，只支持 `{{var}}` 和一个过滤器：`|url`、`|json`、`|md5`、`|sha256`、`|base64`、
+ * `|split:分隔符:序号`（按分隔符拆复合 ID，取第几段），不执行任何脚本或表达式。
+ * md5 / sha256 输出小写十六进制，base64 按 UTF-8 编码。
  */
 internal object RuleTemplate {
 
-    private val PLACEHOLDER = Regex("""\{\{\s*([a-zA-Z0-9_.-]+)(?:\s*\|\s*([a-zA-Z0-9]+))?\s*\}\}""")
+    private val PLACEHOLDER =
+        Regex("""\{\{\s*([a-zA-Z0-9_.-]+)(?:\s*\|\s*([a-zA-Z0-9]+)(?:\s*:\s*([^}]*))?)?\s*\}\}""")
     private const val COMPILE_CACHE_MAX_ENTRIES = 256
 
-    val FILTERS = setOf("url", "json", "md5", "sha256", "base64")
+    val FILTERS = setOf("url", "json", "md5", "sha256", "base64", "split")
 
     private sealed interface Part {
         class Literal(val text: String) : Part
-        class Var(val name: String, val filter: String) : Part
+        class Var(val name: String, val filter: String, val arg: String) : Part
     }
 
     private class CompiledTemplate(
@@ -44,8 +46,9 @@ internal object RuleTemplate {
             }
             val name = match.groupValues[1]
             val filter = match.groupValues[2].lowercase()
+            val arg = match.groupValues[3].trim()
             variables.add(name)
-            parts.add(Part.Var(name, filter))
+            parts.add(Part.Var(name, filter, arg))
             cursor = range.last + 1
         }
         if (cursor < template.length) {
@@ -62,14 +65,23 @@ internal object RuleTemplate {
         return compiled
     }
 
-    private fun applyFilter(raw: String, filter: String): String = when (filter) {
+    private fun applyFilter(raw: String, filter: String, arg: String): String = when (filter) {
         "" -> raw
         "url" -> urlEncode(raw)
         "json" -> jsonEscape(raw)
         "md5" -> RuleCodec.md5Hex(raw.encodeToByteArray())
         "sha256" -> RuleValidator.sha256Hex(raw.encodeToByteArray())
         "base64" -> RuleCodec.encodeBase64(raw.encodeToByteArray())
+        "split" -> applySplit(raw, arg)
         else -> raw
+    }
+
+    /** `|split:分隔符:序号`：分隔符按字面量处理，序号从 0 数；越界给空串 */
+    private fun applySplit(raw: String, arg: String): String {
+        val separator = arg.substringBeforeLast(':', missingDelimiterValue = "")
+        val index = arg.substringAfterLast(':', missingDelimiterValue = "").toIntOrNull() ?: return raw
+        if (separator.isEmpty() || index < 0) return raw
+        return raw.split(separator).getOrNull(index).orEmpty()
     }
 
     fun render(template: String, vars: Map<String, String?>): String =
@@ -82,7 +94,7 @@ internal object RuleTemplate {
         for (i in compiled.parts.indices) {
             when (val part = compiled.parts[i]) {
                 is Part.Literal -> sb.append(part.text)
-                is Part.Var -> sb.append(applyFilter(lookup(part.name).orEmpty(), part.filter))
+                is Part.Var -> sb.append(applyFilter(lookup(part.name).orEmpty(), part.filter, part.arg))
             }
         }
         return sb.toString()
@@ -99,7 +111,7 @@ internal object RuleTemplate {
         for (i in compiled.parts.indices) {
             when (val part = compiled.parts[i]) {
                 is Part.Literal -> sb.append(part.text)
-                is Part.Var -> sb.append(applyFilter(lookup(part.name).orEmpty(), part.filter))
+                is Part.Var -> sb.append(applyFilter(lookup(part.name).orEmpty(), part.filter, part.arg))
             }
         }
         return sb.toString()
@@ -123,6 +135,16 @@ internal object RuleTemplate {
             val filter = m.groupValues[2].lowercase()
             if (filter.isNotEmpty() && filter !in FILTERS) {
                 return "不支持的模板过滤器 '|$filter'（仅支持 ${FILTERS.joinToString(" ") { "|$it" }}）"
+            }
+            val arg = m.groupValues[3].trim()
+            if (filter == "split") {
+                val separator = arg.substringBeforeLast(':', missingDelimiterValue = "")
+                val index = arg.substringAfterLast(':', missingDelimiterValue = "").toIntOrNull()
+                if (separator.isEmpty() || index == null || index < 0) {
+                    return "split 过滤器需要写成 '|split:分隔符:序号'（序号从 0 数）：$inner"
+                }
+            } else if (arg.isNotEmpty()) {
+                return "过滤器 '|$filter' 不支持参数：$inner"
             }
             idx = close + 2
         }
