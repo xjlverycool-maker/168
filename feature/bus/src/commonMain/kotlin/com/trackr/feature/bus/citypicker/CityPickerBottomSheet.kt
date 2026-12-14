@@ -548,6 +548,8 @@ fun CityPickerBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                // 高度按可用空间自适应：短屏（如 414x736dp）压缩列表，长屏列表更高
+                .fillMaxHeight(0.92f)
                 .padding(horizontal = 18.dp, vertical = 6.dp)
         ) {
             // 标题与关闭按钮
@@ -630,7 +632,7 @@ fun CityPickerBottomSheet(
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(420.dp),
+                        .weight(1f),
                     contentPadding = PaddingValues(vertical = 6.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
@@ -800,7 +802,7 @@ fun CityPickerBottomSheet(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(420.dp)
+                        .weight(1f)
                 ) {
                     // 左侧省份列表 (width 116.dp)
                     Surface(
