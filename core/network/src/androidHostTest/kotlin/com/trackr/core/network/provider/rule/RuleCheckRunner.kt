@@ -161,6 +161,9 @@ class RuleCheckRunner {
         }
         out.appendLine().appendLine("== 用这个城市跑后面的端点：${city.cityName}（cityId=${city.cityId}，adcode=${city.mygolbsCityCode}）")
 
+        section("公告") { provider.getNotices(city) }
+        section("天气") { provider.getWeather(city) }
+
         prop("keyword")?.let { kw -> section("搜索「$kw」") { provider.search(city, kw, null, null) } }
         if (inspection.capabilities.listAllLines && prop("allLines") != null) {
             section("全部线路") { provider.listAllLines(city) }

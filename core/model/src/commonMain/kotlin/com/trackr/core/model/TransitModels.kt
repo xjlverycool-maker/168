@@ -500,6 +500,42 @@ data class LineTimetable(
 )
 
 /**
+ * 数据源公告（首页的公告入口，来自规则的可选 notice 端点）。
+ *
+ * @param id 去重 key；数据源没给 uid 时由引擎用链接 / 标题兜底
+ * @param summary 一行摘要，可为空
+ * @param timeText 数据源原文的时间文案（如「2026年12月01日」），不解析成时间
+ * @param link 详情页链接；空串 = 不可点
+ * @param publishedAtMillis 发布时间戳；0 = 数据源没给
+ */
+@Serializable
+data class TransitNotice(
+    val id: String,
+    val title: String,
+    val summary: String = "",
+    val author: String = "",
+    val timeText: String = "",
+    val link: String = "",
+    val publishedAtMillis: Long = 0L
+)
+
+/**
+ * 当前城市天气（首页标题旁的小字，来自规则的可选 weather 端点）。
+ *
+ * @param condition 现象，如「小雪」「多云」
+ * @param tempText 已带单位的温度，如「1℃」；空串 = 数据源没给
+ * @param iconUrl 天气图标地址；空串 = 不显示图标
+ * @param link 数据源给的详情链接；空串 = 不可点
+ */
+@Serializable
+data class CityWeather(
+    val condition: String,
+    val tempText: String = "",
+    val iconUrl: String = "",
+    val link: String = ""
+)
+
+/**
  * 收藏的「线路 + 候车站」组合（用于首页通勤卡、桌面小组件、一键通知栏追踪）
  */
 @Serializable

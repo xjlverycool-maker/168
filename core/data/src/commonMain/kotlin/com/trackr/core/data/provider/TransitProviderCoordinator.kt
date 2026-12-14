@@ -4,6 +4,7 @@ import com.trackr.core.domain.math.RouteProjectionMath
 import com.trackr.core.model.BusLineDetail
 import com.trackr.core.model.BusLineDirection
 import com.trackr.core.model.BusLineSummary
+import com.trackr.core.model.CityWeather
 import com.trackr.core.model.DataSourceType
 import com.trackr.core.model.EngineMode
 import com.trackr.core.model.LineTimetable
@@ -11,6 +12,7 @@ import com.trackr.core.model.NearbyStop
 import com.trackr.core.model.ProvinceCityCatalog
 import com.trackr.core.model.StandardCityCatalog
 import com.trackr.core.model.TransitCity
+import com.trackr.core.model.TransitNotice
 import com.trackr.core.model.TransitSearchResult
 import com.trackr.core.model.isPureSubwayStation
 import com.trackr.core.network.provider.ITransitProvider
@@ -205,5 +207,17 @@ class TransitProviderCoordinator(
     ): LineTimetable {
         val target = providers[line.source] ?: requireProvider("timetable: ${line.lineId}")
         return target.getTimetable(city, line, atTimeHHMM)
+    }
+
+    /** 数据源公告；不支持或失败返回空表（首页只是隐藏入口，不需要区分原因） */
+    suspend fun getNotices(city: TransitCity): List<TransitNotice> {
+        val p = provider ?: return emptyList()
+        return runCatching { p.getNotices(city) }.getOrDefault(emptyList())
+    }
+
+    /** 当前城市天气；不支持或失败返回 null */
+    suspend fun getWeather(city: TransitCity): CityWeather? {
+        val p = provider ?: return null
+        return runCatching { p.getWeather(city) }.getOrNull()
     }
 }

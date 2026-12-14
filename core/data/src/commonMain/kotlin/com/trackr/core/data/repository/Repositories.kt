@@ -7,6 +7,7 @@ import com.trackr.core.model.AmapTransitSchemeResult
 import com.trackr.core.model.BusLineDetail
 import com.trackr.core.model.BusLineDirection
 import com.trackr.core.model.BusLineSummary
+import com.trackr.core.model.CityWeather
 import com.trackr.core.model.CustomSourceConfig
 import com.trackr.core.model.DataSourceType
 import com.trackr.core.model.EngineMode
@@ -22,6 +23,7 @@ import com.trackr.core.model.ThemeMode
 import com.trackr.core.model.TransitCity
 import com.trackr.core.model.TransitCodeProvider
 import com.trackr.core.model.TransitGroup
+import com.trackr.core.model.TransitNotice
 import com.trackr.core.model.TransitSearchResult
 import com.trackr.core.model.UiMode
 import com.trackr.core.model.UserFix
@@ -260,6 +262,12 @@ interface RealtimeRepository {
         line: BusLineDirection,
         atTimeHHMM: String? = null
     ): Result<LineTimetable>
+
+    /** 数据源公告；不支持或失败返回空表 */
+    suspend fun getNotices(city: TransitCity): Result<List<TransitNotice>> = Result.success(emptyList())
+
+    /** 当前城市天气；不支持或失败返回 null */
+    suspend fun getWeather(city: TransitCity): Result<CityWeather?> = Result.success(null)
 
     /**
      * 站点接口是否直接带回车辆明细（含全线站序）。

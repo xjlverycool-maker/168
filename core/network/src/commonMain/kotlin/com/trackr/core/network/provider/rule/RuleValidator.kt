@@ -108,6 +108,8 @@ object RuleValidator {
         doc.endpoints.geocode?.let { endpointRequests += "geocode" to it.request }
         doc.endpoints.timetable?.let { endpointRequests += "timetable" to it.request }
         doc.endpoints.lines?.let { endpointRequests += "lines" to it.request }
+        doc.endpoints.notice?.let { endpointRequests += "notice" to it.request }
+        doc.endpoints.weather?.let { endpointRequests += "weather" to it.request }
 
         val hostEndpoints = LinkedHashMap<String, MutableList<String>>()
         val hostReceivesLocation = HashMap<String, Boolean>()
@@ -669,6 +671,24 @@ object RuleValidator {
             }
         }
         eps.lines?.let { checkLinesList(it.lines, "endpoints.lines.lines") }
+        eps.notice?.let { nt ->
+            checkVars(nt.vars, "endpoints.notice")
+            checkPath(nt.itemsPath, "endpoints.notice.itemsPath")
+            checkField(nt.id, "endpoints.notice.id")
+            checkField(nt.title, "endpoints.notice.title")
+            checkField(nt.summary, "endpoints.notice.summary")
+            checkField(nt.author, "endpoints.notice.author")
+            checkField(nt.timeText, "endpoints.notice.timeText")
+            checkField(nt.link, "endpoints.notice.link")
+            checkField(nt.publishedAtMillis, "endpoints.notice.publishedAtMillis")
+        }
+        eps.weather?.let { wt ->
+            checkVars(wt.vars, "endpoints.weather")
+            checkField(wt.condition, "endpoints.weather.condition")
+            checkField(wt.tempText, "endpoints.weather.tempText")
+            checkField(wt.iconUrl, "endpoints.weather.iconUrl")
+            checkField(wt.link, "endpoints.weather.link")
+        }
     }
 
     private val SHA256_K = intArrayOf(

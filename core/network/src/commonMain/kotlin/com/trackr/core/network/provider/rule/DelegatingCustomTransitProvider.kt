@@ -3,12 +3,14 @@ package com.trackr.core.network.provider.rule
 import com.trackr.core.model.BusLineDetail
 import com.trackr.core.model.BusLineDirection
 import com.trackr.core.model.BusLineSummary
+import com.trackr.core.model.CityWeather
 import com.trackr.core.model.CustomSourceConfig
 import com.trackr.core.model.CustomSourceMode
 import com.trackr.core.model.DataSourceType
 import com.trackr.core.model.LineTimetable
 import com.trackr.core.model.NearbyStop
 import com.trackr.core.model.TransitCity
+import com.trackr.core.model.TransitNotice
 import com.trackr.core.model.TransitSearchResult
 import com.trackr.core.network.provider.ITransitProvider
 import com.trackr.core.network.provider.custom.CustomTransitProvider
@@ -76,4 +78,6 @@ class DelegatingCustomTransitProvider(
         line: BusLineDirection,
         atTimeHHMM: String?
     ): LineTimetable = active().getTimetable(city, line, atTimeHHMM)
+    override suspend fun getNotices(city: TransitCity): List<TransitNotice> = active().getNotices(city)
+    override suspend fun getWeather(city: TransitCity): CityWeather? = active().getWeather(city)
 }

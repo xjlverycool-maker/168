@@ -117,7 +117,11 @@ data class RuleEndpoints(
     val nearby: NearbyEndpoint? = null,
     val geocode: GeocodeEndpoint? = null,
     val timetable: TimetableEndpoint? = null,
-    val lines: LinesEndpoint? = null
+    val lines: LinesEndpoint? = null,
+    /** 首页公告（数据源有时才显示入口） */
+    val notice: NoticeEndpoint? = null,
+    /** 首页标题旁的天气小字 */
+    val weather: WeatherEndpoint? = null
 )
 
 @Serializable
@@ -212,7 +216,9 @@ internal fun RuleDocument.withRequestDefaults(): RuleDocument {
             nearby = e.nearby?.let { it.copy(request = it.request.m()) },
             geocode = e.geocode?.let { it.copy(request = it.request.m()) },
             timetable = e.timetable?.let { it.copy(request = it.request.m()) },
-            lines = e.lines?.let { it.copy(request = it.request.m()) }
+            lines = e.lines?.let { it.copy(request = it.request.m()) },
+            notice = e.notice?.let { it.copy(request = it.request.m()) },
+            weather = e.weather?.let { it.copy(request = it.request.m()) }
         )
     )
 }
@@ -657,4 +663,32 @@ data class TimetableSummaryDetailsMapping(
     val itemsPath: String,
     val title: FieldRule? = null,
     val content: FieldRule? = null
+)
+
+@Serializable
+data class NoticeEndpoint(
+    /** 本层的命名中间值：先按字段规则算出来，再给本层和下层的 `template` 用 */
+    val vars: Map<String, FieldRule> = emptyMap(),
+    val request: RuleRequest,
+    /** 公告列表（按数据源顺序，引擎不再排序） */
+    val itemsPath: String,
+    val id: FieldRule? = null,
+    val title: FieldRule,
+    val summary: FieldRule? = null,
+    val author: FieldRule? = null,
+    val timeText: FieldRule? = null,
+    val link: FieldRule? = null,
+    val publishedAtMillis: FieldRule? = null
+)
+
+@Serializable
+data class WeatherEndpoint(
+    val vars: Map<String, FieldRule> = emptyMap(),
+    val request: RuleRequest,
+    /** 天气现象（「小雪」）；取不到时整条天气不显示 */
+    val condition: FieldRule,
+    /** 温度，规则里用 template 补单位，如「1℃」 */
+    val tempText: FieldRule? = null,
+    val iconUrl: FieldRule? = null,
+    val link: FieldRule? = null
 )

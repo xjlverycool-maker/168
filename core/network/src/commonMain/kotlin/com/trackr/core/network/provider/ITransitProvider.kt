@@ -3,10 +3,12 @@ package com.trackr.core.network.provider
 import com.trackr.core.model.BusLineDetail
 import com.trackr.core.model.BusLineDirection
 import com.trackr.core.model.BusLineSummary
+import com.trackr.core.model.CityWeather
 import com.trackr.core.model.DataSourceType
 import com.trackr.core.model.LineTimetable
 import com.trackr.core.model.NearbyStop
 import com.trackr.core.model.TransitCity
+import com.trackr.core.model.TransitNotice
 import com.trackr.core.model.TransitSearchResult
 import com.trackr.core.network.provider.model.LineDetailRequest
 import com.trackr.core.network.provider.model.StopDetailRequest
@@ -82,4 +84,10 @@ interface ITransitProvider {
         line: BusLineDirection,
         atTimeHHMM: String? = null
     ): LineTimetable
+
+    /** 数据源公告（首页公告入口）；不支持的数据源返回空表 */
+    suspend fun getNotices(city: TransitCity): List<TransitNotice> = emptyList()
+
+    /** 当前城市天气（首页标题旁的小字）；不支持或取不到返回 null */
+    suspend fun getWeather(city: TransitCity): CityWeather? = null
 }

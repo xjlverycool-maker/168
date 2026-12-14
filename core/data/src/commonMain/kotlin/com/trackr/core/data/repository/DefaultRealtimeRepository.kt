@@ -8,6 +8,7 @@ import com.trackr.core.model.BusLineDetail
 import com.trackr.core.model.BusLineDirection
 import com.trackr.core.model.BusLineSummary
 import com.trackr.core.model.BusStop
+import com.trackr.core.model.CityWeather
 import com.trackr.core.model.DataSourceType
 import com.trackr.core.model.FavoriteItem
 import com.trackr.core.model.FavoriteStation
@@ -17,6 +18,7 @@ import com.trackr.core.model.NearbyStopLineStatus
 import com.trackr.core.model.ProvinceCityCatalog
 import com.trackr.core.model.StandardCityCatalog
 import com.trackr.core.model.TransitCity
+import com.trackr.core.model.TransitNotice
 import com.trackr.core.model.TransitSearchResult
 import com.trackr.core.network.provider.model.LineDetailRequest
 import com.trackr.core.network.provider.model.StopDetailRequest
@@ -336,6 +338,14 @@ class DefaultRealtimeRepository(
         atTimeHHMM: String?
     ): Result<LineTimetable> = runCatching {
         coordinator.getTimetable(city, line, atTimeHHMM, settings.engineMode.value)
+    }
+
+    override suspend fun getNotices(city: TransitCity): Result<List<TransitNotice>> = runCatching {
+        coordinator.getNotices(city)
+    }
+
+    override suspend fun getWeather(city: TransitCity): Result<CityWeather?> = runCatching {
+        coordinator.getWeather(city)
     }
 
     override fun stopDetailIncludesBuses(source: DataSourceType): Boolean =

@@ -6,6 +6,7 @@ import com.trackr.core.model.BusLineDetail
 import com.trackr.core.model.BusLineDirection
 import com.trackr.core.model.BusLineSummary
 import com.trackr.core.model.BusStop
+import com.trackr.core.model.CityWeather
 import com.trackr.core.model.CustomSourceConfig
 import com.trackr.core.model.CustomSourceMode
 import com.trackr.core.model.DataSourceType
@@ -19,6 +20,7 @@ import com.trackr.core.model.StandardCityCatalog
 import com.trackr.core.model.TimetableSegment
 import com.trackr.core.model.TimetableSummary
 import com.trackr.core.model.TransitCity
+import com.trackr.core.model.TransitNotice
 import com.trackr.core.model.TransitSearchResult
 import com.trackr.core.network.provider.ITransitProvider
 import com.trackr.core.network.provider.custom.CustomTransitProvider
@@ -599,6 +601,45 @@ class RuleBasedTransitProvider(
             segments = segments,
             summaries = summaries,
             depDesc = rf.readString(endpoint.depDesc, "")
+        )
+    }
+
+    override suspend fun getNotices(city: TransitCity): List<TransitNotice> {
+        val (cfg, inspection) = requireRule()
+        val endpoint = inspection.document.endpoints.notice ?: return emptyList()
+        val vars = baseVars(cfg, inspection.document, city)
+        val root = executeRuleRequest(cfg, inspection.document, endpoint.request, vars)
+        val scope = RuleMapScope.ofRequest(vars).enter(root, endpoint.vars)
+        return RuleJsonPath.selectAll(root, endpoint.itemsPath, RuleValidator.MAX_ITEMS).mapNotNull { el ->
+            val f = scope.enter(el, endpoint.vars).on(el)
+            val title = f.readString(endpoint.title, "").trim()
+            if (title.isEmpty()) return@mapNotNull null
+            val link = f.readStringOrNull(endpoint.link).orEmpty()
+            TransitNotice(
+                id = f.readStringOrNull(endpoint.id) ?: link.takeIf { it.isNotBlank() } ?: title,
+                title = title,
+                summary = f.readString(endpoint.summary, "").trim(),
+                author = f.readString(endpoint.author, "").trim(),
+                timeText = f.readString(endpoint.timeText, "").trim(),
+                link = link,
+                publishedAtMillis = f.readStringOrNull(endpoint.publishedAtMillis)?.toLongOrNull() ?: 0L
+            )
+        }
+    }
+
+    override suspend fun getWeather(city: TransitCity): CityWeather? {
+        val (cfg, inspection) = requireRule()
+        val endpoint = inspection.document.endpoints.weather ?: return null
+        val vars = baseVars(cfg, inspection.document, city)
+        val root = executeRuleRequest(cfg, inspection.document, endpoint.request, vars)
+        val f = RuleMapScope.ofRequest(vars).enter(root, endpoint.vars).on(root)
+        val condition = f.readString(endpoint.condition, "").trim()
+        if (condition.isEmpty()) return null
+        return CityWeather(
+            condition = condition,
+            tempText = f.readString(endpoint.tempText, "").trim(),
+            iconUrl = f.readStringOrNull(endpoint.iconUrl).orEmpty(),
+            link = f.readStringOrNull(endpoint.link).orEmpty()
         )
     }
 

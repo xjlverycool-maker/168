@@ -16,6 +16,7 @@ import com.trackr.core.model.AlertThreshold
 import com.trackr.core.model.BusLineDetail
 import com.trackr.core.model.BusLineDirection
 import com.trackr.core.model.BusLineSummary
+import com.trackr.core.model.CityWeather
 import com.trackr.core.model.CustomSourceConfig
 import com.trackr.core.model.DataSourceType
 import com.trackr.core.model.EngineMode
@@ -24,6 +25,7 @@ import com.trackr.core.model.NearbyStop
 import com.trackr.core.model.ProvinceCityCatalog
 import com.trackr.core.model.TransitCity
 import com.trackr.core.model.TransitCodeProvider
+import com.trackr.core.model.TransitNotice
 import com.trackr.core.model.TransitSearchResult
 import com.trackr.core.model.RailMode
 import com.trackr.core.model.ThemeColors
@@ -294,6 +296,10 @@ class TransitRepository(
 
     // 不覆写的话会落到 RealtimeRepository 的默认实现（永远返回 null），城市图标就拉不到
     override suspend fun fetchAsset(url: String): ByteArray? = realtime.fetchAsset(url)
+
+    override suspend fun getNotices(city: TransitCity): Result<List<TransitNotice>> = realtime.getNotices(city)
+
+    override suspend fun getWeather(city: TransitCity): Result<CityWeather?> = realtime.getWeather(city)
 
     override suspend fun resolveCityByLocation(wgsLat: Double, wgsLng: Double): Result<TransitCity?> =
         realtime.resolveCityByLocation(wgsLat, wgsLng)
