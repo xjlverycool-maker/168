@@ -292,6 +292,9 @@ class TransitRepository(
     override suspend fun getSupportedCities(forceRefresh: Boolean): Result<List<TransitCity>> =
         realtime.getSupportedCities(forceRefresh)
 
+    // 不覆写的话会落到 RealtimeRepository 的默认实现（永远返回 null），城市图标就拉不到
+    override suspend fun fetchAsset(url: String): ByteArray? = realtime.fetchAsset(url)
+
     override suspend fun resolveCityByLocation(wgsLat: Double, wgsLng: Double): Result<TransitCity?> =
         realtime.resolveCityByLocation(wgsLat, wgsLng)
 

@@ -60,10 +60,12 @@ class TransitProviderCoordinator(
         val raw = runCatching { provider?.getSupportedCities().orEmpty() }.getOrDefault(emptyList())
 
         // 先按协议标准城市表补齐名称 / 省份 / 上级地级市，再按 adcode 或 uniqueKey 去重（保留第一个）
+        // 热门标记只有整批列表里一个都没标时才用标准表兜底，否则完全以数据源为准
+        val sourceHasHot = raw.any { it.isHot }
         val seenKeys = HashSet<String>()
         val seenAdcodes = HashSet<String>()
         val result = raw.map { city ->
-            val normalized = StandardCityCatalog.normalize(city)
+            val normalized = StandardCityCatalog.normalize(city, applyStandardHot = !sourceHasHot)
             val effectiveProv = if (normalized.province.isNotBlank() && normalized.province != "其他") {
                 normalized.province
             } else {

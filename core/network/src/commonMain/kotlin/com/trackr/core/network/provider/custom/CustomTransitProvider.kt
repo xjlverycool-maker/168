@@ -129,7 +129,8 @@ class CustomTransitProvider(
                     if (std != null) wire.adcode?.trim().orEmpty() else ""
                 }
                 val base = wire.copy(cityId = cityId, cityName = cityName).toDomain()
-                val normalized = StandardCityCatalog.normalize(base)
+                // 热门标记由协议数据给，未给则由协调器整批兜底
+                val normalized = StandardCityCatalog.normalize(base, applyStandardHot = false)
                 if (normalized.province.isBlank() || normalized.province == "其他") {
                     normalized.copy(
                         province = ProvinceCityCatalog.inferProvince(normalized.cityName, normalized.mygolbsCityCode)

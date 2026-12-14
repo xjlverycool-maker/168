@@ -57,6 +57,34 @@ class TransitProviderCoordinatorTest {
     }
 
     @Test
+    fun cities_sourceHotFlags_areNotPollutedByStandardCatalog() = runTest {
+        val provider = FakeProvider().apply {
+            cities = listOf(
+                TransitCity(cityId = "014", cityName = "深圳", mygolbsCityCode = "440300", isHot = true),
+                // 杭州在标准表里是热门，但数据源没标
+                TransitCity(cityId = "004", cityName = "杭州", mygolbsCityCode = "330100", isHot = false),
+                TransitCity(cityId = "019", cityName = "佛山", mygolbsCityCode = "440600", isHot = false)
+            )
+        }
+        val cities = TransitProviderCoordinator(provider).getSupportedCities()
+
+        assertEquals(listOf("深圳"), cities.filter { it.isHot }.map { it.cityName })
+    }
+
+    @Test
+    fun cities_noSourceHot_fallsBackToStandardCatalogHot() = runTest {
+        val provider = FakeProvider().apply {
+            cities = listOf(
+                TransitCity(cityId = "", cityName = "上海", mygolbsCityCode = "310100"),
+                TransitCity(cityId = "", cityName = "玉林", mygolbsCityCode = "450900")
+            )
+        }
+        val cities = TransitProviderCoordinator(provider).getSupportedCities()
+
+        assertEquals(listOf("上海"), cities.filter { it.isHot }.map { it.cityName })
+    }
+
+    @Test
     fun cities_inferProvinceAndPrefecture_andDedupe() = runTest {
         val provider = FakeProvider().apply {
             cities = listOf(

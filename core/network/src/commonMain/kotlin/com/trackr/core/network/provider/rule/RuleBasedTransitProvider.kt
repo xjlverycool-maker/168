@@ -899,7 +899,8 @@ class RuleBasedTransitProvider(
     }
 
     private fun normalizeCity(city: TransitCity): TransitCity {
-        val normalized = StandardCityCatalog.normalize(city)
+        // 热门标记由数据源给，这里不并入标准表，交给协调器按整批列表决定是否兜底
+        val normalized = StandardCityCatalog.normalize(city, applyStandardHot = false)
         return if (normalized.province.isBlank() || normalized.province == "其他") {
             normalized.copy(
                 province = ProvinceCityCatalog.inferProvince(normalized.cityName, normalized.mygolbsCityCode)

@@ -47,6 +47,8 @@ class DelegatingCustomTransitProvider(
     override suspend fun isCityReachable(city: TransitCity): Boolean = active().isCityReachable(city)
     override suspend fun listAllLines(city: TransitCity): List<BusLineSummary>? = active().listAllLines(city)
     override suspend fun getSupportedCities(): List<TransitCity> = active().getSupportedCities()
+    // 不覆写会落到接口默认实现（永远 null），城市图标就拉不到
+    override suspend fun fetchAsset(url: String): ByteArray? = active().fetchAsset(url)
     override suspend fun resolveCityByLocation(wgsLat: Double, wgsLng: Double): String? =
         active().resolveCityByLocation(wgsLat, wgsLng)
     override suspend fun resolveDistrictByLocation(wgsLat: Double, wgsLng: Double): String? =

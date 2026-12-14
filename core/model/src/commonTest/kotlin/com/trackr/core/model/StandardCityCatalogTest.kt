@@ -55,6 +55,16 @@ class StandardCityCatalogTest {
     }
 
     @Test
+    fun normalize_standardHotOnlyAppliedWhenRequested() {
+        val hangzhou = TransitCity(cityId = "004", cityName = "杭州", mygolbsCityCode = "330100")
+
+        // 数据源没标热门时补标准标记（老行为）
+        assertTrue(StandardCityCatalog.normalize(hangzhou).isHot)
+        // 数据源自己给了热门列表时不能污染：杭州不是车来了的热门城市
+        assertTrue(!StandardCityCatalog.normalize(hangzhou, applyStandardHot = false).isHot)
+    }
+
+    @Test
     fun findUniqueByName_matchesFullShortAndCompoundNames_rejectsAmbiguity() {
         assertEquals("450900", StandardCityCatalog.findUniqueByName("玉林市")?.adcode)
         assertEquals("450900", StandardCityCatalog.findUniqueByName("玉林")?.adcode)
