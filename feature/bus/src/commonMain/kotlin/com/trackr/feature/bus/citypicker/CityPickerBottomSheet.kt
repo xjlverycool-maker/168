@@ -1,5 +1,6 @@
 package com.trackr.feature.bus.citypicker
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -23,7 +24,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -42,6 +42,8 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.trackr.core.designsystem.component.DataSourceBadge
@@ -240,31 +242,125 @@ private object CityLogoCache {
     val bitmaps = mutableMapOf<String, ImageBitmap>()
 }
 
+private val MUNICIPALITY_NAMES = setOf("北京", "上海", "天津", "重庆")
+
 @OptIn(ExperimentalResourceApi::class)
 @Composable
-private fun CityLogoThumb(url: String, load: suspend (String) -> ByteArray?) {
-    val bitmap by produceState(initialValue = CityLogoCache.bitmaps[url], url) {
+private fun rememberCityLogoBitmap(
+    url: String?,
+    load: (suspend (String) -> ByteArray?)?
+): ImageBitmap? {
+    val bitmap by produceState(initialValue = url?.let { CityLogoCache.bitmaps[it] }, url) {
+        val target = url ?: return@produceState
+        val loader = load ?: return@produceState
         if (value == null) {
-            val bytes = runCatching { load(url) }.getOrNull()
+            val bytes = runCatching { loader(target) }.getOrNull()
             val decoded = bytes?.let {
                 withContext(Dispatchers.Default) {
                     runCatching { it.decodeToImageBitmap() }.getOrNull()
                 }
             }
-            if (decoded != null) CityLogoCache.bitmaps[url] = decoded
+            if (decoded != null) CityLogoCache.bitmaps[target] = decoded
             value = decoded
         }
     }
-    val image = bitmap
-    if (image != null) {
-        Image(
-            bitmap = image,
-            contentDescription = null,
-            modifier = Modifier
-                .size(18.dp)
-                .clip(RoundedCornerShape(4.dp)),
-            contentScale = ContentScale.Crop
+    return bitmap
+}
+
+/**
+ * 热门城市卡片：圆角正方形图标卡 + 下方城市名 + 省份小字。
+ * 图标拉不到时用城市名首字兜底，卡片尺寸和位置不变。
+ */
+@Composable
+private fun HotCityCard(
+    city: TransitCity,
+    isCurrent: Boolean,
+    loadCityLogo: (suspend (String) -> ByteArray?)?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val shape = RoundedCornerShape(22.dp)
+    val bitmap = rememberCityLogoBitmap(city.logoUrl, loadCityLogo)
+    val province = remember(city) {
+        if (city.cityName in MUNICIPALITY_NAMES) {
+            "直辖市"
+        } else {
+            city.province.ifBlank { ProvinceCityCatalog.inferProvince(city.cityName, city.mygolbsCityCode) }
+        }
+    }
+    val accent = MaterialTheme.colorScheme.primary
+    val resting = MaterialTheme.colorScheme.onSurface
+
+    Column(
+        modifier = modifier
+            .width(104.dp)
+            .clip(shape)
+            .clickable(onClick = onClick)
+            .padding(bottom = 2.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Surface(
+            shape = shape,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            contentColor = resting,
+            shadowElevation = if (isCurrent) 0.dp else 2.dp,
+            border = if (isCurrent) BorderStroke(2.dp, accent) else null,
+            modifier = Modifier.size(104.dp)
+        ) {
+            if (bitmap != null) {
+                Image(
+                    bitmap = bitmap,
+                    contentDescription = null,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop
+                )
+            } else {
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = city.cityName.take(1),
+                        style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = city.cityName,
+            style = MaterialTheme.typography.bodyLarge.copy(
+                fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Medium
+            ),
+            color = if (isCurrent) accent else resting,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth()
         )
+        if (province.isNotBlank()) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(
+                    imageVector = vectorResource(Res.drawable.ic_my_location),
+                    contentDescription = null,
+                    modifier = Modifier.size(11.dp),
+                    tint = if (isCurrent) accent.copy(alpha = 0.8f) else MaterialTheme.colorScheme.outline
+                )
+                Spacer(modifier = Modifier.width(3.dp))
+                Text(
+                    text = province,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (isCurrent) accent.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
     }
 }
 
@@ -483,31 +579,45 @@ fun CityPickerBottomSheet(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(10.dp))
 
-                // 热门城市 Chip 行
+                // 热门城市：横向滑动的圆角方卡片
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "热门城市",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = "共 ${effectiveHotCities.size} 个",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.outline
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(6.dp))
+
                 LazyRow(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    contentPadding = PaddingValues(bottom = 6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    contentPadding = PaddingValues(vertical = 2.dp)
                 ) {
                     items(
                         items = effectiveHotCities,
                         key = { "hot_${it.uniqueKey}" },
-                        contentType = { "hot_city" }
+                        contentType = { "hot_city_card" }
                     ) { city ->
-                        val logoUrl = city.logoUrl
-                        val leading: (@Composable () -> Unit)? =
-                            if (logoUrl != null && loadCityLogo != null) {
-                                { CityLogoThumb(url = logoUrl, load = loadCityLogo) }
-                            } else {
-                                null
-                            }
-                        FilterChip(
-                            selected = city.matchesCity(currentCity),
-                            onClick = { onSelectCity(city) },
-                            label = { Text(city.cityName) },
-                            leadingIcon = leading
+                        HotCityCard(
+                            city = city,
+                            isCurrent = city.matchesCity(currentCity),
+                            loadCityLogo = loadCityLogo,
+                            onClick = { onSelectCity(city) }
                         )
                     }
                 }
