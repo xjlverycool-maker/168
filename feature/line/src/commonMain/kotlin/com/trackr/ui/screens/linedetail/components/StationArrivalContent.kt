@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.trackr.core.designsystem.resources.Res
 import com.trackr.core.designsystem.resources.ic_arrow_drop_down
+import com.trackr.core.designsystem.resources.ic_bus
 import com.trackr.core.designsystem.theme.busColors
 import com.trackr.core.designsystem.theme.extendedColors
 import com.trackr.core.domain.arrival.ArrivalDisplay
@@ -49,6 +50,7 @@ import com.trackr.core.domain.arrival.ArrivalText
 import com.trackr.core.domain.math.RouteProjectionMath
 import com.trackr.core.model.BusStop
 import com.trackr.core.model.LiveBus
+import com.trackr.core.model.formatPlateDisplay
 import com.trackr.core.model.sanitizePlateOrFleetNo
 import com.trackr.feature.line.resources.Res as LineRes
 import com.trackr.feature.line.resources.line_station_buses_on_line
@@ -202,9 +204,24 @@ fun StationArrivalContent(
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        ArrivalHeadline(arrival = arrival, color = arrivalToneColor(arrival.tone))
+        // 到站大字 + 车牌徽标：车牌是认车的关键信息，单独放大贴在右侧，不再混在小字里
+        val upcomingPlate = remember(upcomingBus) { upcomingBus?.let(::busPlate) }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            ArrivalHeadline(
+                arrival = arrival,
+                color = arrivalToneColor(arrival.tone),
+                modifier = Modifier.weight(1f)
+            )
+            if (upcomingPlate != null) {
+                Spacer(modifier = Modifier.width(8.dp))
+                PlateBadge(plate = upcomingPlate)
+            }
+        }
 
-        // 小字：「还有 2 站」· 距离 · 车牌 · 车速（各自一段，信息多时换行；#68）
+        // 小字：距离 · 车速（各自一段，信息多时换行；#68）
         val busFacts = remember(upcomingBus) { upcomingBus?.let(::busFacts).orEmpty() }
         if (arrival.detail.isNotBlank() || busFacts.isNotEmpty()) {
             Spacer(modifier = Modifier.height(4.dp))
@@ -333,12 +350,13 @@ private fun CollapseButton(expanded: Boolean, onClick: () -> Unit) {
 
 /** 到站大字（[ArrivalText] 的输出） */
 @Composable
-private fun ArrivalHeadline(arrival: ArrivalDisplay, color: Color) {
+private fun ArrivalHeadline(arrival: ArrivalDisplay, color: Color, modifier: Modifier = Modifier) {
     // 只包住大字，轮询时卡片其余部分不跟着做动画（§4.4）
     AnimatedContent(
         targetState = arrival.value to arrival.unit,
         transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) },
-        label = "arrival_headline"
+        label = "arrival_headline",
+        modifier = modifier
     ) { (value, unit) ->
         Row(verticalAlignment = Alignment.Bottom) {
             Text(
@@ -356,6 +374,39 @@ private fun ArrivalHeadline(arrival: ArrivalDisplay, color: Color) {
                     modifier = Modifier.padding(start = 4.dp, bottom = 6.dp)
                 )
             }
+        }
+    }
+}
+
+/**
+ * 车牌徽标：贴在到站大字右侧，15sp 加粗，比原先混在小字里的 13sp 更醒目。
+ * 文字已按真实车牌版式分段（陕A·03088D），前面配一只小巴士图标表明「这是本车的车牌」。
+ */
+@Composable
+private fun PlateBadge(plate: String, modifier: Modifier = Modifier) {
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = modifier
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = vectorResource(Res.drawable.ic_bus),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(13.dp)
+            )
+            Spacer(modifier = Modifier.width(5.dp))
+            Text(
+                text = plate,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.4.sp,
+                maxLines = 1
+            )
         }
     }
 }
@@ -381,18 +432,21 @@ internal fun stationArrivalState(static: LineStatic, live: LineLive?, targetOrde
 }
 
 /**
- * 最近那辆车的距离、车牌、车速（拿不到的不显示；#68）。
+ * 最近那辆车的距离、车速（拿不到的不显示；#68）。车牌不进小字，单独走 [busPlate] 做徽标。
  *
- * 主卡大字已经展示预估到站时间，这里不再重复预计到达时间；距离优先于车牌且不带「距本站」前缀，减少换行。
+ * 主卡大字已经展示预估到站时间，这里不再重复预计到达时间；距离不带「距本站」前缀，减少换行。
  */
 internal fun busFacts(bus: LiveBus): List<String> {
     val distanceText = RouteProjectionMath.formatDistanceText(bus.distanceToTargetMeters)
     return listOfNotNull(
         distanceText.takeIf { it.isNotBlank() },
-        sanitizePlateOrFleetNo(bus.plateOrFleetNo).takeIf { it.isNotBlank() },
         bus.speedKmh.takeIf { it > 0 }?.let { "${it.toInt()} km/h" }
     )
 }
+
+/** 最近那辆车的车牌（清洗 + 真实版式分段）；车辆自编号、空值返回 null */
+internal fun busPlate(bus: LiveBus): String? =
+    sanitizePlateOrFleetNo(bus.plateOrFleetNo).takeIf { it.isNotBlank() }?.let(::formatPlateDisplay)
 
 /** 「下一辆 12 分钟 · 5 站」 */
 internal fun followingBusText(targetOrder: Int, bus: LiveBus): String {

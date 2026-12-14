@@ -126,8 +126,8 @@ class StationArrivalContentTest {
             distanceToTargetMeters = 320,
             expectedArrivalTimeText = "约2分钟"
         )
-        // #68：距离在车牌前，去掉「距本站」前缀和重复的预计到站时间
-        assertEquals(listOf("320米", "沪A·D8866"), busFacts(bus))
+        // #68：距离在小字里且不带「距本站」前缀；车牌单独做成徽标，不再混进小字
+        assertEquals(listOf("320米"), busFacts(bus))
 
         val detail = BusLineDetail(
             line = lineDirection,
@@ -141,6 +141,22 @@ class StationArrivalContentTest {
         composeTestRule.onNodeWithText("沪A·D8866").assertIsDisplayed()
         composeTestRule.onNodeWithText("距本站", substring = true).assertDoesNotExist()
         composeTestRule.onNodeWithText("约2分钟 到").assertDoesNotExist()
+    }
+
+    @Test
+    fun plateWithoutSeparator_showsRealPlateLayout() {
+        // 上游给的是连写的 陕A03088D，界面按真实车牌样式在「省 + 字母」后补间隔点
+        val detail = BusLineDetail(
+            line = lineDirection,
+            stops = stops,
+            buses = listOf(
+                LiveBus(busId = "b1", plateOrFleetNo = "陕A03088D", order = 4, etaSeconds = 120)
+            ),
+            operatingState = LineOperatingState.RUNNING
+        )
+        setContent(detail, stops[1])
+
+        composeTestRule.onNodeWithText("陕A·03088D").assertIsDisplayed()
     }
 
     @Test

@@ -20,7 +20,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * 换向从方向行挪到底栏：反向线路存在时是常驻圆钮，单程线时不占位；
+ * 换向从方向行挪到底栏：反向线路存在时是常驻「换向」文字钮，单程线时不占位；
  * 换向请求进行中转圈并禁用，挡住连点。
  */
 @RunWith(RobolectricTestRunner::class)

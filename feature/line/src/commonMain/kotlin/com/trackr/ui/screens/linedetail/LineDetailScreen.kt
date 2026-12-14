@@ -40,6 +40,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -928,13 +929,15 @@ private fun LineBottomBar(
                 }
             }
             if (canSwitchDirection) {
-                FilledTonalIconButton(
+                // 光一个双箭头图标看不出用途：带「换向」文字的强调钮，和主按钮同高；
+                // 换向中变成转圈 + 「换向中」，语义挂在按钮上（图标没了读屏也能读）
+                FilledTonalButton(
                     onClick = onSwitchDirection,
                     enabled = !isSwitchingDirection,
-                    shape = CircleShape,
-                    // 语义挂在按钮上：转圈时图标没了，读屏也还能读出「换向 · 换向中」
+                    shape = MaterialTheme.shapes.medium,
+                    contentPadding = PaddingValues(horizontal = 14.dp),
                     modifier = Modifier
-                        .size(52.dp)
+                        .height(52.dp)
                         .semantics {
                             contentDescription = switchDirectionLabel
                             if (isSwitchingDirection) stateDescription = switchingDirectionLabel
@@ -949,11 +952,25 @@ private fun LineBottomBar(
                                 .size(18.dp)
                                 .clearAndSetSemantics { }
                         )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = switchingDirectionLabel,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
+                        )
                     } else {
                         Icon(
                             imageVector = vectorResource(Res.drawable.ic_swap),
                             contentDescription = null,
-                            modifier = Modifier.size(24.dp)
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = switchDirectionLabel,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
                         )
                     }
                 }
