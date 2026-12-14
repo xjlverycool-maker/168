@@ -372,6 +372,19 @@ fun sanitizePlateOrFleetNo(raw: String?): String {
 }
 
 /**
+ * 车牌按真实版式在「省 + 字母」后插入间隔点：陕A03088D → 陕A·03088D。
+ * 已带点或不是车牌（车辆自编号，如 417、K102）时原样返回。
+ */
+fun formatPlateDisplay(raw: String): String {
+    if (raw.contains('·')) return raw
+    val isChinesePlate = raw.length >= 6 &&
+        raw[0] in '\u4e00'..'\u9fa5' &&
+        (raw[1] in 'A'..'Z' || raw[1] in 'a'..'z') &&
+        raw.drop(2).all { it.isLetterOrDigit() }
+    return if (isChinesePlate) raw.substring(0, 2) + "·" + raw.substring(2) else raw
+}
+
+/**
  * 完整线路详情（含站点序列、全线车辆、反向线路信息、运营状态）
  */
 @Serializable
