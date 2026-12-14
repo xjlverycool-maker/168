@@ -78,6 +78,9 @@ private val FILL_LINES_TTL = 20.seconds
 /** 补查缓存最多记多少个站，超过就清空重来 */
 private const val FILL_LINES_CACHE_MAX = 64
 
+/** 城市图标等静态图片单次响应上限 1 MB（图标本身只有几十 KB） */
+private const val MAX_ASSET_BYTES = 1024 * 1024
+
 /**
  * 本地声明式 JSON 规则数据源解释器。
  *
@@ -186,9 +189,54 @@ class RuleBasedTransitProvider(
                 isHot = f.readBoolean(endpoint.isHot, false),
                 mygolbsCityCode = adcode,
                 province = f.readString(endpoint.province, ""),
-                parentCity = f.readStringOrNull(endpoint.parentCity)
+                parentCity = f.readStringOrNull(endpoint.parentCity),
+                // 图标只保留导入时确认过的域名，避免把数据里的任意地址交给 UI 去拉
+                logoUrl = f.readStringOrNull(endpoint.logoUrl)
+                    ?.trim()
+                    ?.takeIf { isApprovedAssetUrl(it, cfg) }
             )
             normalizeCity(raw)
+        }
+    }
+
+    /** 静态图片地址是否落在已确认的域名白名单里（HTTPS、静态 host） */
+    private fun isApprovedAssetUrl(raw: String, cfg: CustomSourceConfig): Boolean {
+        val parsed = runCatching { Url(raw) }.getOrNull() ?: return false
+        return runCatching { RuleValidator.assertRuntimeUrlAllowed(parsed, cfg.approvedHosts) }.isSuccess
+    }
+
+    /**
+     * 拉取规则声明的静态图片（目前用于城市图标）。
+     * 失败一律返回 null：图标只是装饰，不影响公交数据。
+     */
+    override suspend fun fetchAsset(url: String): ByteArray? {
+        val (cfg, inspection) = runCatching { requireRule() }.getOrNull() ?: return null
+        val parsed = runCatching { Url(url.trim()) }.getOrNull() ?: return null
+        if (!isApprovedAssetUrl(url, cfg)) return null
+        val doc = inspection.document
+        val effectiveTimeout = doc.timeoutMs.coerceIn(RuleDocument.MIN_TIMEOUT_MS, RuleDocument.MAX_TIMEOUT_MS)
+        val vars = baseVars(cfg, doc, city = null)
+        val builder = HttpRequestBuilder().apply {
+            url(parsed)
+            method = HttpMethod.Get
+            timeout { requestTimeoutMillis = effectiveTimeout }
+            for ((k, v) in doc.defaultHeaders) {
+                val rendered = RuleTemplate.render(v, vars)
+                if (rendered.isNotEmpty()) header(k, rendered)
+            }
+        }
+        return try {
+            httpClient.prepareRequest(builder).execute { response ->
+                if (response.status.value !in 200..299) return@execute null
+                val declaredLen = response.contentLength()
+                if (declaredLen != null && declaredLen > MAX_ASSET_BYTES) return@execute null
+                readBoundedBytes(response.bodyAsChannel(), MAX_ASSET_BYTES)
+            }
+        } catch (ce: CancellationException) {
+            currentCoroutineContext().ensureActive()
+            null
+        } catch (e: Exception) {
+            null
         }
     }
 
@@ -1036,6 +1084,33 @@ class RuleBasedTransitProvider(
             total += n
         }
         return buf.decodeToString(startIndex = 0, endIndex = total)
+    }
+
+    private suspend fun readBoundedBytes(
+        channel: ByteReadChannel,
+        maxBytes: Int
+    ): ByteArray? {
+        var buf = ByteArray(min(maxBytes, 16 * 1024))
+        var total = 0
+        val chunk = ByteArray(8 * 1024)
+        while (!channel.isClosedForRead) {
+            val n = channel.readAvailable(chunk, 0, chunk.size)
+            if (n < 0) break
+            if (n == 0) {
+                if (!channel.awaitContent()) break
+                continue
+            }
+            if (total + n > maxBytes) {
+                channel.cancel(null)
+                return null
+            }
+            if (total + n > buf.size) {
+                buf = buf.copyOf(min(maxBytes, max(buf.size * 2, total + n)))
+            }
+            chunk.copyInto(buf, destinationOffset = total, startIndex = 0, endIndex = n)
+            total += n
+        }
+        return if (total == 0) null else buf.copyOf(total)
     }
 
     // ---- 变量与坐标系辅助 ----

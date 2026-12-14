@@ -131,6 +131,8 @@ class DefaultRealtimeRepository(
         cities
     }
 
+    override suspend fun fetchAsset(url: String): ByteArray? = coordinator.fetchAsset(url)
+
     override suspend fun unreachableCities(cities: List<TransitCity>): Set<String> =
         runCatching { coordinator.unreachableCities(cities) }.getOrDefault(emptySet())
 

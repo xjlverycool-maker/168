@@ -1,5 +1,6 @@
 package com.trackr.feature.bus.citypicker
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -30,12 +31,16 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -61,6 +66,10 @@ import com.trackr.feature.bus.resources.bus_city_search_hint
 import com.trackr.feature.bus.resources.bus_city_selected_name
 import com.trackr.feature.bus.resources.bus_city_subtitle
 import com.trackr.feature.bus.resources.bus_city_title
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.jetbrains.compose.resources.ExperimentalResourceApi
+import org.jetbrains.compose.resources.decodeToImageBitmap
 import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.resources.vectorResource
 
@@ -218,6 +227,48 @@ private fun PrefectureHeaderRow(name: String, province: String) {
 }
 
 /**
+ * 热门城市分段：优先用数据源标记的 isHot（保持接口顺序），没有就退回第一个城市列表的前 8 个。
+ */
+internal fun hotCitiesOf(cities: List<TransitCity>, override: List<TransitCity>?): List<TransitCity> {
+    if (override != null) return override
+    val hot = cities.filter { it.isHot }
+    return if (hot.isNotEmpty()) hot else cities.take(8)
+}
+
+/** 城市图标解码缓存：图标 URL 是内容寻址的，跨弹窗复用同一张图 */
+private object CityLogoCache {
+    val bitmaps = mutableMapOf<String, ImageBitmap>()
+}
+
+@OptIn(ExperimentalResourceApi::class)
+@Composable
+private fun CityLogoThumb(url: String, load: suspend (String) -> ByteArray?) {
+    val bitmap by produceState(initialValue = CityLogoCache.bitmaps[url], url) {
+        if (value == null) {
+            val bytes = runCatching { load(url) }.getOrNull()
+            val decoded = bytes?.let {
+                withContext(Dispatchers.Default) {
+                    runCatching { it.decodeToImageBitmap() }.getOrNull()
+                }
+            }
+            if (decoded != null) CityLogoCache.bitmaps[url] = decoded
+            value = decoded
+        }
+    }
+    val image = bitmap
+    if (image != null) {
+        Image(
+            bitmap = image,
+            contentDescription = null,
+            modifier = Modifier
+                .size(18.dp)
+                .clip(RoundedCornerShape(4.dp)),
+            contentScale = ContentScale.Crop
+        )
+    }
+}
+
+/**
  * 全国 480+ 城市三级（省份 → 地级市 → 县级市）选择器 BottomSheet
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -237,7 +288,9 @@ fun CityPickerBottomSheet(
     hotCities: List<TransitCity>? = null,
     allCities: List<TransitCity> = cities,
     /** 当前连不上数据源的城市名（标记为离线） */
-    unreachableCityNames: Set<String> = emptySet()
+    unreachableCityNames: Set<String> = emptySet(),
+    /** 拉取城市图标（数据源声明了图片域名才有值）；为 null 时热门城市只显示文字 */
+    loadCityLogo: (suspend (String) -> ByteArray?)? = null
 ) {
     val effectiveCities = if (allCities.isNotEmpty()) allCities else cities
 
@@ -355,12 +408,7 @@ fun CityPickerBottomSheet(
             } else {
                 // 非搜索状态：顶部定位与热门城市
                 val effectiveHotCities = remember(effectiveCities, hotCities) {
-                    if (hotCities != null) {
-                        hotCities
-                    } else {
-                        val hot = effectiveCities.filter { it.isHot }
-                        if (hot.isNotEmpty()) hot.take(8) else effectiveCities.take(8)
-                    }
+                    hotCitiesOf(effectiveCities, hotCities)
                 }
 
                 Row(
@@ -448,10 +496,18 @@ fun CityPickerBottomSheet(
                         key = { "hot_${it.uniqueKey}" },
                         contentType = { "hot_city" }
                     ) { city ->
+                        val logoUrl = city.logoUrl
+                        val leading: (@Composable () -> Unit)? =
+                            if (logoUrl != null && loadCityLogo != null) {
+                                { CityLogoThumb(url = logoUrl, load = loadCityLogo) }
+                            } else {
+                                null
+                            }
                         FilterChip(
                             selected = city.matchesCity(currentCity),
                             onClick = { onSelectCity(city) },
-                            label = { Text(city.cityName) }
+                            label = { Text(city.cityName) },
+                            leadingIcon = leading
                         )
                     }
                 }

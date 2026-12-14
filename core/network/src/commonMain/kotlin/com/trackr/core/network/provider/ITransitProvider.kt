@@ -50,6 +50,8 @@ interface ITransitProvider {
 
     suspend fun getSupportedCities(): List<TransitCity>
     suspend fun resolveCityByLocation(wgsLat: Double, wgsLng: Double): String?
+    /** 拉取数据源声明的静态图片（城市图标等）；不支持或失败返回 null */
+    suspend fun fetchAsset(url: String): ByteArray? = null
     /** 逆地理区县名（未清洗，如 "北流市"、"玉州区"）；不支持的数据源返回 null */
     suspend fun resolveDistrictByLocation(wgsLat: Double, wgsLng: Double): String? = null
     /** 一次逆地理同时返回 `(地级市, 区县)`，避免重复发两次相同的 geocode 请求 */

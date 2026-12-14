@@ -170,6 +170,23 @@ object RuleValidator {
             errors += "规则中未检测到任何有效的 HTTPS 目标域名"
         }
 
+        // 城市图标等静态图片：域名必须显式声明，和端点域名一起进导入确认清单
+        if (doc.endpoints.cities.logoUrl != null && doc.assetHosts.isEmpty()) {
+            errors += "endpoints.cities.logoUrl 需要同时在 assetHosts 里声明图标域名"
+        }
+        for (assetHost in doc.assetHosts) {
+            val trimmed = assetHost.trim()
+            if (trimmed.isEmpty()) {
+                errors += "assetHosts 不能包含空项"
+                continue
+            }
+            val host = validateStaticHttpsAuthority("https://$trimmed/", "assetHosts", errors)
+            if (host != null) {
+                val list = hostEndpoints.getOrPut(host) { ArrayList() }
+                if ("assets" !in list) list += "assets"
+            }
+        }
+
         // 附近站逐站补查：发给 stop 端点的是用户身边的站，等于间接告诉它用户在哪
         if (doc.endpoints.nearby?.fillLinesFromStop == true) {
             hostEndpoints.filterValues { "stop" in it }.keys.forEach { hostReceivesLocation[it] = true }
@@ -557,6 +574,7 @@ object RuleValidator {
             checkField(eps.cities.parentCity, "endpoints.cities.parentCity")
             checkField(eps.cities.isHot, "endpoints.cities.isHot")
             checkField(eps.cities.supportSubway, "endpoints.cities.supportSubway")
+            checkField(eps.cities.logoUrl, "endpoints.cities.logoUrl")
         }
 
         checkLinesList(eps.search.lines, "endpoints.search.lines")

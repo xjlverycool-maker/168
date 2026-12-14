@@ -212,6 +212,8 @@ interface SearchHistoryRepository {
  */
 interface RealtimeRepository {
     suspend fun getSupportedCities(forceRefresh: Boolean = false): Result<List<TransitCity>>
+    /** 拉取数据源声明的静态图片（城市图标等）；不支持或失败返回 null */
+    suspend fun fetchAsset(url: String): ByteArray? = null
     suspend fun resolveCityByLocation(wgsLat: Double, wgsLng: Double): Result<TransitCity?>
 
     suspend fun getNearbyStops(

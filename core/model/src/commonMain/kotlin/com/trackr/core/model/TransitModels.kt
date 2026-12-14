@@ -192,7 +192,9 @@ data class TransitCity(
     val isHot: Boolean = false,
     val mygolbsCityCode: String? = null,
     val province: String = "",
-    val parentCity: String? = null
+    val parentCity: String? = null,
+    /** 城市图标地址（规则里单独声明图片域名后才会有值） */
+    val logoUrl: String? = null
 ) {
     /** 上级地级市 */
     val effectivePrefecture: String?

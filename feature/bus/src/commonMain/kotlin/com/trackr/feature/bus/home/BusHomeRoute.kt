@@ -21,7 +21,11 @@ fun BusHomeRoute(
     viewModel: BusHomeViewModel,
     navigator: TrackrNavigator,
     screen: @Composable (state: BusHomeUiState, onEvent: (BusHomeEvent) -> Unit) -> Unit = { state, onEvent ->
-        BusHomeScreen(state = state, onEvent = onEvent)
+        BusHomeScreen(
+            state = state,
+            onEvent = onEvent,
+            loadCityLogo = { url -> viewModel.loadCityLogoBytes(url) }
+        )
     }
 ) {
     // 首页轮询只在 App 前台、首页显示着时进行（重构计划 §4.4）：首页 entry 在组合里就是「首页页签 + 在栈顶」，

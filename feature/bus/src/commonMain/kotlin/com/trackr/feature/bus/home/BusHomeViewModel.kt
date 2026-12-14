@@ -328,6 +328,9 @@ class BusHomeViewModel(
 
     private fun fallbackCities(): List<TransitCity> = StandardCityCatalog.fallbackCities()
 
+    /** 城市图标（数据源声明了图片域名才有）；失败返回 null，不打扰用户 */
+    suspend fun loadCityLogoBytes(url: String): ByteArray? = realtime.fetchAsset(url)
+
     private fun loadSupportedCities(forceRefresh: Boolean = false) {
         viewModelScope.launch {
             val result = realtime.getSupportedCities(forceRefresh)

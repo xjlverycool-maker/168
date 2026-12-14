@@ -40,6 +40,8 @@ data class RuleDocument(
     /** 所有请求的公共部分，各端点的 `request` 只写和它不同的地方（合并规则见 [RequestDefaults]） */
     val defaultRequest: RequestDefaults? = null,
     val capabilities: RuleCapabilities? = null,
+    /** 城市图标等静态图片的域名白名单（必须是 https 静态 host，导入确认时一并列出） */
+    val assetHosts: List<String> = emptyList(),
     val endpoints: RuleEndpoints
 ) {
     companion object {
@@ -379,7 +381,9 @@ data class CitiesEndpoint(
     val province: FieldRule? = null,
     val parentCity: FieldRule? = null,
     val isHot: FieldRule? = null,
-    val supportSubway: FieldRule? = null
+    val supportSubway: FieldRule? = null,
+    /** 城市图标地址；域名必须在文档级 `assetHosts` 里声明 */
+    val logoUrl: FieldRule? = null
 )
 
 @Serializable

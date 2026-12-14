@@ -101,7 +101,9 @@ internal object BusHomeTags {
 fun BusHomeScreen(
     state: BusHomeUiState,
     onEvent: (BusHomeEvent) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** 城市选择器里的城市图标；null 时只显示文字（测试、无图标数据源） */
+    loadCityLogo: (suspend (String) -> ByteArray?)? = null
 ) {
     val fabState = rememberTransitCodeFabState()
     // 「本城线路」展开没有：纯界面状态，换城市后回到折叠
@@ -223,7 +225,8 @@ fun BusHomeScreen(
             onSelectCity = { onEvent(BusHomeEvent.CitySelected(it)) },
             onRelocate = { onEvent(BusHomeEvent.RelocateCity) },
             onDismiss = { onEvent(BusHomeEvent.CloseCityPicker) },
-            unreachableCityNames = state.unreachableCityNames
+            unreachableCityNames = state.unreachableCityNames,
+            loadCityLogo = loadCityLogo
         )
     }
 
