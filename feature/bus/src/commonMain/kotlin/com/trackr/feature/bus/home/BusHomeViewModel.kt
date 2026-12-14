@@ -90,6 +90,11 @@ class BusHomeViewModel(
     @Volatile
     private var lastRealtimeRefreshAtMs: Long = 0L
 
+    /** 公告 / 天气缓存：key 是「数据源 + 城市」，换城市或换数据源就整个丢掉；-1 = 还没拉过 */
+    private var extrasCacheKey: String? = null
+    private var weatherFetchedAtMs: Long = -1L
+    private var noticesFetchedAtMs: Long = -1L
+
     /** 恢复轮询时补发的一次立即刷新 */
     private var catchUpPollJob: Job? = null
 
@@ -188,6 +193,7 @@ class BusHomeViewModel(
                     loadNearbyStops(coords.first, coords.second, cityOverride = city)
                 }
                 loadCityLines(city)
+                loadCityExtras(city)
             }
         }
 
@@ -196,6 +202,7 @@ class BusHomeViewModel(
         viewModelScope.launch {
             settings.engineMode.collect {
                 loadCityLines(settings.selectedCity.value)
+                loadCityExtras(settings.selectedCity.value)
             }
         }
 
@@ -291,6 +298,9 @@ class BusHomeViewModel(
 
         // 刷新 GPS 定位并加载附近站点和收藏实时状态
         refreshLocationAndNearby()
+
+        // 公告 / 天气（数据源有这两个端点时才显示）
+        loadCityExtras()
     }
 
     /** 页面事件（导航类在 [BusHomeRoute] 里处理，到不了这里） */
@@ -306,6 +316,8 @@ class BusHomeViewModel(
             BusHomeEvent.TransitCodeClicked -> onTransitCodeClicked()
             is BusHomeEvent.TransitCodeChosen -> onTransitCodeChosen(event.provider, event.saveAsDefault)
             BusHomeEvent.TransitCodeSheetDismissed -> edit { it.copy(isTransitCodeSheetOpen = false) }
+            BusHomeEvent.OpenNotices -> edit { it.copy(isNoticeSheetOpen = true) }
+            BusHomeEvent.CloseNotices -> edit { it.copy(isNoticeSheetOpen = false) }
             is BusHomeEvent.MessageShown -> onMessageShown(event.id)
             is BusHomeEvent.ReadAloud -> readAloud(event.text)
             BusHomeEvent.OpenCityPicker -> setCityPickerOpen(true)
@@ -431,6 +443,9 @@ class BusHomeViewModel(
                 val favResult = realtime.refreshFavoritesRealtime()
                 edit { it.copy(favoritesRealtime = favResult.getOrNull().orEmpty()) }
             }
+
+            // 公告 / 天气跟着下拉刷新走，但按 TTL 复用（不会每次刷新都打这两个接口）
+            loadCityExtras()
 
             // 不切城市时附近站只看已选城市，和逆地理无关；要切城市就得先等定位和逆地理定下城市
             val keepCity = !switchCity && settings.hasSavedCity.value
@@ -660,6 +675,42 @@ class BusHomeViewModel(
         }
     }
 
+    /**
+     * 拉当前城市的公告和天气（数据源支持时）。各自按 TTL 缓存：公告 10 分钟、天气 30 分钟，
+     * 换城市 / 换数据源立即作废；失败时保留上一次的结果，不闪没。
+     */
+    private fun loadCityExtras(city: TransitCity = _uiState.value.currentCity) {
+        val key = extrasKeyOf(city)
+        if (key != extrasCacheKey) {
+            extrasCacheKey = key
+            weatherFetchedAtMs = -1L
+            noticesFetchedAtMs = -1L
+            edit { it.copy(cityWeather = null, notices = emptyList(), isNoticeSheetOpen = false) }
+        }
+        val now = elapsedRealtimeMillis()
+        if (weatherFetchedAtMs < 0 || now - weatherFetchedAtMs >= WEATHER_CACHE_TTL_MS) {
+            weatherFetchedAtMs = now
+            viewModelScope.launch {
+                val result = realtime.getWeather(city)
+                if (extrasCacheKey == key && result.isSuccess) {
+                    edit { it.copy(cityWeather = result.getOrNull()) }
+                }
+            }
+        }
+        if (noticesFetchedAtMs < 0 || now - noticesFetchedAtMs >= NOTICES_CACHE_TTL_MS) {
+            noticesFetchedAtMs = now
+            viewModelScope.launch {
+                val result = realtime.getNotices(city)
+                if (extrasCacheKey == key && result.isSuccess) {
+                    edit { it.copy(notices = result.getOrNull().orEmpty()) }
+                }
+            }
+        }
+    }
+
+    private fun extrasKeyOf(city: TransitCity): String =
+        "${settings.engineMode.value.name}|${city.cityId}|${city.cityName}|${city.mygolbsCityCode.orEmpty()}"
+
     /** 线路名开头的「1路」「10路」取出数字用于排序；没编号的排到最后 */
     private fun routeNumberOrderOf(lineName: String): Int {
         val match = ROUTE_NUMBER_PREFIX_REGEX.find(lineName.trim()) ?: return Int.MAX_VALUE
@@ -713,6 +764,7 @@ class BusHomeViewModel(
             // 显式按新城市重拉「本城全部线路」：selectedCity 收集器会因 currentCity 已先行更新而跳过，
             // 数据源没变时引擎收集器也不触发，不主动拉就会一直显示上一个城市的线路
             loadCityLines(city)
+            loadCityExtras(city)
             loadNearbyStops(coords.first, coords.second, cityOverride = city)
             refreshFavoritesRealtime()
         }
@@ -788,6 +840,10 @@ class BusHomeViewModel(
         /** 附近站固定 6 个（v3：删掉「附近站数」设置） */
         const val NEARBY_STOPS_LIMIT = 6
         const val POLLING_INTERVAL_MS = 3_000L
+
+        /** 公告 10 分钟、天气 30 分钟内复用上次结果（和官方 H5 的请求频率相当） */
+        const val NOTICES_CACHE_TTL_MS = 10 * 60_000L
+        const val WEATHER_CACHE_TTL_MS = 30 * 60_000L
 
         const val NEARBY_FAILED = "附近站没刷出来，下拉再试一次"
 

@@ -1,5 +1,6 @@
 package com.trackr.feature.bus.home
 
+import com.trackr.core.model.CityWeather
 import com.trackr.core.model.DataSourceType
 import com.trackr.core.model.EngineMode
 import com.trackr.core.model.FavoriteGroup
@@ -11,6 +12,7 @@ import com.trackr.core.model.ProvinceCityCatalog
 import com.trackr.core.model.TrackingSession
 import com.trackr.core.model.TrackingSessionState
 import com.trackr.core.model.TransitCity
+import com.trackr.core.model.TransitNotice
 import com.trackr.ui.components.arrival.ArrivalUi
 
 /**
@@ -81,6 +83,11 @@ data class BusHomeUiState(
     val isFavoritesExpanded: Boolean = false,
     /** 一次性消息（重构计划 §2.1 UDF）：页面显示后回调 [BusHomeEvent.MessageShown] */
     val userMessages: List<UserMessage> = emptyList(),
+    /** 当前城市天气（标题旁小字）；null = 数据源不支持或没取到 */
+    val cityWeather: CityWeather? = null,
+    /** 数据源公告（首页横幅 → 弹层）；空 = 不显示入口 */
+    val notices: List<TransitNotice> = emptyList(),
+    val isNoticeSheetOpen: Boolean = false,
 
     // ---- 给页面画的 UI 模型 ----
     val trackingCards: List<TrackingCardUi> = emptyList(),

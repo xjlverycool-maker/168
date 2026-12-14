@@ -2,29 +2,34 @@ package com.trackr.feature.bus.home
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LargeTopAppBar
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -41,6 +46,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -48,15 +55,23 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.trackr.ui.components.message.HostMessage
 import com.trackr.ui.components.message.UserMessageHost
+import com.trackr.core.designsystem.component.TrackrBottomSheet
 import com.trackr.core.designsystem.resources.Res
 import com.trackr.core.designsystem.resources.ic_arrow_drop_down
+import com.trackr.core.designsystem.resources.ic_bell
+import com.trackr.core.designsystem.resources.ic_chevron_right
 import com.trackr.core.designsystem.resources.ic_my_location
 import com.trackr.core.designsystem.resources.ic_search
 import com.trackr.core.designsystem.theme.TrackrTheme
+import com.trackr.core.model.CityWeather
+import com.trackr.core.model.TransitNotice
 import com.trackr.feature.bus.citypicker.CityPickerBottomSheet
 import com.trackr.feature.bus.resources.Res as BusRes
+import com.trackr.feature.bus.resources.bus_home_notice_more
 import com.trackr.feature.bus.resources.bus_home_search_hint
 import com.trackr.feature.bus.resources.bus_home_switch_city
+import com.trackr.feature.bus.resources.bus_home_weather
+import com.trackr.feature.bus.resources.bus_notice_sheet_title
 import com.trackr.ui.components.transitcode.TransitCodeChooserSheet
 import com.trackr.ui.components.transitcode.TransitCodeFab
 import com.trackr.ui.components.transitcode.rememberTransitCodeFabState
@@ -80,6 +95,8 @@ internal object BusHomeTags {
     const val CITY_LINES_EXPAND_TOGGLE = "bus_home_city_lines_expand_toggle"
     const val FAVORITES_SHOW_ALL_CITIES = "bus_home_fav_show_all_cities"
     const val NEARBY_HEADER = "bus_home_nearby_header"
+    const val NOTICE_BANNER = "bus_home_notice_banner"
+    const val NOTICE_SHEET = "bus_home_notice_sheet"
     fun favoriteRow(key: String) = "bus_home_fav_$key"
     fun groupChip(id: String?) = "bus_home_group_${id ?: "all"}"
 
@@ -121,6 +138,7 @@ fun BusHomeScreen(
         topBar = {
             BusHomeTopBar(
                 cityName = state.currentCity.cityName,
+                weather = state.cityWeather,
                 onCityClick = { onEvent(BusHomeEvent.OpenCityPicker) },
                 scrollBehavior = topBarScrollBehavior
             )
@@ -193,6 +211,16 @@ fun BusHomeScreen(
                     SearchEntry(onClick = { onEvent(BusHomeEvent.OpenSearch) })
                 }
 
+                if (state.notices.isNotEmpty()) {
+                    item(key = "notices", contentType = "notices") {
+                        NoticeBanner(
+                            notice = state.notices.first(),
+                            total = state.notices.size,
+                            onClick = { onEvent(BusHomeEvent.OpenNotices) }
+                        )
+                    }
+                }
+
                 state.locationIssue?.let { issue ->
                     item(key = "location_hint", contentType = "location_hint") {
                         LocationHint(issue = issue, onEvent = onEvent)
@@ -236,33 +264,56 @@ fun BusHomeScreen(
             onSelect = { provider, save -> onEvent(BusHomeEvent.TransitCodeChosen(provider, save)) }
         )
     }
+
+    if (state.isNoticeSheetOpen) {
+        NoticeSheet(
+            notices = state.notices,
+            onDismiss = { onEvent(BusHomeEvent.CloseNotices) }
+        )
+    }
 }
 
-/** 顶栏：大标题是城市名（v3），点它换城市；和「我的」页一样滚动收起成一条 */
+/** 顶栏：大标题是城市名（v3），点它换城市；右侧跟一行天气小字（数据源给了才有）；和「我的」页一样滚动收起 */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun BusHomeTopBar(
     cityName: String,
+    weather: CityWeather?,
     onCityClick: () -> Unit,
     scrollBehavior: TopAppBarScrollBehavior
 ) {
-    LargeTopAppBar(
+    TopAppBar(
         title = {
-            Surface(
-                onClick = onCityClick,
-                shape = CircleShape,
-                // 透明底：展开 / 收起时都让标题栏自己的底色透出来，只保留点击涟漪
-                color = Color.Transparent,
-                modifier = Modifier.testTag(BusHomeTags.CITY_TITLE)
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(vertical = 4.dp)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Surface(
+                    onClick = onCityClick,
+                    shape = CircleShape,
+                    // 透明底：展开 / 收起时都让标题栏自己的底色透出来，只保留点击涟漪
+                    color = Color.Transparent,
+                    modifier = Modifier.testTag(BusHomeTags.CITY_TITLE)
                 ) {
-                    Text(text = cityName, fontWeight = FontWeight.Bold)
-                    Icon(
-                        imageVector = vectorResource(Res.drawable.ic_arrow_drop_down),
-                        contentDescription = stringResource(BusRes.string.bus_home_switch_city)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(vertical = 4.dp)
+                    ) {
+                        Text(text = cityName, fontWeight = FontWeight.Bold)
+                        Icon(
+                            imageVector = vectorResource(Res.drawable.ic_arrow_drop_down),
+                            contentDescription = stringResource(BusRes.string.bus_home_switch_city)
+                        )
+                    }
+                }
+                if (weather != null) {
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = if (weather.tempText.isBlank()) {
+                            weather.condition
+                        } else {
+                            stringResource(BusRes.string.bus_home_weather, weather.condition, weather.tempText)
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1
                     )
                 }
             }
@@ -307,8 +358,133 @@ private fun SearchEntry(onClick: () -> Unit) {
     }
 }
 
-/** 定位拿不到时的常驻提示（是状态，不是一次性消息）：文案和按钮跟着原因变，见 [LocationIssue] */
+/** 公告横幅：只放最新一条，点开看全部（数据源没有公告端点时不显示） */
 @Composable
+private fun NoticeBanner(notice: TransitNotice, total: Int, onClick: () -> Unit) {
+    val dimens = TrackrTheme.dimens
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = dimens.screenPadding)
+            .testTag(BusHomeTags.NOTICE_BANNER)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = dimens.spaceM, vertical = dimens.spaceS + 2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = vectorResource(Res.drawable.ic_bell),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(dimens.spaceS))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = notice.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                val second = notice.summary.ifBlank { notice.timeText }
+                if (second.isNotEmpty()) {
+                    Text(
+                        text = second,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            if (total > 1) {
+                Spacer(modifier = Modifier.width(dimens.spaceS))
+                Text(
+                    text = stringResource(BusRes.string.bus_home_notice_more, total),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Icon(
+                imageVector = vectorResource(Res.drawable.ic_chevron_right),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+    }
+}
+
+/** 公告弹层：一条一块，点有链接的进详情页（浏览器打开） */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun NoticeSheet(notices: List<TransitNotice>, onDismiss: () -> Unit) {
+    val uriHandler = LocalUriHandler.current
+    TrackrBottomSheet(
+        onDismissRequest = onDismiss,
+        modifier = Modifier.fillMaxHeight(0.85f)
+    ) {
+        Text(
+            text = stringResource(BusRes.string.bus_notice_sheet_title),
+            style = MaterialTheme.typography.titleLarge,
+            modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 4.dp)
+        )
+        LazyColumn(
+            contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(TrackrTheme.dimens.spaceS),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag(BusHomeTags.NOTICE_SHEET)
+        ) {
+            items(notices) { notice -> NoticeSheetRow(notice, uriHandler) }
+        }
+    }
+}
+
+@Composable
+private fun NoticeSheetRow(notice: TransitNotice, uriHandler: UriHandler) {
+    val meta = listOf(notice.author, notice.timeText).filter { it.isNotEmpty() }.joinToString(" · ")
+    val body: @Composable () -> Unit = {
+        Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+            Text(text = notice.title, style = MaterialTheme.typography.titleMedium)
+            if (notice.summary.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = notice.summary,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (meta.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = meta,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+    if (notice.link.isNotBlank()) {
+        Surface(
+            onClick = { runCatching { uriHandler.openUri(notice.link) } },
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow
+        ) { body() }
+    } else {
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow
+        ) { body() }
+    }
+}
+
+/** 定位拿不到时的常驻提示（是状态，不是一次性消息）：文案和按钮跟着原因变，见 [LocationIssue] */@Composable
 private fun LocationHint(issue: LocationIssue, onEvent: (BusHomeEvent) -> Unit) {
     val dimens = TrackrTheme.dimens
     Row(

@@ -12,6 +12,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import com.trackr.core.designsystem.theme.TrackrTheme
 import com.trackr.core.model.BusLineDirection
@@ -409,6 +410,7 @@ class BusHomeScreenTest {
         composeTestRule.onNodeWithTag(BusHomeTags.favoriteRow(items[5].key)).assertIsDisplayed()
     }
 
+    @Config(qualifiers = "w360dp-h800dp")
     @Test
     fun cityLines_belowNearby_collapsedToThree_andExpandsOnToggle() {
         val lines = (1..5).map { i ->
@@ -430,9 +432,9 @@ class BusHomeScreenTest {
         }
         setContent(stateOf(withFavorites = false).copy(cityLines = lines))
 
-        // 排在「附近」下面
+        // 排在「附近」下面：先把「附近」标题滚进可视区，再量两节位置
         val list = composeTestRule.onNodeWithTag(BusHomeTags.LIST)
-        list.performScrollToNode(hasText("C1 路"))
+        list.performScrollToNode(hasTestTag(BusHomeTags.NEARBY_HEADER))
         val nearbyTop = composeTestRule.onNodeWithTag(BusHomeTags.NEARBY_HEADER).getUnclippedBoundsInRoot().top
         val cityLinesTop = composeTestRule.onNodeWithText("本城线路", substring = true).getUnclippedBoundsInRoot().top
         assertTrue(cityLinesTop > nearbyTop)
