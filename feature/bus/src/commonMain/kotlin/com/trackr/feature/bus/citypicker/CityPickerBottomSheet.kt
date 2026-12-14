@@ -39,14 +39,22 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.trackr.core.designsystem.component.DataSourceBadge
@@ -265,6 +273,34 @@ private const val LOGO_OUTSIDE_RADIUS = 1.03f
 private const val LOGO_OUTSIDE_OPAQUE_MAX = 0.02f
 private const val LOGO_MIN_RING_SAMPLES = 16
 
+/** 卡片最大 104dp，3x 屏约 312px；缓存 320px 足够清晰且内存只有原图的四分之一 */
+private const val LOGO_CACHE_MAX_PX = 320
+
+private fun downscaleLogo(bitmap: ImageBitmap): ImageBitmap {
+    val longest = maxOf(bitmap.width, bitmap.height)
+    if (longest <= LOGO_CACHE_MAX_PX) return bitmap
+    val scale = LOGO_CACHE_MAX_PX.toFloat() / longest
+    val targetWidth = (bitmap.width * scale).roundToInt().coerceAtLeast(1)
+    val targetHeight = (bitmap.height * scale).roundToInt().coerceAtLeast(1)
+    val scaled = ImageBitmap(targetWidth, targetHeight)
+    CanvasDrawScope().draw(
+        density = Density(1f),
+        layoutDirection = LayoutDirection.Ltr,
+        canvas = Canvas(scaled),
+        size = Size(targetWidth.toFloat(), targetHeight.toFloat())
+    ) {
+        drawImage(
+            image = bitmap,
+            srcOffset = IntOffset.Zero,
+            srcSize = IntSize(bitmap.width, bitmap.height),
+            dstOffset = IntOffset.Zero,
+            dstSize = IntSize(targetWidth, targetHeight),
+            filterQuality = FilterQuality.High
+        )
+    }
+    return scaled
+}
+
 @OptIn(ExperimentalResourceApi::class)
 @Composable
 private fun rememberCityLogoArt(
@@ -279,7 +315,7 @@ private fun rememberCityLogoArt(
             val result = bytes?.let {
                 withContext(Dispatchers.Default) {
                     runCatching {
-                        val bitmap = it.decodeToImageBitmap()
+                        val bitmap = downscaleLogo(it.decodeToImageBitmap())
                         CityLogoArt(bitmap, analyzeLogoBackdrop(bitmap))
                     }.getOrNull()
                 }
