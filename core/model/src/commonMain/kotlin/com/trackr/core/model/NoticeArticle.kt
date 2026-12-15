@@ -42,7 +42,10 @@ data class NoticeArticle(
     val sections: List<NoticeSection> = emptyList()
 ) {
     /** 有正文才值得渲染成原生卡片；否则调用方应走 WebView 兜底 */
-    val hasBody: Boolean get() = sections.any { it is NoticeSection.Paragraph || it is NoticeSection.Image }
+    val hasBody: Boolean
+        get() = sections.any {
+            it is NoticeSection.Paragraph || it is NoticeSection.Image || it is NoticeSection.DataTable
+        }
 
     /** 正文里的全部图片，保持文档顺序 */
     val images: List<NoticeSection.Image> get() = sections.filterIsInstance<NoticeSection.Image>()
@@ -110,6 +113,38 @@ sealed interface NoticeSection {
         val isAnimated: Boolean = false,
         val caption: String = ""
     ) : NoticeSection
+
+    /**
+     * 正文表格（如上海冬至祭扫公告的「轨道交通站点 ↔ 对应墓园」18 行对照表）。
+     *
+     * 旧解析器只按 `p / img / section` 抽正文，`<table>` 整块被跳过——表格里的信息
+     * 在详情页直接消失。运营后台富文本编辑器提供了表格工具，后续还会有城市使用，
+     * 因此这里保留行列结构，交给 [NoticeTableCard] 用原生 M3 卡片渲染。
+     *
+     * 约束：所有行都补齐到相同列数（短行右补 `""`），UI 可以直接按列索引对齐。
+     *
+     * @param headers 表头：优先取 `<th>` 行；整张表没有 `<th>` 时把首行数据提升为表头
+     * @param rows 数据行（不含被提升为表头的首行）；每行单元格数为 `max(headers.size, 各行单元格数)`
+     */
+    @Serializable
+    @SerialName("data_table")
+    data class DataTable(
+        val headers: List<String> = emptyList(),
+        val rows: List<List<String>> = emptyList()
+    ) : NoticeSection
+
+    /**
+     * 公文落款（如「来源：上海交通」）。
+     *
+     * 单独建模而不是放在 [NoticeArticle.source] 里只给底部兜底：官方 HTML 里落款是
+     * 正文末尾、尾部引流 GIF **之前**的一个 `<p style="text-align: right">`。若只在列表
+     * 最底部渲染，落款会跑到 GIF 后面，和网页 DOM 顺序对不上。这里保留整行原文（含
+     * 「来源：」前缀），UI 直接右对齐渲染；[NoticeArticle.source] 仍保存去掉前缀的机构名，
+     * 供分享文案等旧字段继续使用。
+     */
+    @Serializable
+    @SerialName("source_signoff")
+    data class SourceSignOff(val text: String) : NoticeSection
 
     /**
      * 站点变更块。

@@ -11,8 +11,11 @@
  *    正文 3 张线路图（`image.chelaile.net.cn/universe/`）+ 头图 banner + 尾部 GIF
  * 2. 北京 3f5f5c1f（临时停运）：h1 + <p><div.chelaile2022>…</div></p> + 1 个正文 <p>，无小标题无图
  * 3. 北京 ec0ee83f（站点优化）：h1 + 135 编辑器多层 <section> 嵌套，小标题是叶子 <section>（PART 02 / 新增站点 / 站点更名 / 迁移站点），无日期 div
+ * 4. 上海 483d7e69（冬至祭扫）：前 4 段 + 一张 2 列 × 18 行的 `<table>`（轨道交通站点 ↔ 对应墓园）+ 后 5 段 + 右对齐
+ *    落款「来源：上海交通」+ 尾部 GIF；表格由 [parseTable] 抽成 `NoticeSection.DataTable`，落款抽成
+ *    `NoticeSection.SourceSignOff`，表格内后代不再作为普通段落重复收集，落款也保持在尾部 GIF 之前
  *
- * 三篇的共同点是：**没有 h2/h3**。按标签名找小标题会一条都找不到（正文不会丢，但层级全塌），
+ * 前三篇的共同点是：**没有 h2/h3**。按标签名找小标题会一条都找不到（正文不会丢，但层级全塌），
  * 所以这里按「文本形态」识别，而不是按标签。
  *
  * 图片策略（2026-12-14 修正）：**不做域名白名单**。
@@ -52,6 +55,9 @@ object NoticeArticleParser {
     /** 查找隐藏祖先的最大深度：够覆盖 `div > table > tbody > tr > td > img`，又不会在畸形 DOM 上跑飞 */
     private const val MAX_ANCESTOR_DEPTH = 12
 
+    /** colspan 上限：畸形属性（`colspan="999"`）不应把一行撑成几千列 */
+    private const val MAX_TABLE_COLSPAN = 8
+
     /**
      * 解析一页公告。
      *
@@ -90,8 +96,22 @@ object NoticeArticleParser {
 
         // 一次按文档顺序遍历：select 保证文档序，<p><img/></p> 会先给出空 p（被丢弃）再给出 img，
         // 因此图片不会被重复收集，且图片与前后文字的相对位置保持原样。
-        document.select("p, img, section").forEach { element ->
-            when (element.tagName()) {
+        //
+        // 表格（2026-12-15 修正）：上海《多条线路冬至祭扫保障安排》在正文里插了一张
+        // 「轨道交通站点 ↔ 对应墓园」18 行对照表，旧实现只 select("p, img, section")，
+        // 整张表被静默跳过。现在把 table 也纳入选择，并在表格分支统一解析后，
+        // 跳过所有「祖先里有 table」的 p/img/section——否则 `<td><p>…</p></td>` 会把
+        // 单元格文本再当成普通段落收一遍（重复卡片）。
+        document.select("p, img, section, table").forEach { element ->
+            val tag = element.tagName()
+            if (tag != "table" && element.parents().any { it.tagName() == "table" }) return@forEach
+            when (tag) {
+                "table" -> {
+                    // 隐藏品牌表 / 统计表：与隐藏图片同一判定，不进正文
+                    if (element.isHidden()) return@forEach
+                    parseTable(element)?.let { blocks += it }
+                }
+
                 "img" -> noticeImage(element)?.let { image ->
                     if (seenImages.add(image.url)) blocks += image
                 }
@@ -110,8 +130,12 @@ object NoticeArticleParser {
                     val text = element.text().cleanText()
                     if (text.isEmpty()) return@forEach
                     when {
-                        SOURCE_LINE.containsMatchIn(text) ->
+                        // 落款按 DOM 顺序留在 sections 里：上海篇「来源：上海交通」后面紧跟尾部 GIF，
+                        // 只写 article.source 会让 UI 把来源排到 GIF 之后，和原网页顺序不一致
+                        SOURCE_LINE.containsMatchIn(text) -> {
                             source = text.replace(SOURCE_LINE, "").cleanText()
+                            blocks += NoticeSection.SourceSignOff(text)
+                        }
 
                         CHANGE_LINE.containsMatchIn(text) -> blocks += parseStationChange(text)
                         CHINESE_HEADING.containsMatchIn(text) -> blocks += NoticeSection.Heading(text)
@@ -122,8 +146,11 @@ object NoticeArticleParser {
         }
 
         val sections = mergePartHeadings(blocks)
-        // 正文为空说明这页不是图文公告（或模板又变了），交给 WebView
-        if (sections.none { it is NoticeSection.Paragraph || it is NoticeSection.Image }) return null
+        // 正文为空说明这页不是图文公告（或模板又变了），交给 WebView；只有表格的页面也算有正文
+        if (sections.none {
+                it is NoticeSection.Paragraph || it is NoticeSection.Image || it is NoticeSection.DataTable
+            }
+        ) return null
 
         return NoticeArticle(
             url = url,
@@ -136,6 +163,65 @@ object NoticeArticleParser {
             sections = sections
         )
     }
+
+    /**
+     * 把一张 `<table>` 解析成 [NoticeSection.DataTable]。
+     *
+     * 兼容四种写法：
+     * - 标准写法：首行 `<th>` 表头 + 若干 `<td>` 数据行（上海冬至篇：2 列 × 18 行）；
+     * - 无 `<th>`：把首行数据提升为表头，避免 UI 把第一行线路当成普通数据；
+     * - 单元格里嵌 `<p>`：直接取 `td.text()` 的纯文本，且调用方已跳过表格后代，不会重复成段；
+     * - `colspan`：文本放首列，其余列补 `""` 占位，保证后面的列不对位。
+     *
+     * 行宽不齐（某行少写一个 `td`）时统一右补空串到最大列数；整张表没有任何非空文本、
+     * 或只有隐藏行时返回 null，不生成空卡片。
+     */
+    private fun parseTable(table: Element): NoticeSection.DataTable? {
+        var headerCells: List<String>? = null
+        val bodyRows = mutableListOf<List<String>>()
+        var columns = 0
+
+        table.select("tr").forEach { row ->
+            // 嵌套表格：只取属于当前这张表的直接行，内层表格的行由外层单元格文本一并覆盖
+            val owner = row.parents().firstOrNull { it.tagName() == "table" }
+            if (owner != null && owner !== table) return@forEach
+            if (row.isHidden()) return@forEach
+
+            val cells = row.children().filter { it.tagName() == "th" || it.tagName() == "td" }
+            if (cells.isEmpty()) return@forEach
+
+            val texts = cells.flatMap { cell ->
+                val text = cell.text().cleanText()
+                val span = cell.attr("colspan").toIntOrNull()?.coerceIn(1, MAX_TABLE_COLSPAN) ?: 1
+                listOf(text) + List(span - 1) { "" }
+            }
+            if (texts.all { it.isEmpty() }) return@forEach
+
+            columns = maxOf(columns, texts.size)
+            val hasHeaderCell = cells.any { it.tagName() == "th" }
+            when {
+                // 第一条表头行作 headers；若还有后续的 th 行（分组表头），按普通数据行保留文本不丢
+                hasHeaderCell && headerCells == null -> headerCells = texts
+                else -> bodyRows += texts
+            }
+        }
+
+        // 整表没有 <th>：首行提升为表头
+        if (headerCells == null && bodyRows.isNotEmpty()) {
+            headerCells = bodyRows.removeAt(0)
+        }
+        val headers = headerCells.orEmpty()
+        if (headers.isEmpty() && bodyRows.isEmpty()) return null
+
+        return NoticeSection.DataTable(
+            headers = headers.padTo(columns),
+            rows = bodyRows.map { it.padTo(columns) }
+        )
+    }
+
+    /** 右补空串到 [columns] 列（`colspan` 占位与行宽不齐都靠它对齐） */
+    private fun List<String>.padTo(columns: Int): List<String> =
+        if (size >= columns) this else this + List(columns - size) { "" }
 
     /**
      * 「车来了 2026年12月1日」→ ("车来了", "2026年12月1日")。

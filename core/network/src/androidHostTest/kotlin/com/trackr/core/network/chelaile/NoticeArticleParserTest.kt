@@ -1,14 +1,16 @@
 /*
  * 公告解析器的行为锁：样本全部是**真实线上页面**，不是手写 HTML。
  *
- * 五个样本对应四种体裁（sha256 见 resources/chelaile/SOURCES.md）：
+ * 六个样本对应五种体裁（sha256 见 resources/chelaile/SOURCES.md）：
  * - xian-017f551f      西安：h1 + 同级 div.chelaile2022 + 27 个 <p>，含「一、二、三」伪标题、3 张 /universe/ 线路图
  * - beijing-fbb4c571   北京：h1 + <p> 包住 div.chelaile2022 + 1 段正文 + 「来源：北京公交集团」
  * - urumqi-3f5f5c1f    乌鲁木齐：同上但没有来源行，正文只有一段「因下雪…15:00 暂时停运」
  * - urumqi-ec0ee83f    乌鲁木齐：135 编辑器多层 <section> 嵌套，没有日期 div
+ * - shanghai-483d7e69  上海：正文中间一张 2 列 × 18 行 <table>（轨道交通站点 ↔ 对应墓园）
  *
  * 这些用例专门盯住那些「看起来能过、实际上会静默出错」的点：NBSP 空段落、
- * 元信息 div 被包在 <p> 里、正文图混在引流图中间、135 编辑器的 PART 编号。
+ * 元信息 div 被包在 <p> 里、正文图混在引流图中间、135 编辑器的 PART 编号、
+ * <table> 整块丢失与 <td><p> 重复成段。
  */
 package com.trackr.core.network.chelaile
 
@@ -38,6 +40,8 @@ class NoticeArticleParserTest {
             is NoticeSection.Paragraph -> it.text
             is NoticeSection.Image -> it.url
             is NoticeSection.StationChange -> it.label
+            is NoticeSection.DataTable -> (it.headers + it.rows.flatten()).joinToString(" | ")
+            is NoticeSection.SourceSignOff -> it.text
         }
     }
 
@@ -181,13 +185,174 @@ class NoticeArticleParserTest {
     }
 
     @Test
+    fun `上海冬至篇 — 表格解析为 1 个 DataTable，表头与 18 行完整`() {
+        val article = parse("shanghai-483d7e69.html")
+        assertEquals("多条线路冬至祭扫保障安排", article.title)
+        assertEquals("车来了", article.author)
+        assertEquals("2026年12月14日", article.publishDate)
+        assertEquals("上海交通", article.source)
+        assertEquals(8, article.relatedLines.size)
+
+        // 2 张可见图（头部 banner + 尾部 GIF；隐藏统计像素不算）+ 9 段 + 1 表 + 1 落款 = 13 个区块，
+        // 且落款必须按 DOM 顺序排在末段正文之后、尾部 GIF 之前（不能等 UI 固定挂到列表最底部）
+        assertEquals(
+            listOf(
+                "image",
+                "paragraph", "paragraph", "paragraph", "paragraph",
+                "data_table",
+                "paragraph", "paragraph", "paragraph", "paragraph", "paragraph",
+                "source_signoff",
+                "image"
+            ),
+            article.sections.map {
+                when (it) {
+                    is NoticeSection.Image -> "image"
+                    is NoticeSection.Paragraph -> "paragraph"
+                    is NoticeSection.DataTable -> "data_table"
+                    is NoticeSection.Heading -> "heading"
+                    is NoticeSection.StationChange -> "station_change"
+                    is NoticeSection.SourceSignOff -> "source_signoff"
+                }
+            },
+            "实际区块：${article.sections.map { it::class.simpleName }}"
+        )
+        assertEquals(2, article.images.size, "头部 banner 与尾部 GIF 都要保留")
+        assertTrue(article.images.first().url.startsWith("https://cdn.smartimg.chelaile.net.cn/"))
+        assertTrue(article.images.last().isAnimated, "尾部 GIF 应标记为动图")
+
+        val signOff = article.sections.filterIsInstance<NoticeSection.SourceSignOff>().single()
+        assertEquals("来源：上海交通", signOff.text)
+        assertEquals("上海交通", article.source, "article.source 仍保留去掉前缀的机构名，供分享/旧调用使用")
+        assertEquals(article.sections.lastIndex - 1, article.sections.indexOf(signOff), "落款在尾部 GIF 之前")
+
+        val tables = article.sections.filterIsInstance<NoticeSection.DataTable>()
+        assertEquals(1, tables.size, "正文那张「轨道交通站点 ↔ 对应墓园」表格必须成为一个 DataTable")
+        val table = tables.single()
+        assertEquals(listOf("轨道交通站点", "对应墓园"), table.headers)
+        assertEquals(18, table.rows.size)
+        assertEquals(listOf("2号线华夏东路站", "永安公墓、乐乡公墓"), table.rows.first())
+        assertEquals(listOf("18号线航头站", "华南公墓"), table.rows.last())
+        assertTrue(table.rows.all { it.size == 2 }, "每行都应是 2 列")
+    }
+
+    @Test
+    fun `上海冬至篇 — 表格单元格不重复成段落，且保持在正文原位置`() {
+        val article = parse("shanghai-483d7e69.html")
+        val table = article.sections.filterIsInstance<NoticeSection.DataTable>().single()
+        val paragraphs = article.sections.filterIsInstance<NoticeSection.Paragraph>().map { it.text }
+
+        // 表格前后各 4 / 5 段（首尾 banner、隐藏统计图、空 <p><br/></p> 都不算段落）
+        assertEquals(9, paragraphs.size, "实际段落：$paragraphs")
+
+        // 表格在「…短驳对照信息如下：」之后、「备注：…」之前，顺序不能乱
+        val tableIndex = article.sections.indexOfFirst { it is NoticeSection.DataTable }
+        val before = article.sections[tableIndex - 1] as NoticeSection.Paragraph
+        val after = article.sections[tableIndex + 1] as NoticeSection.Paragraph
+        assertTrue(before.text.endsWith("对照信息如下："), "表格前一段应为引导句，实际：${before.text}")
+        assertTrue(after.text.startsWith("备注："), "表格后一段应为备注，实际：${after.text}")
+
+        // 单元格文本不得再作为普通段落出现（防 <td><p> 重复解析）。
+        // 注意不能拿表头「轨道交通站点」做 includes 判定：引导句「轨道交通站点与墓园短驳对照信息如下：」
+        // 本来就包含这四个字，只能比整段相等；数据行单元格则必须完全不出现在任何段落里。
+        assertTrue(
+            paragraphs.none { it == "轨道交通站点" || it == "对应墓园" },
+            "表头被当成独立段落了：$paragraphs"
+        )
+        val dataCells = table.rows.flatten().filter { it.length > 4 }
+        assertTrue(
+            dataCells.none { cell -> paragraphs.any { it.contains(cell) } },
+            "表格单元格被重复解析成段落：${paragraphs.filter { p -> dataCells.any { p.contains(it) } }}"
+        )
+    }
+
+    @Test
+    fun `表格 — 无 th 时首行提升为表头，缺列右补空串`() {
+        val html = """
+            <html><body><h1>表格测试</h1>
+            <p>正文段落。</p>
+            <table>
+              <tr><td>站点</td><td>墓园</td><td>备注</td></tr>
+              <tr><td>1号线A站</td><td>甲墓园</td></tr>
+            </table>
+            </body></html>
+        """.trimIndent()
+        val article = assertNotNull(
+            NoticeArticleParser.parse("https://www.chelaile.net.cn/nt4web/202612/table.html", html)
+        )
+        val table = article.sections.filterIsInstance<NoticeSection.DataTable>().single()
+        assertEquals(listOf("站点", "墓园", "备注"), table.headers)
+        assertEquals(listOf(listOf("1号线A站", "甲墓园", "")), table.rows, "缺列的行要右补空串对齐")
+    }
+
+    @Test
+    fun `表格 — td 内嵌 p 不重复成段落，colspan 用空串占位`() {
+        val html = """
+            <html><body><h1>嵌套表格测试</h1>
+            <p>表格前的说明。</p>
+            <table>
+              <tr><th colspan="2">线路与站点</th></tr>
+              <tr><td colspan="2"><p>2号线全线</p></td></tr>
+              <tr><td><p>2号线A站</p></td><td><p>甲墓园</p></td></tr>
+            </table>
+            </body></html>
+        """.trimIndent()
+        val article = assertNotNull(
+            NoticeArticleParser.parse("https://www.chelaile.net.cn/nt4web/202612/table2.html", html)
+        )
+        assertEquals(
+            listOf("表格前的说明。"),
+            article.sections.filterIsInstance<NoticeSection.Paragraph>().map { it.text },
+            "td 里的 <p> 不能变成普通段落"
+        )
+        val table = article.sections.filterIsInstance<NoticeSection.DataTable>().single()
+        assertEquals(listOf("线路与站点", ""), table.headers, "表头 colspan=2 → 第二列补空串")
+        assertEquals(
+            listOf(listOf("2号线全线", ""), listOf("2号线A站", "甲墓园")),
+            table.rows
+        )
+    }
+
+    @Test
+    fun `表格 — 仅表格也算有正文，隐藏表格与空表格不生成卡片`() {
+        val url = "https://www.chelaile.net.cn/nt4web/202612/table3.html"
+
+        val tableOnly = """
+            <html><body><h1>仅表格</h1>
+            <table><tr><th>站</th><th>园</th></tr><tr><td>A站</td><td>甲园</td></tr></table>
+            </body></html>
+        """.trimIndent()
+        val article = assertNotNull(NoticeArticleParser.parse(url, tableOnly))
+        assertTrue(article.hasBody, "只有表格的公告也要走原生渲染，不能降级 WebView")
+        assertEquals(1, article.sections.filterIsInstance<NoticeSection.DataTable>().size)
+
+        val hidden = """
+            <html><body><h1>隐藏表格</h1>
+            <p>正文段落。</p>
+            <table style="display:none"><tr><th>隐藏</th></tr><tr><td>不该出现</td></tr></table>
+            </body></html>
+        """.trimIndent()
+        val hiddenArticle = assertNotNull(NoticeArticleParser.parse(url, hidden))
+        assertTrue(hiddenArticle.sections.filterIsInstance<NoticeSection.DataTable>().isEmpty())
+
+        val empty = """
+            <html><body><h1>空表格</h1>
+            <p>正文段落。</p>
+            <table><tr><td>&nbsp;</td><td> </td></tr></table>
+            </body></html>
+        """.trimIndent()
+        val emptyArticle = assertNotNull(NoticeArticleParser.parse(url, empty))
+        assertTrue(emptyArticle.sections.filterIsInstance<NoticeSection.DataTable>().isEmpty())
+    }
+
+    @Test
     fun `所有样本 — 不残留 NBSP 与空白区块`() {
         listOf(
             "xian-017f551f.html",
             "beijing-fbb4c571.html",
             "beijing-f94ac76e.html",
             "urumqi-3f5f5c1f.html",
-            "urumqi-ec0ee83f.html"
+            "urumqi-ec0ee83f.html",
+            "shanghai-483d7e69.html"
         ).forEach { name ->
             val article = parse(name)
             val texts = article.allText()

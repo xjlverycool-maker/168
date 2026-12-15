@@ -32,7 +32,6 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -73,9 +72,11 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil3.ImageLoader
@@ -84,6 +85,7 @@ import com.trackr.core.designsystem.resources.Res as DsRes
 import com.trackr.core.designsystem.resources.ic_back
 import com.trackr.core.designsystem.resources.ic_close
 import com.trackr.core.designsystem.resources.ic_share
+import com.trackr.core.designsystem.theme.adaptiveImageShape
 import com.trackr.core.model.NoticeArticle
 import com.trackr.core.model.NoticeChangeType
 import com.trackr.core.model.NoticeSection
@@ -335,6 +337,9 @@ private fun NoticeContent(
     val imageIndexByUrl = remember(article) {
         article.images.mapIndexed { index, image -> image.url to index }.toMap()
     }
+    // 新解析结果里落款已经是 sections 中的 SourceSignOff，按 DOM 顺序排在尾部 GIF 之前；
+    // 只有旧缓存/手工模型缺这个区块时，才退回列表末尾兜底，避免来源完全消失
+    val hasSourceSignOff = article.sections.any { it is NoticeSection.SourceSignOff }
 
     LazyColumn(
         modifier = modifier,
@@ -359,11 +364,15 @@ private fun NoticeContent(
                     )
                 }
                 is NoticeSection.StationChange -> StationChangeCard(change = section)
+                is NoticeSection.DataTable -> NoticeTableCard(table = section)
+                is NoticeSection.SourceSignOff -> SourceSignOffBlock(text = section.text)
             }
         }
-        if (article.source.isNotBlank()) {
-            item(key = "source") {
-                SourceCard(source = article.source)
+        if (!hasSourceSignOff && article.source.isNotBlank()) {
+            item(key = "source_fallback") {
+                SourceSignOffBlock(
+                    text = stringResource(BusRes.string.bus_notice_detail_source, article.source)
+                )
             }
         }
     }
@@ -417,34 +426,34 @@ private fun ParagraphBlock(text: String) {
         shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLowest
     ) {
-        Text(
+        // 首行缩进 2em、18sp/27sp（1.5 倍行高）、线路号与日期票制高亮统一封装在组件里
+        HighlightedNoticeText(
             text = text,
-            style = MaterialTheme.typography.bodyLarge,
             modifier = Modifier.padding(16.dp)
         )
     }
 }
 
 /**
- * 底部来源机构（如「西安市公共交通集团有限公司」）。
+ * 公文落款（如「来源：上海交通」）：右对齐、不套卡片。
  *
- * 单独成卡而不是一行小字：用户判断公告是否可信，看的就是这一行；
- * 官方 H5 也是把它写在正文末尾（`来源：…`）。
+ * 官方 H5 里它是正文末尾、尾部 GIF 之前的一行 `<p style="text-align: right">`，
+ * 组件由 [NoticeSection.SourceSignOff] 按 DOM 顺序触发，而不是固定挂在列表最底部。
  */
 @Composable
-private fun SourceCard(source: String) {
-    Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Text(
-            text = stringResource(BusRes.string.bus_notice_detail_source, source),
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)
-        )
-    }
+internal fun SourceSignOffBlock(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.bodyLarge.copy(
+            fontSize = 16.sp,
+            lineHeight = 24.sp
+        ),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = TextAlign.End,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 8.dp, bottom = 8.dp, end = 4.dp)
+    )
 }
 
 /**
@@ -518,6 +527,9 @@ private fun StationChangeCard(change: NoticeSection.StationChange) {
     }
 }
 
+/** 公告配图容器圆角：统一走设计系统标准 `min(24dp, 短边 × 15%)`，不切原图自带圆角与描边 */
+internal val NoticeImageShape: RoundedCornerShape = adaptiveImageShape()
+
 /** 正文配图卡片：Coil 负责加载、缓存、GIF 动图；这里只管占位、失败态与点击放大 */
 @Composable
 private fun NoticeImageCard(
@@ -526,7 +538,7 @@ private fun NoticeImageCard(
     onPreview: () -> Unit
 ) {
     Surface(
-        shape = RoundedCornerShape(24.dp),
+        shape = NoticeImageShape,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = Modifier.fillMaxWidth()
     ) {
@@ -536,9 +548,11 @@ private fun NoticeImageCard(
                 imageLoader = imageLoader,
                 contentDescription = image.caption.ifBlank { "公告配图" },
                 contentScale = ContentScale.FillWidth,
+                // 不写死最小高度：官方头部横幅 694×91、尾部 GIF 961×231，写死 min=120dp
+                // 会把两张宽幅横图都撑出大片留白。FillWidth 按固有宽高比自然定高，
+                // 横幅约 47dp（对齐截图里的约 50px），尾部 GIF 约 86dp 保持横幅比例。
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 120.dp)
                     .pointerInput(image.url) { detectTapGestures { onPreview() } },
                 loading = { NoticeImagePlaceholder() },
                 error = {
