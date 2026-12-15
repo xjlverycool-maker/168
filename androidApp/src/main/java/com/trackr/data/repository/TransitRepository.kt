@@ -128,6 +128,8 @@ class TransitRepository(
     override val favoritesCurrentCityOnly: StateFlow<Boolean> = _favoritesCurrentCityOnly.asStateFlow()
     private val _betaUpdates = MutableStateFlow(initial.betaUpdates ?: false)
     override val betaUpdates: StateFlow<Boolean> = _betaUpdates.asStateFlow()
+    private val _predictiveBackGesture = MutableStateFlow(initial.predictiveBackGesture ?: true)
+    override val predictiveBackGesture: StateFlow<Boolean> = _predictiveBackGesture.asStateFlow()
 
     private val _nearbyStopsCount = MutableStateFlow((initial.nearbyStopsCount ?: 4).coerceIn(1, 16))
     override val nearbyStopsCount: StateFlow<Int> = _nearbyStopsCount.asStateFlow()
@@ -237,6 +239,11 @@ class TransitRepository(
     override fun setBetaUpdates(enabled: Boolean) {
         _betaUpdates.value = enabled
         writer.enqueue { store.saveBetaUpdates(enabled) }
+    }
+
+    override fun setPredictiveBackGesture(enabled: Boolean) {
+        _predictiveBackGesture.value = enabled
+        writer.enqueue { store.savePredictiveBackGesture(enabled) }
     }
 
     override fun setAlertThresholdStops(stops: Int) {

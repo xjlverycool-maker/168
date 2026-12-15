@@ -95,6 +95,9 @@ import com.trackr.feature.me.resources.me_data_source
 import com.trackr.feature.me.resources.me_elder_mode
 import com.trackr.feature.me.resources.me_elder_mode_desc
 import com.trackr.feature.me.resources.me_group_display
+import com.trackr.feature.me.resources.me_group_interaction
+import com.trackr.feature.me.resources.me_predictive_back_gesture
+import com.trackr.feature.me.resources.me_predictive_back_gesture_desc
 import com.trackr.feature.me.resources.me_rail_mode
 import com.trackr.feature.me.resources.me_rail_mode_desc
 import com.trackr.feature.me.resources.me_group_map
@@ -203,6 +206,21 @@ fun MeScreen(
                         value = themeModeLabels.getValue(state.themeMode),
                         onClick = { onEvent(MeEvent.OpenThemeSettings) }
                     )
+                }
+            }
+
+            // 交互体验优化：系统支持（Android 14+）时才显示，副标题说清楚开关管的是侧滑返回预览
+            if (predictiveBackGestureSupported()) {
+                item(key = "group_interaction", contentType = "settings_group") {
+                    SettingsGroup(title = stringResource(MeRes.string.me_group_interaction)) {
+                        SwitchRow(
+                            title = stringResource(MeRes.string.me_predictive_back_gesture),
+                            subtitle = stringResource(MeRes.string.me_predictive_back_gesture_desc),
+                            checked = state.predictiveBackGesture,
+                            onCheckedChange = { onEvent(MeEvent.SetPredictiveBackGesture(it)) },
+                            modifier = Modifier.testTag("row_predictive_back_gesture")
+                        )
+                    }
                 }
             }
 

@@ -47,6 +47,8 @@ data class TransitLocalSnapshot(
     val favoritesCurrentCityOnly: Boolean? = null,
     /** 检查更新也收测试版；没存过为 null，按关 */
     val betaUpdates: Boolean? = null,
+    /** 预测性返回手势（Android 14+ 侧滑实时预览上一级）；没存过为 null，按开 */
+    val predictiveBackGesture: Boolean? = null,
     val nearbyStopsCount: Int? = null,
     val liveNotificationEnabled: Boolean? = null,
     val showOnLockScreen: Boolean? = null,
@@ -76,6 +78,7 @@ interface TransitLocalStore {
     suspend fun saveSortLinesByArrival(enabled: Boolean)
     suspend fun saveFavoritesCurrentCityOnly(enabled: Boolean)
     suspend fun saveBetaUpdates(enabled: Boolean)
+    suspend fun savePredictiveBackGesture(enabled: Boolean)
     suspend fun saveNearbyStopsCount(count: Int)
     suspend fun saveLiveNotificationEnabled(enabled: Boolean)
     suspend fun saveShowOnLockScreen(enabled: Boolean)

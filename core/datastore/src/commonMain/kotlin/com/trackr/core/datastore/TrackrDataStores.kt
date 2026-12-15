@@ -70,6 +70,9 @@ object SettingsKeys {
     /** 检查更新也收测试版（beta 通道）；没有 = 关 */
     val BETA_UPDATES = booleanPreferencesKey("beta_updates")
 
+    /** 预测性返回手势（Android 14+ 侧滑实时预览上一级）；没有 = 开 */
+    val PREDICTIVE_BACK_GESTURE = booleanPreferencesKey("predictive_back_gesture")
+
     /** 界面模式（`UiMode` 的名字，第 30 步新加，旧存储没有这个键）；没有或认不出 = 标准版 */
     val UI_MODE = stringPreferencesKey("ui_mode")
 

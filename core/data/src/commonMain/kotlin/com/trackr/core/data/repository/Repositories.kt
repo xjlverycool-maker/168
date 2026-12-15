@@ -91,6 +91,14 @@ interface SettingsRepository {
 
     /** 检查更新时也收测试版（beta 通道），默认关；只有 Android 有应用内更新 */
     val betaUpdates: StateFlow<Boolean>
+
+    /**
+     * 预测性返回手势（Android 14+）：侧滑返回时实时预览上一级界面，默认开。
+     * Manifest 的 `android:enableOnBackInvokedCallback="true"` 只负责让系统把手势进度交给应用；
+     * 这个开关决定 Navigation 3 的 NavDisplay 用哪种 predictivePop 过渡——关掉就退回没有实时预览的普通 pop。
+     * iOS 没有对应的系统能力，但设置照常保存，避免两端设置页不一致。
+     */
+    val predictiveBackGesture: StateFlow<Boolean>
     val nearbyStopsCount: StateFlow<Int>
     val isLiveNotificationEnabled: StateFlow<Boolean>
 
@@ -138,6 +146,7 @@ interface SettingsRepository {
     fun setSortLinesByArrival(enabled: Boolean)
     fun setFavoritesCurrentCityOnly(enabled: Boolean)
     fun setBetaUpdates(enabled: Boolean)
+    fun setPredictiveBackGesture(enabled: Boolean)
 }
 
 /**

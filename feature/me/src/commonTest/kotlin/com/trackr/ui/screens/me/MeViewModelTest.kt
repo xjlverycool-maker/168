@@ -157,6 +157,30 @@ class MeViewModelTest {
     }
 
     @Test
+    fun predictiveBackGesture_defaultsOn_andToggleWritesSetting() = runTest(main.dispatcher) {
+        val viewModel = createViewModel()
+        // 默认开；关掉只影响侧滑预览，不影响系统返回本身
+        assertTrue(viewModel.uiState.value.predictiveBackGesture)
+
+        viewModel.onEvent(MeEvent.SetPredictiveBackGesture(false))
+        testScheduler.advanceUntilIdle()
+        assertFalse(settings.predictiveBackGesture.value)
+        assertFalse(viewModel.uiState.value.predictiveBackGesture)
+
+        viewModel.onEvent(MeEvent.SetPredictiveBackGesture(true))
+        testScheduler.advanceUntilIdle()
+        assertTrue(settings.predictiveBackGesture.value)
+        assertTrue(viewModel.uiState.value.predictiveBackGesture)
+    }
+
+    @Test
+    fun predictiveBackGesture_readsSavedChoice() = runTest(main.dispatcher) {
+        settings.setPredictiveBackGesture(false)
+        val viewModel = createViewModel()
+        assertFalse(viewModel.uiState.value.predictiveBackGesture)
+    }
+
+    @Test
     fun themeMode_readsSavedChoice_andFollowsChanges() = runTest(main.dispatcher) {
         settings.setThemeMode(ThemeMode.Dark)
         val viewModel = createViewModel()

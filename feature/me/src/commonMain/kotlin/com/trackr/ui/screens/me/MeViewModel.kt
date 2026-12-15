@@ -61,6 +61,8 @@ data class MeUiState(
     val versionName: String? = null,
     val elderMode: Boolean = false,
     val railMode: RailMode = RailMode.Horizontal,
+    /** 预测性返回手势（Android 14+ 侧滑实时预览上一级），默认开 */
+    val predictiveBackGesture: Boolean = true,
     val themeMode: ThemeMode = ThemeMode.System,
     val userMessages: List<UserMessage> = emptyList()
 )
@@ -85,6 +87,7 @@ sealed interface MeEvent {
     data object OpenAlertChannelSettings : MeEvent
     data class SetElderMode(val enabled: Boolean) : MeEvent
     data class SetRailMode(val mode: RailMode) : MeEvent
+    data class SetPredictiveBackGesture(val enabled: Boolean) : MeEvent
     data class SetThemeMode(val mode: ThemeMode) : MeEvent
     data class MessageShown(val id: Long) : MeEvent
 
@@ -141,6 +144,7 @@ class MeViewModel(
         .combine(settings.voiceAlerts) { part, enabled -> part.copy(voiceAlerts = enabled) }
         .combine(settings.uiMode) { part, mode -> part.copy(elderMode = mode == UiMode.Elder) }
         .combine(settings.railMode) { part, mode -> part.copy(railMode = mode) }
+        .combine(settings.predictiveBackGesture) { part, enabled -> part.copy(predictiveBackGesture = enabled) }
         .combine(settings.themeMode) { part, mode -> part.copy(themeMode = mode) }
 
     private val mapKeyStatus = combine(amapKeys.hasMapKey, amapKeys.canShowMap) { has, canShow ->
@@ -168,6 +172,7 @@ class MeViewModel(
                 settings.showTransitCodeButton.value,
                 settings.uiMode.value == UiMode.Elder,
                 settings.railMode.value,
+                settings.predictiveBackGesture.value,
                 settings.autoStopAfterBoarding.value,
                 settings.themeMode.value,
                 settings.voiceAlerts.value
@@ -212,6 +217,7 @@ class MeViewModel(
             // 第 30 步只换主题；长辈版导航和页面在第 31–34 步
             is MeEvent.SetElderMode -> settings.setUiMode(if (event.enabled) UiMode.Elder else UiMode.Standard)
             is MeEvent.SetRailMode -> settings.setRailMode(event.mode)
+            is MeEvent.SetPredictiveBackGesture -> settings.setPredictiveBackGesture(event.enabled)
             is MeEvent.SetThemeMode -> settings.setThemeMode(event.mode)
             is MeEvent.MessageShown -> notices.consume(event.id)
             is MeEvent.UseDataSourceRule -> {
@@ -260,6 +266,7 @@ class MeViewModel(
         showOnLockScreen = part.showOnLockScreen,
         elderMode = part.elderMode,
         railMode = part.railMode,
+        predictiveBackGesture = part.predictiveBackGesture,
         themeMode = part.themeMode,
         // 和原来一样：实时通知关着时不显示胶囊权限
         liveUpdate = platform.liveUpdate?.takeIf { part.liveNotification },
@@ -285,6 +292,7 @@ class MeViewModel(
         val showTransitCodeButton: Boolean = true,
         val elderMode: Boolean = false,
         val railMode: RailMode = RailMode.Horizontal,
+        val predictiveBackGesture: Boolean = true,
         val autoStopAfterBoarding: Boolean = true,
         val themeMode: ThemeMode = ThemeMode.System,
         val voiceAlerts: Boolean = false

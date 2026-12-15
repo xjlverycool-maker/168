@@ -105,13 +105,15 @@ fun TrackrRoot(
                             TrackrNavApp(
                                 deepLink = deepLink,
                                 onDeepLinkConsumed = onDeepLinkConsumed,
-                                onAmapPrivacyAccepted = onAmapPrivacyAccepted
+                                onAmapPrivacyAccepted = onAmapPrivacyAccepted,
+                                predictiveBackGesture = shell.predictiveBackGesture
                             )
                         },
                         elder = {
                             ElderNavApp(
                                 deepLink = deepLink,
-                                onDeepLinkConsumed = onDeepLinkConsumed
+                                onDeepLinkConsumed = onDeepLinkConsumed,
+                                predictiveBackGesture = shell.predictiveBackGesture
                             )
                         }
                     )
@@ -134,7 +136,8 @@ fun TrackrRoot(
 private fun TrackrNavApp(
     deepLink: DeepLink?,
     onDeepLinkConsumed: () -> Unit,
-    onAmapPrivacyAccepted: () -> Unit
+    onAmapPrivacyAccepted: () -> Unit,
+    predictiveBackGesture: Boolean
 ) {
     // 3 个页签各一条返回栈 + 当前页签，跨进程重建恢复（:core:navigation，重构计划 §3.3）
     val navigationState = rememberNavigationState()
@@ -320,7 +323,8 @@ private fun TrackrNavApp(
                 sceneStrategies = remember { listOf(BottomSheetSceneStrategy<NavKey>()) },
                 transitionSpec = TrackrTransitions.push,
                 popTransitionSpec = TrackrTransitions.pop,
-                predictivePopTransitionSpec = TrackrTransitions.predictivePop
+                // 「我的 → 交互体验优化」开关只切预览：关掉时侧滑不露出上一页，松手仍是普通 pop 动画
+                predictivePopTransitionSpec = TrackrTransitions.predictivePop(predictiveBackGesture)
             )
         }
     }

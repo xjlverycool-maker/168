@@ -48,6 +48,7 @@ internal const val ELDER_UNSUPPORTED_NOTICE = "长辈版不支持此功能，可
 internal fun ElderNavApp(
     deepLink: DeepLink?,
     onDeepLinkConsumed: () -> Unit,
+    predictiveBackGesture: Boolean,
 ) {
     val stack = rememberElderBackStack()
     val navigator = remember(stack) { ElderNavigator(stack) }
@@ -96,7 +97,7 @@ internal fun ElderNavApp(
             sceneStrategies = remember { listOf(BottomSheetSceneStrategy<NavKey>()) },
             transitionSpec = TrackrTransitions.push,
             popTransitionSpec = TrackrTransitions.pop,
-            predictivePopTransitionSpec = TrackrTransitions.predictivePop
+            predictivePopTransitionSpec = TrackrTransitions.predictivePop(predictiveBackGesture)
         )
         // 车到站（单线路「车快到时叫我」）：App 在前台时整屏变绿，盖在哪一页上都行（第 34 步）
         ElderArrivalAlertHost()

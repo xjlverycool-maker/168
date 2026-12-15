@@ -22,6 +22,8 @@ data class AppShellState(
     val fontScalePromptDismissed: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.System,
     val themeColors: ThemeColors = ThemeColors(),
+    /** 「我的 → 交互体验优化 → 预测性返回手势」：控制 NavDisplay 是否用侧滑跟手预览 */
+    val predictiveBackGesture: Boolean = true,
 )
 
 /**
@@ -32,12 +34,24 @@ data class AppShellState(
  */
 class AppShellViewModel(private val settings: SettingsRepository) : ViewModel() {
 
-    val shell: StateFlow<AppShellState> = combine(settings.uiMode, settings.fontScalePromptDismissed, settings.themeMode, settings.themeColors) { mode, dismissed, theme, colors ->
-        AppShellState(mode, dismissed, theme, colors)
+    val shell: StateFlow<AppShellState> = combine(
+        settings.uiMode,
+        settings.fontScalePromptDismissed,
+        settings.themeMode,
+        settings.themeColors,
+        settings.predictiveBackGesture,
+    ) { mode, dismissed, theme, colors, predictiveBack ->
+        AppShellState(mode, dismissed, theme, colors, predictiveBack)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.Eagerly,
-        initialValue = AppShellState(settings.uiMode.value, settings.fontScalePromptDismissed.value, settings.themeMode.value, settings.themeColors.value)
+        initialValue = AppShellState(
+            settings.uiMode.value,
+            settings.fontScalePromptDismissed.value,
+            settings.themeMode.value,
+            settings.themeColors.value,
+            settings.predictiveBackGesture.value,
+        )
     )
 
     /** 提示里点「打开长辈版」：切过去，提示也算点过 */

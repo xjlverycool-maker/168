@@ -86,6 +86,9 @@ class FakeSettingsRepository(
     override val favoritesCurrentCityOnly: StateFlow<Boolean> = _favoritesCurrentCityOnly.asStateFlow()
     private val _betaUpdates = MutableStateFlow(false)
     override val betaUpdates: StateFlow<Boolean> = _betaUpdates.asStateFlow()
+    /** 测试默认开：预测返回是 Android 14+ 的基础体验，关掉要显式调 setPredictiveBackGesture(false) */
+    private val _predictiveBackGesture = MutableStateFlow(true)
+    override val predictiveBackGesture: StateFlow<Boolean> = _predictiveBackGesture.asStateFlow()
 
     private val _nearbyStopsCount = MutableStateFlow(4)
     override val nearbyStopsCount: StateFlow<Int> = _nearbyStopsCount.asStateFlow()
@@ -172,6 +175,10 @@ class FakeSettingsRepository(
 
     override fun setBetaUpdates(enabled: Boolean) {
         _betaUpdates.value = enabled
+    }
+
+    override fun setPredictiveBackGesture(enabled: Boolean) {
+        _predictiveBackGesture.value = enabled
     }
 
     override fun setAlertThresholdStops(stops: Int) {

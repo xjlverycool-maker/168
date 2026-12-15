@@ -59,6 +59,9 @@
     <string name="me_amap_web_key_hint">用于云端公交算路，不绑定包名</string>
     <string name="me_title">我的</string>
     <string name="me_group_display">显示</string>
+    <string name="me_group_interaction">交互体验优化</string>
+    <string name="me_predictive_back_gesture">预测性返回手势</string>
+    <string name="me_predictive_back_gesture_desc">侧滑返回时实时预览上一级界面；关掉后返回没有预览动画</string>
     <string name="me_elder_mode">长辈版</string>
     <string name="me_elder_mode_desc">字更大，按钮更大</string>
     <string name="me_rail_mode">走向条样式</string>
