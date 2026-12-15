@@ -1,16 +1,17 @@
 /*
  * 公告解析器的行为锁：样本全部是**真实线上页面**，不是手写 HTML。
  *
- * 六个样本对应五种体裁（sha256 见 resources/chelaile/SOURCES.md）：
+ * 七个样本对应六种体裁（sha256 见 resources/chelaile/SOURCES.md）：
  * - xian-017f551f      西安：h1 + 同级 div.chelaile2022 + 27 个 <p>，含「一、二、三」伪标题、3 张 /universe/ 线路图
  * - beijing-fbb4c571   北京：h1 + <p> 包住 div.chelaile2022 + 1 段正文 + 「来源：北京公交集团」
  * - urumqi-3f5f5c1f    乌鲁木齐：同上但没有来源行，正文只有一段「因下雪…15:00 暂时停运」
  * - urumqi-ec0ee83f    乌鲁木齐：135 编辑器多层 <section> 嵌套，没有日期 div
  * - shanghai-483d7e69  上海：正文中间一张 2 列 × 18 行 <table>（轨道交通站点 ↔ 对应墓园）
+ * - huizhou-666b       惠州：两张无 <th> 的 <table>，单元格里塞几十个 <p> 站名 / 一段标题+一段说明
  *
  * 这些用例专门盯住那些「看起来能过、实际上会静默出错」的点：NBSP 空段落、
  * 元信息 div 被包在 <p> 里、正文图混在引流图中间、135 编辑器的 PART 编号、
- * <table> 整块丢失与 <td><p> 重复成段。
+ * <table> 整块丢失、<td> 多段落拼成一大段与 <td><p> 重复成段。
  */
 package com.trackr.core.network.chelaile
 
@@ -345,6 +346,99 @@ class NoticeArticleParserTest {
     }
 
     @Test
+    fun `惠州666B篇 — 两张多段单元格表格拆成逐行对照，站名不再拼成一大段`() {
+        val article = parse("huizhou-666b.html")
+        assertEquals("12月05日，惠阳666B路（惠阳高铁站 ⇋ 梅龙湖产业园）开通试运行", article.title)
+        assertEquals("车来了", article.author)
+        assertEquals("2026年12月3日", article.publishDate)
+        assertEquals("惠阳公共交通", article.source)
+        assertEquals(listOf("惠阳666B路（惠阳高铁站 ⇋ 梅龙湖产业园）"), article.relatedLines)
+
+        // 4 张可见图：头部 banner + 2 张线路走向图（原 HTML 写死 http，需升级 https）+ 尾部 GIF
+        val images = article.sections.filterIsInstance<NoticeSection.Image>()
+        assertEquals(4, images.size, "实际图片：${images.map { it.url }}")
+        assertTrue(images.all { it.url.startsWith("https://") }, "明文图必须升级为 https")
+        assertEquals(2, images.count { it.url.contains("/universe/20261203/") })
+        assertTrue(images.last().isAnimated)
+
+        val tables = article.sections.filterIsInstance<NoticeSection.DataTable>()
+        assertEquals(2, tables.size, "沿线站点对照表 + 上下车刷卡提示表")
+
+        // 第一张：两列各 50+ 个 <p>，拆成 51 行（左 51 站、右 50 站，最后一行右列补空串）
+        val stops = tables[0]
+        assertEquals(listOf("上行：开往梅龙湖产业园", "下行：开往惠阳高铁站"), stops.headers)
+        assertEquals(51, stops.rows.size, "51 个站名必须各自成行，而不是拼成一个单元格")
+        assertEquals(listOf("1. 高铁惠阳站", "1. 梅龙湖产业园"), stops.rows.first())
+        assertEquals(listOf("50. 东风市场", "50. 高铁惠阳站"), stops.rows[49])
+        assertEquals(listOf("51. 梅龙湖产业园", ""), stops.rows.last(), "下行少一站，最后一列右补空串")
+        assertTrue(stops.rows.all { it.size == 2 }, "每行都应是 2 列")
+        assertTrue(
+            stops.rows.none { cell -> cell.contains("51. 梅龙湖产业园 2.") },
+            "单元格内多个 <p> 不能被空格拼在一起"
+        )
+
+        // 第二张：整表一行、每格两段 → 首行提升为表头，第二行是说明
+        val swipe = tables[1]
+        assertEquals(listOf("上车刷卡（码）", "下车刷卡（码）"), swipe.headers)
+        assertEquals(
+            listOf(listOf("仅标记站点，不扣费", "依据乘坐区间自动计费扣款")),
+            swipe.rows
+        )
+
+        // 表格区块位置与落款顺序：落款在尾部 GIF 之前
+        val signOff = article.sections.filterIsInstance<NoticeSection.SourceSignOff>().single()
+        assertEquals("来源：惠阳公共交通", signOff.text)
+        assertEquals(article.sections.lastIndex - 1, article.sections.indexOf(signOff))
+
+        // 表格单元格文本不得被当成普通段落再收一遍
+        val paragraphs = article.sections.filterIsInstance<NoticeSection.Paragraph>()
+        assertEquals(30, paragraphs.size, "实际段落：${paragraphs.map { it.text }}")
+        assertTrue(
+            paragraphs.none { it.text.contains("高铁惠阳站") || it.text.contains("上车刷卡（码）") },
+            "单元格内容被重复解析成段落"
+        )
+    }
+
+    @Test
+    fun `表格 — 单元格多段按行拆开并对齐，单行两段自然拆成表头与说明`() {
+        val html = """
+            <html><body><h1>多段单元格</h1>
+            <p>正文。</p>
+            <table>
+              <tr><td><section>上行</section></td><td><section>下行</section></td></tr>
+              <tr>
+                <td><p>1. A站</p><p>2. B站</p><p>3. C站</p></td>
+                <td><p>1. X站</p><p>2. Y站</p></td>
+              </tr>
+            </table>
+            <table>
+              <tr>
+                <td><section><p>上车刷卡</p><p>仅标记站点</p></section></td>
+                <td><section><p>下车刷卡</p><p>按区间扣费</p></section></td>
+              </tr>
+            </table>
+            </body></html>
+        """.trimIndent()
+        val article = assertNotNull(
+            NoticeArticleParser.parse("https://www.chelaile.net.cn/nt4web/202612/table4.html", html)
+        )
+        val tables = article.sections.filterIsInstance<NoticeSection.DataTable>()
+        assertEquals(2, tables.size)
+        assertEquals(listOf("上行", "下行"), tables[0].headers)
+        assertEquals(
+            listOf(
+                listOf("1. A站", "1. X站"),
+                listOf("2. B站", "2. Y站"),
+                listOf("3. C站", "")
+            ),
+            tables[0].rows,
+            "两列按行号对齐，短的一列后面补空串"
+        )
+        assertEquals(listOf("上车刷卡", "下车刷卡"), tables[1].headers)
+        assertEquals(listOf(listOf("仅标记站点", "按区间扣费")), tables[1].rows)
+    }
+
+    @Test
     fun `所有样本 — 不残留 NBSP 与空白区块`() {
         listOf(
             "xian-017f551f.html",
@@ -352,7 +446,8 @@ class NoticeArticleParserTest {
             "beijing-f94ac76e.html",
             "urumqi-3f5f5c1f.html",
             "urumqi-ec0ee83f.html",
-            "shanghai-483d7e69.html"
+            "shanghai-483d7e69.html",
+            "huizhou-666b.html"
         ).forEach { name ->
             val article = parse(name)
             val texts = article.allText()

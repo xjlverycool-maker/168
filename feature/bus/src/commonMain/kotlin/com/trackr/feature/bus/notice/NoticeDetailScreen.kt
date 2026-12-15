@@ -234,51 +234,28 @@ fun NoticeDetailScreen(
                     onPreview = { index -> previewIndex = index },
                     modifier = contentModifier
                 )
+            }
+        }
 
-                if (showShareSheet) {
-                    NoticeShareSheet(
-                        visible = true,
-                        onDismiss = { showShareSheet = false },
-                        onSelect = { channel ->
-                            showShareSheet = false
-                            if (channel == NoticeShareChannel.QR_CODE) {
-                                showQrPoster = true
-                            } else {
-                                val result = shareHandler.shareLink(
-                                    channel = channel,
-                                    title = article.title,
-                                    description = article.shareDescription,
-                                    url = article.url
-                                )
-                                scope.launch {
-                                    snackbarHostState.showSnackbar(
-                                        when (result) {
-                                            NoticeShareResult.Launched -> launchedText
-                                            NoticeShareResult.CopiedOnly -> copiedText
-                                            NoticeShareResult.TargetMissing -> missingText
-                                            NoticeShareResult.Failed -> failedText
-                                        }
-                                    )
-                                }
-                            }
-                        }
-                    )
-                }
-
-                if (showQrPoster) {
-                    QrSharePosterDialog(
-                        article = article,
-                        onDismiss = { showQrPoster = false },
-                        // 复制完整链接走平台契约：Android 用 ClipboardManager，iOS 用 UIPasteboard
-                        onCopyLink = { url -> shareHandler.copyText(url) },
-                        onShareImage = { bytes ->
-                            val result = shareHandler.shareImage(
-                                channel = NoticeShareChannel.SYSTEM,
-                                pngBytes = bytes,
-                                fileName = article.title,
-                                title = article.title
+        // 分享面板 / 二维码海报 / 大图查看器必须挂在 when 之外：点「查看原文」后走 WebView 分支，
+        // 原来挂在 article 原生正文分支里的弹层不会进入组合——顶栏分享按钮只有触摸反馈、
+        // 面板永远弹不出来。弹层与正文渲染方式无关，只要文章元数据在就应该可用。
+        if (article != null) {
+            if (showShareSheet) {
+                NoticeShareSheet(
+                    visible = true,
+                    onDismiss = { showShareSheet = false },
+                    onSelect = { channel ->
+                        showShareSheet = false
+                        if (channel == NoticeShareChannel.QR_CODE) {
+                            showQrPoster = true
+                        } else {
+                            val result = shareHandler.shareLink(
+                                channel = channel,
+                                title = article.title,
+                                description = article.shareDescription,
+                                url = article.url
                             )
-                            showQrPoster = false
                             scope.launch {
                                 snackbarHostState.showSnackbar(
                                     when (result) {
@@ -289,26 +266,54 @@ fun NoticeDetailScreen(
                                     }
                                 )
                             }
-                        },
-                        onSaveImage = { bytes ->
-                            shareHandler.saveImageToGallery(
-                                pngBytes = bytes,
-                                fileName = "车来了公告_${article.title}.png"
-                            )
-                        },
-                        onNotifySaveResult = { result -> shareHandler.notifySaveResult(result) },
-                        onOpenGallery = { mediaUri -> shareHandler.openSystemGallery(mediaUri) }
-                    )
-                }
+                        }
+                    }
+                )
+            }
 
-                previewIndex?.let { index ->
-                    NoticeImageViewerDialog(
-                        images = article.images,
-                        initialIndex = index,
-                        imageLoader = imageLoader,
-                        onDismiss = { previewIndex = null }
-                    )
-                }
+            if (showQrPoster) {
+                QrSharePosterDialog(
+                    article = article,
+                    onDismiss = { showQrPoster = false },
+                    // 复制完整链接走平台契约：Android 用 ClipboardManager，iOS 用 UIPasteboard
+                    onCopyLink = { url -> shareHandler.copyText(url) },
+                    onShareImage = { bytes ->
+                        val result = shareHandler.shareImage(
+                            channel = NoticeShareChannel.SYSTEM,
+                            pngBytes = bytes,
+                            fileName = article.title,
+                            title = article.title
+                        )
+                        showQrPoster = false
+                        scope.launch {
+                            snackbarHostState.showSnackbar(
+                                when (result) {
+                                    NoticeShareResult.Launched -> launchedText
+                                    NoticeShareResult.CopiedOnly -> copiedText
+                                    NoticeShareResult.TargetMissing -> missingText
+                                    NoticeShareResult.Failed -> failedText
+                                }
+                            )
+                        }
+                    },
+                    onSaveImage = { bytes ->
+                        shareHandler.saveImageToGallery(
+                            pngBytes = bytes,
+                            fileName = "车来了公告_${article.title}.png"
+                        )
+                    },
+                    onNotifySaveResult = { result -> shareHandler.notifySaveResult(result) },
+                    onOpenGallery = { mediaUri -> shareHandler.openSystemGallery(mediaUri) }
+                )
+            }
+
+            previewIndex?.let { index ->
+                NoticeImageViewerDialog(
+                    images = article.images,
+                    initialIndex = index,
+                    imageLoader = imageLoader,
+                    onDismiss = { previewIndex = null }
+                )
             }
         }
     }

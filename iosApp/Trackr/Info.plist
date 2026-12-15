@@ -47,6 +47,21 @@
 	<string>用于查找附近公交站，以及查询您所在城市的公交到站信息。</string>
     <key>NSPhotoLibraryAddUsageDescription</key>
 	<string>用于将公告分享海报保存到您的相册。</string>
+	<!-- 公告「查看原文」：车来了线上页面是 https，但正文图床写死 http://image.chelaile.net.cn/，
+	     与 Android 的 network_security_config 对齐，仅对 chelaile.net.cn 子域放开明文 -->
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSExceptionDomains</key>
+		<dict>
+			<key>chelaile.net.cn</key>
+			<dict>
+				<key>NSIncludesSubdomains</key>
+				<true/>
+				<key>NSExceptionAllowsInsecureHTTPLoads</key>
+				<true/>
+			</dict>
+		</dict>
+	</dict>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

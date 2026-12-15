@@ -14,6 +14,10 @@
  * 4. 上海 483d7e69（冬至祭扫）：前 4 段 + 一张 2 列 × 18 行的 `<table>`（轨道交通站点 ↔ 对应墓园）+ 后 5 段 + 右对齐
  *    落款「来源：上海交通」+ 尾部 GIF；表格由 [parseTable] 抽成 `NoticeSection.DataTable`，落款抽成
  *    `NoticeSection.SourceSignOff`，表格内后代不再作为普通段落重复收集，落款也保持在尾部 GIF 之前
+ * 5. 惠州 666B（惠阳 666B 路开通试运行）：`<section>` 包 h1 + 两张没有 `<th>` 的 `<table>`——
+ *    第一张两列单元格里各塞了几十个 `<p>` 站名（上行 51 站 ↔ 下行 50 站），第二张整表只有
+ *    一行、每个格子两段（「上车刷卡（码）」+ 说明）。[parseTable] 会把单元格里的块级段落
+ *    拆成多行再按列对齐，避免 `td.text()` 把整列站名拼成一大段。
  *
  * 前三篇的共同点是：**没有 h2/h3**。按标签名找小标题会一条都找不到（正文不会丢，但层级全塌），
  * 所以这里按「文本形态」识别，而不是按标签。
@@ -57,6 +61,12 @@ object NoticeArticleParser {
 
     /** colspan 上限：畸形属性（`colspan="999"`）不应把一行撑成几千列 */
     private const val MAX_TABLE_COLSPAN = 8
+
+    /**
+     * 表格单元格里会承载「多行内容」的块级标签：`<p>`/`<li>` 各算一行，
+     * `<section>`/`<div>`/`<ul>`/`<ol>` 是富文本编辑器套在外面的容器，继续向下拆。
+     */
+    private val TABLE_CELL_BLOCK_TAGS = setOf("p", "li", "section", "div", "ul", "ol")
 
     /**
      * 解析一页公告。
@@ -167,10 +177,12 @@ object NoticeArticleParser {
     /**
      * 把一张 `<table>` 解析成 [NoticeSection.DataTable]。
      *
-     * 兼容四种写法：
+     * 兼容五种写法：
      * - 标准写法：首行 `<th>` 表头 + 若干 `<td>` 数据行（上海冬至篇：2 列 × 18 行）；
      * - 无 `<th>`：把首行数据提升为表头，避免 UI 把第一行线路当成普通数据；
-     * - 单元格里嵌 `<p>`：直接取 `td.text()` 的纯文本，且调用方已跳过表格后代，不会重复成段；
+     * - 单元格里嵌多段 `<p>` / `<section>`：按段落拆成多行、各列按行号对齐（惠州 666B 篇：
+     *   上行 51 站、下行 50 站各放在一个 `<td>` 里，拆成 51 行后短的一列右补 `""`；
+     *   刷卡提示表整表只有一行、每格两段，拆开后自然成为「表头行 + 说明行」）；
      * - `colspan`：文本放首列，其余列补 `""` 占位，保证后面的列不对位。
      *
      * 行宽不齐（某行少写一个 `td`）时统一右补空串到最大列数；整张表没有任何非空文本、
@@ -190,19 +202,32 @@ object NoticeArticleParser {
             val cells = row.children().filter { it.tagName() == "th" || it.tagName() == "td" }
             if (cells.isEmpty()) return@forEach
 
-            val texts = cells.flatMap { cell ->
-                val text = cell.text().cleanText()
+            // 每个逻辑列 → 该单元格拆出的多行文本；colspan 在右侧补单行空串占位
+            val columnLines = cells.flatMap { cell ->
+                val lines = cell.cellLines()
                 val span = cell.attr("colspan").toIntOrNull()?.coerceIn(1, MAX_TABLE_COLSPAN) ?: 1
-                listOf(text) + List(span - 1) { "" }
+                if (span == 1) listOf(lines) else listOf(lines) + List(span - 1) { listOf("") }
             }
-            if (texts.all { it.isEmpty() }) return@forEach
+            if (columnLines.all { lines -> lines.all { it.isEmpty() } }) return@forEach
 
-            columns = maxOf(columns, texts.size)
+            columns = maxOf(columns, columnLines.size)
             val hasHeaderCell = cells.any { it.tagName() == "th" }
             when {
-                // 第一条表头行作 headers；若还有后续的 th 行（分组表头），按普通数据行保留文本不丢
-                hasHeaderCell && headerCells == null -> headerCells = texts
-                else -> bodyRows += texts
+                // 第一条表头行作 headers；单元格里若有多段，用空格拼成单个表头（headers 只有一行）
+                hasHeaderCell && headerCells == null -> {
+                    headerCells = columnLines.map { lines ->
+                        lines.filter { it.isNotEmpty() }.joinToString(" ")
+                    }
+                }
+                // 其余行按各列最长的段数拆成多行：短列后面补空串，和网页上「两列参差不齐」一致；
+                // 后续的分组表头 th 行也走这里，文本不丢
+                else -> {
+                    val lineCount = columnLines.maxOfOrNull { it.size } ?: 1
+                    repeat(lineCount) { lineIndex ->
+                        val texts = columnLines.map { lines -> lines.getOrElse(lineIndex) { "" } }
+                        if (texts.any { it.isNotEmpty() }) bodyRows += texts
+                    }
+                }
             }
         }
 
@@ -217,6 +242,43 @@ object NoticeArticleParser {
             headers = headers.padTo(columns),
             rows = bodyRows.map { it.padTo(columns) }
         )
+    }
+
+    /**
+     * 把单元格拆成多行文本。
+     *
+     * 老模板一个 `<td>` 只有一段文本（或单个 `<p>`），整格就是一行；但富文本编辑器允许在
+     * 单元格里连续放几十个 `<p>`（惠州 666B 篇的上行/下行站名清单），也可能套一层
+     * `<section>` 再放标题 + 说明两段。直接 `td.text()` 会把它们用空格拼成一整段，
+     * 这里只沿块级容器下钻：`<p>` / `<li>` 各算一行，`<section>` / `<div>` / `<ul>` / `<ol>`
+     * 递归展开，纯行内内容或空单元格回退为单行（至少返回一个元素，便于调用方按行号对齐）。
+     */
+    private fun Element.cellLines(): List<String> {
+        if (children().none { it.tagName() in TABLE_CELL_BLOCK_TAGS }) {
+            return listOf(text().cleanText())
+        }
+        val lines = mutableListOf<String>()
+
+        fun visit(container: Element) {
+            val own = container.ownText().cleanText()
+            if (own.isNotEmpty()) lines += own
+            container.children().forEach { child ->
+                when {
+                    child.tagName() == "p" || child.tagName() == "li" -> {
+                        val line = child.text().cleanText()
+                        if (line.isNotEmpty()) lines += line
+                    }
+                    child.tagName() in TABLE_CELL_BLOCK_TAGS -> visit(child)
+                    else -> {
+                        // 其它子元素（span / a / img / 嵌套表…）并入文本，不单独拆行
+                        val inline = child.text().cleanText()
+                        if (inline.isNotEmpty()) lines += inline
+                    }
+                }
+            }
+        }
+        visit(this)
+        return lines.ifEmpty { listOf("") }
     }
 
     /** 右补空串到 [columns] 列（`colspan` 占位与行宽不齐都靠它对齐） */
