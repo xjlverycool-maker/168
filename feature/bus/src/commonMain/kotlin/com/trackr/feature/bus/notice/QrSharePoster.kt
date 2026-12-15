@@ -6,25 +6,33 @@
  *
  * 二维码本身用 qrcode-kotlin（纯 Kotlin 多平台）在后台线程直接渲成 PNG 字节，
  * 不在 UI 线程算矩阵、也不自己画定位图案；海报整块用 GraphicsLayer 截图导出，
- * 这样导出的图片和用户看到的一模一样（含作者、日期、来源），不需要两套排版代码。
+ * 这样导出的图片和用户看到的一模一样，不需要两套排版代码。
  *
- * 版式分三层，各自有明确边界：
- * 1. **可截图的海报卡片**：渐变顶栏（作者 / 日期）+ 大字号标题 + 线路摘要 + 域名脚注 + 二维码；
- * 2. **不进入截图的「复制完整原文链接」胶囊**：海报是图片、链接点不了，复制入口只能放在截图区外；
- * 3. **不进入截图的「关闭 / 分享海报图片」按钮**。
+ * 版式来自经典「分享保存成图片」方案（本地 Flutter 项目 `chaoxingrc` 的 RepaintBoundary 分享卡），
+ * 并针对 M3 Expressive 做了三处关键改造：
+ * 1. **彻底消灭「外方内圆」**：录制截图的根节点是 100% 不透明、全直角的渐变画框底衬
+ *    （`surfaceContainerHigh → surfaceContainer`，四周 20dp 均匀留白），带 28dp 圆角的海报卡片
+ *    悬浮在画框正中；导出 PNG 在相册 / 微信 / 朋友圈里都是完整的「悬浮卡片画框」，
+ *    不会出现白底贴边或圆角锯齿。
+ * 2. **票根式版式**：正文与二维码区之间用左右半圆内凹缺口 + 水平虚线分割（Canvas 绘制）；
+ *    顶部是卡内克制的品牌胶囊 + 日期胶囊，线路号渲染成 M3 Expressive 小胶囊（最多 6 个 + N）。
+ * 3. **截图区外操作区**：复制原链接胶囊、保存到相册、分享海报图片与关闭按钮都在录制范围之外；
+ *    导出的海报里不会出现点了没反应的按钮。
  *
- * 海报里**不再出现完整 URL**：那串 `nt4web/202612/<32 位 hash>.html` 既点不了、单行又放不下，
- * 之前被 `TextOverflow.Ellipsis` 切成「…017f…」一串省略号，是版式里最扎眼的一处破绽。
+ * 海报里不出现完整 URL：那串 `nt4web/202612/<32 位 hash>.html` 既点不了、单行又放不下；
  * 现在只展示干净域名（`www.chelaile.net.cn`），完整链接交给二维码与复制胶囊。
  */
 package com.trackr.feature.bus.notice
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -37,10 +45,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -54,9 +62,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.ContentScale
@@ -69,7 +79,9 @@ import androidx.compose.ui.window.DialogProperties
 import com.trackr.core.designsystem.resources.Res as DsRes
 import com.trackr.core.designsystem.resources.ic_bus
 import com.trackr.core.designsystem.resources.ic_check
+import com.trackr.core.designsystem.resources.ic_close
 import com.trackr.core.designsystem.resources.ic_copy
+import com.trackr.core.designsystem.resources.ic_share
 import com.trackr.core.model.NoticeArticle
 import com.trackr.core.model.NoticeSection
 import com.trackr.feature.bus.resources.Res as BusRes
@@ -77,9 +89,14 @@ import com.trackr.feature.bus.resources.bus_notice_qr_close
 import com.trackr.feature.bus.resources.bus_notice_qr_copied
 import com.trackr.feature.bus.resources.bus_notice_qr_copy_link
 import com.trackr.feature.bus.resources.bus_notice_qr_failed
+import com.trackr.feature.bus.resources.bus_notice_qr_hint
+import com.trackr.feature.bus.resources.bus_notice_qr_save
+import com.trackr.feature.bus.resources.bus_notice_qr_save_failed
+import com.trackr.feature.bus.resources.bus_notice_qr_saved
 import com.trackr.feature.bus.resources.bus_notice_qr_send
 import com.trackr.feature.bus.resources.bus_notice_qr_title
 import com.trackr.feature.bus.resources.ic_chelaile_logo
+import com.trackr.feature.bus.resources.ic_download
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -94,32 +111,119 @@ import qrcode.raw.ErrorCorrectionLevel
 /** 复制成功反馈停留时长：够看清，又不至于一直挂着「已复制」 */
 private const val COPIED_FEEDBACK_MILLIS = 1_800L
 
+/** 保存相册成功反馈停留时长 */
+private const val SAVED_FEEDBACK_MILLIS = 2_000L
+
+/** 海报线路徽章最多展示 6 个，其余折叠成「+N」 */
+internal const val MAX_POSTER_ROUTE_BADGES = 6
+
+/** 标题每行可容纳的汉字数（16sp 正文字号下，按正文内宽约 236dp 估算的保守值） */
+private const val POSTER_TITLE_CHARS_PER_LINE = 14
+
+/** 地铁 / 公交线路号：`2号线`、`11号线`、`23路`、`M194路`；负向后顾避免把 `A23路` 拆开 */
+private val POSTER_LINE_NUMBER = Regex("""(?<![0-9A-Za-z])(?:[A-Za-z]?\d+路|\d+号线)""")
+
+/**
+ * 主标题自适应字号。
+ *
+ * 海报正文内宽在 360dp 屏幕上约 236dp：21sp 一行的极限约 11 个汉字，12–13 字必须降到 18sp，
+ * 否则 12 个汉字会排成「11 + 1」的孤字（截图里「排」单独掉到第二行就是这个原因）。
+ * 14 字以上交给 [balancePosterTitle] 手动均分换行，字号统一 16sp。
+ */
+internal fun posterTitleFontSize(titleLength: Int): Int = when {
+    titleLength <= 11 -> 21
+    titleLength <= 13 -> 18
+    else -> 16
+}
+
+/**
+ * 标题防孤字：超过一行容量时按行数均分换行。
+ *
+ * `多条线路冬至祭扫保障安排`（12 字）字号降一档即可放下；更长的标题如果让 Text 自动折行，
+ * 可能出现「W-1 字 + 1 字」的孤字。这里在 2/3 行之间均分插入 `\n`，保证每行长度差不超过 1。
+ * 已经带换行、或超过 3 行容量的标题保持原样，由 `maxLines = 3` + 省略号兜底。
+ */
+internal fun balancePosterTitle(
+    title: String,
+    maxCharsPerLine: Int = POSTER_TITLE_CHARS_PER_LINE
+): String {
+    val clean = title.trim()
+    if (clean.isEmpty() || clean.contains('\n') || clean.length <= maxCharsPerLine) return clean
+    val lineCount = if (clean.length <= maxCharsPerLine * 2) 2 else 3
+    if (clean.length > maxCharsPerLine * 3) return clean
+
+    val base = clean.length / lineCount
+    val extra = clean.length % lineCount
+    return buildString {
+        var index = 0
+        repeat(lineCount) { line ->
+            val count = base + if (line < extra) 1 else 0
+            if (count > 0) {
+                if (index > 0) append('\n')
+                append(clean, index, index + count)
+                index += count
+            }
+        }
+    }
+}
+
+/**
+ * 从公告里提取要展示的线路号徽章（去重、保持出现顺序）。
+ *
+ * 顺序：涉及线路（`#hidzy`，上海篇是 2/5/8/9/11/16/17/18 号线）→ 标题 → 摘要小标题 → 前 3 段正文。
+ * 这样西安篇「一、调整23路」、混合体裁里的「M194路」都能被同一正则捞到，无需为每座城市写分支。
+ */
+internal fun noticeRouteTags(article: NoticeArticle): List<String> {
+    val corpus = buildList {
+        add(article.relatedLines.joinToString(" "))
+        add(article.title)
+        add(noticeRouteSummary(article))
+        article.sections
+            .filterIsInstance<NoticeSection.Paragraph>()
+            .take(3)
+            .forEach { add(it.text) }
+    }.joinToString(" ")
+    return POSTER_LINE_NUMBER.findAll(corpus).map { it.value }.distinct().toList()
+}
+
 /**
  * 二维码海报弹窗。
  *
  * @param onDismiss 关闭弹窗
- * @param onCopyLink 把完整原文链接写入系统剪贴板（由平台的 [PlatformShareHandler.copyText] 承担，
- *   本组件不直接碰平台剪贴板 API；复制反馈状态仍留在弹窗内）
+ * @param onCopyLink 把完整原文链接写入系统剪贴板（由平台的 [PlatformShareHandler.copyText] 承担）
  * @param onShareImage 导出成功后的 PNG 字节，调用方交给 [PlatformShareHandler.shareImage]
+ * @param onSaveImage 导出后的 PNG 字节写入系统相册，返回是否成功；
+ *   由调用方交给 [PlatformShareHandler.saveImageToGallery]
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun QrSharePosterDialog(
     article: NoticeArticle,
     onDismiss: () -> Unit,
     onCopyLink: (String) -> Unit,
-    onShareImage: (ByteArray) -> Unit
+    onShareImage: (ByteArray) -> Unit,
+    onSaveImage: suspend (ByteArray) -> Boolean
 ) {
     val graphicsLayer = rememberGraphicsLayer()
     val scope = rememberCoroutineScope()
     var exporting by remember { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
+    var saveFailed by remember { mutableStateOf(false) }
     var copied by remember { mutableStateOf(false) }
+    var saved by remember { mutableStateOf(false) }
 
-    // 复制反馈 1.8 秒后自动复位；重复点击会重置计时（key 变化重启 effect）
+    // 反馈状态 1.8s / 2s 后自动复位；重复点击会重置计时（key 变化重启 effect）
     LaunchedEffect(copied) {
         if (copied) {
             delay(COPIED_FEEDBACK_MILLIS)
             copied = false
+        }
+    }
+    LaunchedEffect(saved) {
+        if (saved) {
+            delay(SAVED_FEEDBACK_MILLIS)
+            saved = false
         }
     }
 
@@ -144,148 +248,233 @@ fun QrSharePosterDialog(
     val cleanDomain = remember(article.url) {
         article.url.substringAfter("://", "").substringBefore("/").substringBefore("?").trim()
     }
-    // 副标题摘要：优先编号小标题（调整23路 · 调整50路 · 调整157路），退回涉及线路，再退首段
     val routeSummary = remember(article) { noticeRouteSummary(article) }
+    val routeTags = remember(article) { noticeRouteTags(article) }
+    val displayTags = remember(routeTags) { routeTags.take(MAX_POSTER_ROUTE_BADGES) }
+    val extraTags = routeTags.size - displayTags.size
+    val balancedTitle = remember(article.title) { balancePosterTitle(article.title) }
+    val titleFontSize = remember(article.title) {
+        posterTitleFontSize(article.title.trim().length)
+    }
+    // 左栏宽度只够每行 9–10 个汉字：在「二维码」后主动换行，避免末尾「告」字孤悬第二行
+    val qrHint = stringResource(BusRes.string.bus_notice_qr_hint)
+        .replace("二维码", "二维码\n")
+
+    // 画框底衬：柔和 M3 浅灰蓝垂直渐变；票根缺口用底部色保持一致
+    val frameTopColor = MaterialTheme.colorScheme.surfaceContainerHigh
+    val frameBottomColor = MaterialTheme.colorScheme.surfaceContainer
 
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         /*
-         * 整个弹窗必须有一层不透明容器。
-         *
-         * 之前只有海报卡片自己是 Surface，底部按钮直接放在 Dialog 的透明根上，
-         * 真机上看就是控件浮在公告正文和线路图上。现在统一收在 surfaceContainerLow 的
-         * Surface 里：海报卡片仍是唯一的截图区（GraphicsLayer 只录海报那层 Surface）。
+         * 整个弹窗必须有一层不透明容器，否则底部按钮会浮在公告正文和线路图上。
+         * 海报卡片是唯一的截图区（GraphicsLayer 只录画框那一层），按钮全部在截图区外。
          */
         Surface(
-            shape = RoundedCornerShape(28.dp),
+            shape = RoundedCornerShape(30.dp),
             color = MaterialTheme.colorScheme.surfaceContainerLow,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp)
+                .padding(horizontal = 12.dp)
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                    .padding(horizontal = 8.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                // ================= 1. 可截图区域：所见即所得 =================
-                Surface(
-                    shape = RoundedCornerShape(26.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLowest,
-                    border = BorderStroke(
-                        width = 1.5.dp,
-                        brush = Brush.verticalGradient(
-                            listOf(
-                                MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
-                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.30f)
-                            )
+                // 顶部右上角关闭圆钮（不在截图范围内）
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    FilledTonalIconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        Icon(
+                            imageVector = vectorResource(DsRes.drawable.ic_close),
+                            contentDescription = stringResource(BusRes.string.bus_notice_qr_close),
+                            modifier = Modifier.size(17.dp)
                         )
-                    ),
-                    shadowElevation = 4.dp,
+                    }
+                }
+
+                // ================= 1. 可截图区域：全直角不透明画框 + 内部 28dp 圆角悬浮卡片 =================
+                /*
+                 * 录制根节点绝不能带透明圆角：`drawWithContent` 必须放在最外层（background / padding 之前），
+                 * 这样 record 的才是「渐变画框 + 留白 + 卡片投影」整块矩形像素，导出图四周不透明、无锯齿。
+                 * 若把圆角裁剪加在这一层，相册 / 朋友圈里就会出现「外方内圆」的白边割裂。
+                 */
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .drawWithContent {
                             graphicsLayer.record { this@drawWithContent.drawContent() }
                             drawLayer(graphicsLayer)
                         }
+                        .background(
+                            Brush.verticalGradient(listOf(frameTopColor, frameBottomColor))
+                        )
+                        .padding(20.dp)
                 ) {
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        /*
-                         * 顶部品牌色块横幅：朋友圈缩略图只有指甲盖大，白底细字在九宫格里
-                         * 会糊成一片；高饱和的 primaryContainer → secondaryContainer 渐变
-                         * 加把作者、日期抬成同一行的粗体徽章，缩小后第一眼仍能认出「车来了」。
-                         */
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(
-                                    Brush.horizontalGradient(
-                                        listOf(
-                                            MaterialTheme.colorScheme.primaryContainer,
-                                            MaterialTheme.colorScheme.secondaryContainer
-                                        )
-                                    )
-                                )
-                                .padding(horizontal = 20.dp, vertical = 13.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    Surface(
+                        shape = RoundedCornerShape(28.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                        shadowElevation = 6.dp,
+                        border = BorderStroke(
+                            width = 1.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            // 卡片上半部分：品牌 / 日期胶囊 + 主标题 + 线路徽章
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 14.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                Icon(
-                                    imageVector = vectorResource(DsRes.drawable.ic_bus),
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Text(
-                                    text = article.author.ifBlank { "公交出行公告" },
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                                )
-                            }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = vectorResource(DsRes.drawable.ic_bus),
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                            Text(
+                                                text = article.author.ifBlank { "公交出行公告" },
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
 
-                            if (article.publishDate.isNotBlank()) {
-                                Text(
-                                    text = article.publishDate,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer
-                                        .copy(alpha = 0.85f)
-                                )
-                            }
-                        }
+                                    if (article.publishDate.isNotBlank()) {
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = MaterialTheme.colorScheme.surfaceContainerHigh
+                                        ) {
+                                            Text(
+                                                text = article.publishDate,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                            )
+                                        }
+                                    }
+                                }
 
-                        // 中部核心内容区：大字号标题 + 线路摘要 + 脚注与二维码
-                        Column(
-                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 18.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Text(
-                                text = article.title,
-                                style = MaterialTheme.typography.headlineMedium.copy(
-                                    fontWeight = FontWeight.ExtraBold,
-                                    lineHeight = 32.sp
-                                ),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 3,
-                                overflow = TextOverflow.Ellipsis
-                            )
-
-                            if (routeSummary.isNotBlank()) {
                                 Text(
-                                    text = routeSummary,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 2,
+                                    text = balancedTitle,
+                                    style = MaterialTheme.typography.headlineSmall.copy(
+                                        fontSize = titleFontSize.sp,
+                                        lineHeight = (titleFontSize * 1.35f).sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        letterSpacing = (-0.3).sp
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 3,
                                     overflow = TextOverflow.Ellipsis
                                 )
+
+                                if (displayTags.isNotEmpty()) {
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        displayTags.forEach { tag ->
+                                            Surface(
+                                                shape = RoundedCornerShape(8.dp),
+                                                color = MaterialTheme.colorScheme.secondaryContainer
+                                                    .copy(alpha = 0.65f)
+                                            ) {
+                                                Text(
+                                                    text = tag,
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                    modifier = Modifier.padding(
+                                                        horizontal = 8.dp,
+                                                        vertical = 4.dp
+                                                    )
+                                                )
+                                            }
+                                        }
+                                        if (extraTags > 0) {
+                                            Surface(
+                                                shape = RoundedCornerShape(8.dp),
+                                                color = MaterialTheme.colorScheme.surfaceContainerHigh
+                                            ) {
+                                                Text(
+                                                    text = "+$extraTags",
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    modifier = Modifier.padding(
+                                                        horizontal = 8.dp,
+                                                        vertical = 4.dp
+                                                    )
+                                                )
+                                            }
+                                        }
+                                    }
+                                } else if (routeSummary.isNotBlank()) {
+                                    Text(
+                                        text = routeSummary,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
 
-                            HorizontalDivider(
-                                color = MaterialTheme.colorScheme.outlineVariant
-                                    .copy(alpha = 0.5f)
+                            // 票根式左右半圆内凹切口 + 水平虚线分割
+                            TicketPerforatedDivider(
+                                cutoutColor = frameBottomColor,
+                                dashColor = MaterialTheme.colorScheme.outlineVariant
                             )
 
+                            // 卡片下半部分：扫码提示 + 来源机构 + 干净域名 + 居中 Logo 高容错二维码
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 20.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Column(
                                     modifier = Modifier.weight(1f).padding(end = 12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    verticalArrangement = Arrangement.spacedBy(5.dp)
                                 ) {
                                     Text(
-                                        text = stringResource(BusRes.string.bus_notice_qr_title),
+                                        text = qrHint,
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurface
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                     if (article.source.isNotBlank()) {
                                         Text(
@@ -296,29 +485,27 @@ fun QrSharePosterDialog(
                                             overflow = TextOverflow.Ellipsis
                                         )
                                     }
-                                    /*
-                                     * 脚注只放干净域名，替代原来那行被省略号切碎的长 URL。
-                                     * 海报是图片：完整链接既点不了、也念不出来，想复制的人
-                                     * 用弹窗里的复制胶囊，想打开的人扫右边二维码。
-                                     */
                                     if (cleanDomain.isNotBlank()) {
                                         Text(
                                             text = cleanDomain,
                                             style = MaterialTheme.typography.labelSmall,
                                             fontWeight = FontWeight.SemiBold,
-                                            color = MaterialTheme.colorScheme.primary
+                                            color = MaterialTheme.colorScheme.primary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
                                 }
 
                                 /*
-                                 * 白底 + 细描边托盘：在 surfaceContainerLowest 的卡片上，
-                                 * 纯白二维码托盘原本没有边界，加一圈 outlineVariant 描边
-                                 * 才看得出「码是嵌在卡片里的一个独立元素」。
+                                 * 白底 + 细描边 + 轻投影托盘：让二维码看起来是嵌在票根上的独立元素。
+                                 * 96dp 码区 / 8dp 内边距 / 18dp 中心图标的几何保持不变——
+                                 * 目前 22.5% 的遮盖边长相对 zxing-cpp 实测的 48% 临界留有一倍余量。
                                  */
                                 Surface(
                                     shape = RoundedCornerShape(16.dp),
                                     color = Color.White,
+                                    shadowElevation = 2.dp,
                                     border = BorderStroke(
                                         width = 1.dp,
                                         color = MaterialTheme.colorScheme.outlineVariant
@@ -334,28 +521,6 @@ fun QrSharePosterDialog(
                                             CircularProgressIndicator(modifier = Modifier.size(22.dp))
                                         }
                                     } else {
-                                        /*
-                                         * 中心盖官方图标。
-                                         *
-                                         * 白底圆角衬垫是必须的：qrcode-kotlin 不提供「跳过中心模块」的钩子，
-                                         * 直接叠图会让下面的黑点从图标透明处透出来，既难看也影响识别。
-                                         *
-                                         * 18dp 是实测值（2026-12-14 真机导出图复测）。真实链路上这块码只有
-                                         * 240px（80dp @3x），符号约 57 模块、单模块 ≈4px；白底 54px 占边长
-                                         * 22.5%、面积 5.1%。用 zxing-cpp（与手机端 ZXing / ML Kit 同族算法）
-                                         * 在「洁净 / 翻拍（模糊 + JPEG 80）/ 低清再放大」三档画质下扫：
-                                         * 遮盖边长到 48% 仍解出原链接，50%（面积 25%）才失败。
-                                         * 22.5% 留出一倍以上余量，想放大到 30% 也不会掉出安全区。
-                                         *
-                                         * 这里必须记一笔反面案例，免得后人再被同一把歪尺子误导：
-                                         * 早前用 OpenCV `detectAndDecode` 直接读 240px 原图，连「没盖图标」的
-                                         * 原码都解不出来（4px/模块它要先放大），于是把「解码器分辨率不足」写成了
-                                         * 「遮盖 25% 就失败」。量阈值之前先确认：解码器能在原尺寸解出未修改的码。
-                                         *
-                                         * 图标用打包进 composeResources 的官方 PNG，不联网：海报导出时不会出现
-                                         * 「点了分享，中心还空一块」的竞态；`3IRCbjgq.png` 是 140×140 RGBA，
-                                         * 18dp 在 xxhdpi 下 54px（图标本体 48px），尺寸足够。
-                                         */
                                         Box(
                                             modifier = Modifier
                                                 .size(96.dp)
@@ -393,9 +558,6 @@ fun QrSharePosterDialog(
                  * 交互提示不能进海报：分享出去的图片里出现一个「点了没反应」的复制按钮，
                  * 比没有更糟。胶囊整行可点，点击把完整 article.url 写入剪贴板并切到
                  * 「已复制完整链接」+ 对勾 1.8 秒，再自动复位。
-                 *
-                 * 用 M3 语义色（primary / onSurfaceVariant），不写死微信绿这类品牌色值：
-                 * 复制成功不是「微信渠道」语义，跟着主题走才和暗色模式一致。
                  */
                 Surface(
                     onClick = {
@@ -463,24 +625,78 @@ fun QrSharePosterDialog(
                         color = MaterialTheme.colorScheme.error
                     )
                 }
+                if (saveFailed) {
+                    Text(
+                        text = stringResource(BusRes.string.bus_notice_qr_save_failed),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
 
-                // ================= 3. 操作区（不进截图） =================
+                // ================= 3. 操作区：保存到相册 + 分享海报图片（不进截图） =================
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    OutlinedButton(
-                        onClick = onDismiss,
-                        modifier = Modifier.weight(1f).height(48.dp),
-                        shape = CircleShape
+                    FilledTonalButton(
+                        onClick = {
+                            if (saving || exporting) return@FilledTonalButton
+                            saving = true
+                            saveFailed = false
+                            saved = false
+                            failed = false
+                            scope.launch {
+                                val bytes = runCatching {
+                                    graphicsLayer.toImageBitmap().encodeToPngBytes()
+                                }.getOrNull()
+                                val ok = if (bytes == null || bytes.isEmpty()) {
+                                    false
+                                } else {
+                                    runCatching { onSaveImage(bytes) }.getOrDefault(false)
+                                }
+                                saving = false
+                                if (ok) {
+                                    saved = true
+                                } else {
+                                    saveFailed = true
+                                }
+                            }
+                        },
+                        modifier = Modifier.weight(1f).height(46.dp),
+                        shape = CircleShape,
+                        enabled = !saving && !exporting
                     ) {
-                        Text(stringResource(BusRes.string.bus_notice_qr_close))
+                        if (saving) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        } else {
+                            Icon(
+                                imageVector = vectorResource(
+                                    if (saved) DsRes.drawable.ic_check else BusRes.drawable.ic_download
+                                ),
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(
+                                if (saved) BusRes.string.bus_notice_qr_saved
+                                else BusRes.string.bus_notice_qr_save
+                            ),
+                            maxLines = 1
+                        )
                     }
+
                     Button(
                         onClick = {
-                            if (exporting) return@Button
+                            if (exporting || saving) return@Button
                             exporting = true
                             failed = false
+                            saveFailed = false
                             scope.launch {
                                 val bytes = runCatching {
                                     graphicsLayer.toImageBitmap().encodeToPngBytes()
@@ -493,9 +709,9 @@ fun QrSharePosterDialog(
                                 }
                             }
                         },
-                        modifier = Modifier.weight(1f).height(48.dp),
+                        modifier = Modifier.weight(1f).height(46.dp),
                         shape = CircleShape,
-                        enabled = !exporting
+                        enabled = !exporting && !saving
                     ) {
                         if (exporting) {
                             CircularProgressIndicator(
@@ -503,13 +719,51 @@ fun QrSharePosterDialog(
                                 strokeWidth = 2.dp,
                                 color = MaterialTheme.colorScheme.onPrimary
                             )
-                            Spacer(modifier = Modifier.width(8.dp))
+                        } else {
+                            Icon(
+                                imageVector = vectorResource(DsRes.drawable.ic_share),
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
                         }
-                        Text(stringResource(BusRes.string.bus_notice_qr_send))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(stringResource(BusRes.string.bus_notice_qr_send), maxLines = 1)
                     }
                 }
             }
         }
+    }
+}
+
+/**
+ * 票根式左右半圆内凹切口 + 水平虚线分割。
+ *
+ * 两个用画框底色填充的半圆「咬」进卡片左右边缘，中间补一条 1dp 虚线：
+ * 上半部分是公告信息、下半部分是二维码存根，形成公交出行通知票根的视觉语言。
+ */
+@Composable
+private fun TicketPerforatedDivider(
+    cutoutColor: Color,
+    dashColor: Color
+) {
+    Canvas(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(20.dp)
+    ) {
+        val radius = size.height / 2f
+        val centerY = size.height / 2f
+        val gap = 8.dp.toPx()
+
+        drawLine(
+            color = dashColor.copy(alpha = 0.7f),
+            start = Offset(radius + gap, centerY),
+            end = Offset(size.width - radius - gap, centerY),
+            strokeWidth = 1.dp.toPx(),
+            pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f)
+        )
+        drawCircle(color = cutoutColor, radius = radius, center = Offset(0f, centerY))
+        drawCircle(color = cutoutColor, radius = radius, center = Offset(size.width, centerY))
     }
 }
 

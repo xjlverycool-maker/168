@@ -14,20 +14,28 @@ import coil3.ComponentRegistry
 import coil3.ImageLoader
 import coil3.PlatformContext
 import kotlinx.cinterop.BetaInteropApi
+import kotlinx.cinterop.COpaquePointer
 import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.cinterop.ObjCAction
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.usePinned
+import kotlinx.coroutines.suspendCancellableCoroutine
 import org.koin.core.module.Module
 import org.koin.dsl.module
 import platform.Foundation.NSData
+import platform.Foundation.NSError
+import platform.Foundation.NSSelectorFromString
 import platform.Foundation.NSURL
 import platform.Foundation.create
 import platform.UIKit.UIActivityViewController
 import platform.UIKit.UIApplication
 import platform.UIKit.UIImage
+import platform.UIKit.UIImageWriteToSavedPhotosAlbum
 import platform.UIKit.UIPasteboard
 import platform.UIKit.UIViewController
 import platform.UIKit.popoverPresentationController
+import platform.darwin.NSObject
+import kotlin.coroutines.resume
 
 actual class PlatformShareHandler {
 
@@ -67,6 +75,43 @@ actual class PlatformShareHandler {
 
     actual fun copyText(text: String) {
         runCatching { UIPasteboard.generalPasteboard.string = text }
+    }
+
+    /**
+     * 保存海报到系统照片库。
+     *
+     * `UIImageWriteToSavedPhotosAlbum` 是回调式 API，这里用 `suspendCancellableCoroutine`
+     * 把「写完 / 失败」的 delegate 回调挂起成 Boolean；Info.plist 必须带
+     * `NSPhotoLibraryAddUsageDescription`，否则系统会直接终止进程。
+     */
+    @OptIn(ExperimentalForeignApi::class, BetaInteropApi::class)
+    actual suspend fun saveImageToGallery(pngBytes: ByteArray, fileName: String): Boolean {
+        if (pngBytes.isEmpty()) return false
+        val data = pngBytes.toNSData() ?: return false
+        val image = runCatching { UIImage.imageWithData(data) }.getOrNull() ?: return false
+
+        return suspendCancellableCoroutine { continuation ->
+            val callback = object : NSObject() {
+                @ObjCAction
+                fun imageDidFinishSavingWithError(
+                    image: UIImage?,
+                    error: NSError?,
+                    contextInfo: COpaquePointer?
+                ) {
+                    if (continuation.isActive) {
+                        continuation.resume(error == null)
+                    }
+                }
+            }
+            UIImageWriteToSavedPhotosAlbum(
+                image = image,
+                completionTarget = callback,
+                completionSelector = NSSelectorFromString(
+                    "imageDidFinishSavingWithError:error:contextInfo:"
+                ),
+                contextInfo = null
+            )
+        }
     }
 
     private fun present(items: List<Any>): NoticeShareResult {

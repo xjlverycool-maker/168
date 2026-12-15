@@ -92,12 +92,15 @@
     <string name="bus_notice_share_failed">分享失败，请重试</string>
     <!-- 二维码海报 -->
     <string name="bus_notice_qr_title">扫码看公告</string>
-    <string name="bus_notice_qr_hint">长按识别或扫码查看完整线路调整</string>
+    <string name="bus_notice_qr_hint">长按识别二维码查看完整公告</string>
     <string name="bus_notice_qr_send">分享海报图片</string>
+    <string name="bus_notice_qr_save">保存到相册</string>
+    <string name="bus_notice_qr_saved">已存入相册</string>
+    <string name="bus_notice_qr_save_failed">保存失败，请重试</string>
     <string name="bus_notice_qr_close">关闭</string>
     <string name="bus_notice_qr_failed">海报生成失败，请重试</string>
     <!-- 海报下方的复制栏：海报本身是图片，链接点不了，所以复制入口放在可截图区域之外 -->
-    <string name="bus_notice_qr_copy_link">复制完整原文链接</string>
+    <string name="bus_notice_qr_copy_link">复制原链接</string>
     <string name="bus_notice_qr_copied">已复制完整链接</string>
     <string name="bus_notice_image_gif">动图</string>
     <string name="bus_notice_image_failed">图片加载失败</string>

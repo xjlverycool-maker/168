@@ -289,6 +289,12 @@ fun NoticeDetailScreen(
                                     }
                                 )
                             }
+                        },
+                        onSaveImage = { bytes ->
+                            shareHandler.saveImageToGallery(
+                                pngBytes = bytes,
+                                fileName = "车来了公告_${article.title}.png"
+                            )
                         }
                     )
                 }

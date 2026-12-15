@@ -75,6 +75,18 @@ expect class PlatformShareHandler {
      * 因此并入这个已注入的平台契约，而不是在 Composable 里直接调平台类型。
      */
     fun copyText(text: String)
+
+    /**
+     * 把导出的海报 PNG 写入系统相册。
+     *
+     * - Android：`MediaStore.Images.Media` 写入 `Pictures/BusNotices`，Android 10+ 走分区存储，
+     *   不需要申请存储运行时权限；低版本无权限时安全返回 false。
+     * - iOS：`UIImageWriteToSavedPhotosAlbum`，需在 Info.plist 提供
+     *   `NSPhotoLibraryAddUsageDescription`，否则系统会终止进程。
+     *
+     * @return true 表示已成功写入系统相册
+     */
+    suspend fun saveImageToGallery(pngBytes: ByteArray, fileName: String): Boolean
 }
 
 /** 平台分享实现的 Koin 模块（Android 需要 Context，iOS 不需要） */

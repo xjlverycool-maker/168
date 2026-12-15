@@ -43,8 +43,10 @@
     <key>NSSpeechRecognitionUsageDescription</key><string>将您说出的线路或站名转成搜索文字。</string>
     <key>LSRequiresIPhoneOS</key>
 	<true/>
-	<key>NSLocationWhenInUseUsageDescription</key>
+    <key>NSLocationWhenInUseUsageDescription</key>
 	<string>用于查找附近公交站，以及查询您所在城市的公交到站信息。</string>
+    <key>NSPhotoLibraryAddUsageDescription</key>
+	<string>用于将公告分享海报保存到您的相册。</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

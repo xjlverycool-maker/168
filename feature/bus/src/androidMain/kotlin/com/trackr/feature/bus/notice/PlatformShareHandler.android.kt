@@ -13,14 +13,19 @@ package com.trackr.feature.bus.notice
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import androidx.core.content.FileProvider
 import coil3.ComponentRegistry
 import coil3.ImageLoader
 import coil3.gif.AnimatedImageDecoder
 import coil3.gif.GifDecoder
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.koin.android.ext.koin.androidContext
 import org.koin.core.module.Module
 import org.koin.dsl.module
@@ -32,6 +37,9 @@ private const val QZONE_PACKAGE = "com.qzone"
 
 /** 海报图片的临时目录，必须与 `res/xml/update_paths.xml` 里的 cache-path 一致 */
 private const val SHARED_POSTER_DIR = "shared_posters"
+
+/** 相册里存放公告海报的子目录：Pictures/BusNotices */
+private const val POSTER_ALBUM_DIR = "BusNotices"
 
 actual class PlatformShareHandler(private val context: Context) {
 
@@ -102,6 +110,49 @@ actual class PlatformShareHandler(private val context: Context) {
     actual fun copyText(text: String) {
         copyToClipboard(text)
     }
+
+    /**
+     * 保存海报到系统相册（`Pictures/BusNotices`）。
+     *
+     * Android 10+ 用 MediaStore 的分区存储 + IS_PENDING 两段式写入：不需要任何存储权限，
+     * 写入完成前其他应用看不到半截文件。Android 8/9 没有分区存储，无权限时 insert 会抛
+     * SecurityException，这里统一被 runCatching 收成 false，由 UI 提示保存失败而不崩溃。
+     */
+    actual suspend fun saveImageToGallery(pngBytes: ByteArray, fileName: String): Boolean =
+        withContext(Dispatchers.IO) {
+            if (pngBytes.isEmpty()) return@withContext false
+            runCatching {
+                val resolver = context.contentResolver
+                val values = ContentValues().apply {
+                    put(MediaStore.Images.Media.DISPLAY_NAME, fileName.toSafeFileName())
+                    put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        put(
+                            MediaStore.Images.Media.RELATIVE_PATH,
+                            "${Environment.DIRECTORY_PICTURES}/$POSTER_ALBUM_DIR"
+                        )
+                        put(MediaStore.Images.Media.IS_PENDING, 1)
+                    }
+                }
+                val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                    ?: return@runCatching false
+
+                val written = resolver.openOutputStream(uri)?.use { out ->
+                    out.write(pngBytes)
+                    true
+                } ?: false
+                if (!written) {
+                    resolver.delete(uri, null, null)
+                    return@runCatching false
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    values.clear()
+                    values.put(MediaStore.Images.Media.IS_PENDING, 0)
+                    resolver.update(uri, values, null, null)
+                }
+                true
+            }.getOrDefault(false)
+        }
 
     /**
      * 精确包名发送。
