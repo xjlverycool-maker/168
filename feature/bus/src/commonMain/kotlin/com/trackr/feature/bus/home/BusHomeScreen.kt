@@ -100,6 +100,7 @@ internal object BusHomeTags {
     const val NOTICE_SHEET = "bus_home_notice_sheet"
     const val NOTICE_ENTRY = "bus_home_notice_entry"
     fun favoriteRow(key: String) = "bus_home_fav_$key"
+    fun noticeRow(key: String) = "bus_home_notice_row_$key"
     fun groupChip(id: String?) = "bus_home_group_${id ?: "all"}"
 
     /** 分组 chip 前的色点（分组设了颜色才有） */
@@ -447,23 +448,34 @@ private fun NoticeBanner(notice: TransitNotice, total: Int, onClick: () -> Unit)
 @Composable
 private fun NoticeSheet(notices: List<TransitNotice>, onDismiss: () -> Unit) {
     val uriHandler = LocalUriHandler.current
-    TrackrBottomSheet(
-        onDismissRequest = onDismiss,
-        modifier = Modifier.fillMaxHeight(0.85f)
-    ) {
-        Text(
-            text = stringResource(BusRes.string.bus_notice_sheet_title),
-            style = MaterialTheme.typography.titleLarge,
-            modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 4.dp)
-        )
-        LazyColumn(
-            contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(TrackrTheme.dimens.spaceS),
+    /*
+     * 高度不能传在 ModalBottomSheet 的 modifier 上：这个 modifier 作用在弹窗「顶部对齐的外层容器」，
+     * 传 fillMaxHeight(0.85f) 会把整个弹层容器缩到屏幕上半部，底部 15% 直接露出首页的 TabBar、
+     * 乘车码和线路。改为不传 modifier，把 0.85 高度加在弹层内容 Column 上：ModalBottomSheet
+     * 本身自底向上贴到屏幕最底端，遮罩（scrim）仍是全屏窗口，能盖住底栏与悬浮按钮。
+     * 列表用 weight(1f) 吃掉剩余高度，标题固定、列表独立滚动。
+     */
+    TrackrBottomSheet(onDismissRequest = onDismiss) {
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .testTag(BusHomeTags.NOTICE_SHEET)
+                .fillMaxHeight(0.85f)
         ) {
-            items(notices) { notice -> NoticeSheetRow(notice, uriHandler) }
+            Text(
+                text = stringResource(BusRes.string.bus_notice_sheet_title),
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 4.dp)
+            )
+            LazyColumn(
+                contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(TrackrTheme.dimens.spaceS),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .testTag(BusHomeTags.NOTICE_SHEET)
+            ) {
+                items(notices) { notice -> NoticeSheetRow(notice, uriHandler) }
+            }
         }
     }
 }
@@ -473,7 +485,11 @@ private fun NoticeSheetRow(notice: TransitNotice, uriHandler: UriHandler) {
     val meta = listOf(notice.author, notice.timeText).filter { it.isNotEmpty() }.joinToString(" · ")
     val body: @Composable () -> Unit = {
         Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
-            Text(text = notice.title, style = MaterialTheme.typography.titleMedium)
+            Text(
+                text = notice.title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
             if (notice.summary.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
@@ -498,12 +514,14 @@ private fun NoticeSheetRow(notice: TransitNotice, uriHandler: UriHandler) {
         Surface(
             onClick = { runCatching { uriHandler.openUri(notice.link) } },
             shape = RoundedCornerShape(16.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerLow
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            modifier = Modifier.testTag(BusHomeTags.noticeRow(notice.id))
         ) { body() }
     } else {
         Surface(
             shape = RoundedCornerShape(16.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerLow
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            modifier = Modifier.testTag(BusHomeTags.noticeRow(notice.id))
         ) { body() }
     }
 }
