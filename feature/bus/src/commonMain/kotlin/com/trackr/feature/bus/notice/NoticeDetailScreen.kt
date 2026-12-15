@@ -267,6 +267,8 @@ fun NoticeDetailScreen(
                     QrSharePosterDialog(
                         article = article,
                         onDismiss = { showQrPoster = false },
+                        // 复制完整链接走平台契约：Android 用 ClipboardManager，iOS 用 UIPasteboard
+                        onCopyLink = { url -> shareHandler.copyText(url) },
                         onShareImage = { bytes ->
                             val result = shareHandler.shareImage(
                                 channel = NoticeShareChannel.SYSTEM,

@@ -65,6 +65,10 @@ actual class PlatformShareHandler {
         return present(listOf(image))
     }
 
+    actual fun copyText(text: String) {
+        runCatching { UIPasteboard.generalPasteboard.string = text }
+    }
+
     private fun present(items: List<Any>): NoticeShareResult {
         val host = topViewController() ?: return NoticeShareResult.Failed
         return runCatching {

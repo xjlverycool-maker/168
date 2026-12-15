@@ -66,6 +66,15 @@ expect class PlatformShareHandler {
         fileName: String,
         title: String
     ): NoticeShareResult
+
+    /**
+     * 只复制文本到系统剪贴板。
+     *
+     * 海报是图片、链接点不了，弹窗里要留一个「复制完整原文链接」的入口；
+     * commonMain 没有统一的剪贴板 API（CMP 的 ClipEntry 各平台构造方式不同），
+     * 因此并入这个已注入的平台契约，而不是在 Composable 里直接调平台类型。
+     */
+    fun copyText(text: String)
 }
 
 /** 平台分享实现的 Koin 模块（Android 需要 Context，iOS 不需要） */

@@ -99,6 +99,10 @@ actual class PlatformShareHandler(private val context: Context) {
         }
     }
 
+    actual fun copyText(text: String) {
+        copyToClipboard(text)
+    }
+
     /**
      * 精确包名发送。
      *

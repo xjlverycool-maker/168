@@ -96,6 +96,9 @@
     <string name="bus_notice_qr_send">分享海报图片</string>
     <string name="bus_notice_qr_close">关闭</string>
     <string name="bus_notice_qr_failed">海报生成失败，请重试</string>
+    <!-- 海报下方的复制栏：海报本身是图片，链接点不了，所以复制入口放在可截图区域之外 -->
+    <string name="bus_notice_qr_copy_link">复制完整原文链接</string>
+    <string name="bus_notice_qr_copied">已复制完整链接</string>
     <string name="bus_notice_image_gif">动图</string>
     <string name="bus_notice_image_failed">图片加载失败</string>
 </resources>
