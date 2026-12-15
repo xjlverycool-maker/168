@@ -95,8 +95,9 @@
     <string name="bus_notice_qr_hint">长按识别二维码查看完整公告</string>
     <string name="bus_notice_qr_send">分享海报图片</string>
     <string name="bus_notice_qr_save">保存到相册</string>
-    <string name="bus_notice_qr_saved">已存入相册</string>
-    <string name="bus_notice_qr_save_failed">保存失败，请重试</string>
+    <string name="bus_notice_qr_save_success">已保存到系统相册</string>
+    <string name="bus_notice_qr_save_failure">保存失败：%1$s</string>
+    <string name="bus_notice_qr_open_gallery">去相册查看</string>
     <string name="bus_notice_qr_close">关闭</string>
     <string name="bus_notice_qr_failed">海报生成失败，请重试</string>
     <!-- 海报下方的复制栏：海报本身是图片，链接点不了，所以复制入口放在可截图区域之外 -->

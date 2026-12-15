@@ -13,12 +13,15 @@ package com.trackr.feature.bus.notice
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ContentResolver
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import android.widget.Toast
 import androidx.core.content.FileProvider
 import coil3.ComponentRegistry
 import coil3.ImageLoader
@@ -30,6 +33,7 @@ import org.koin.android.ext.koin.androidContext
 import org.koin.core.module.Module
 import org.koin.dsl.module
 import java.io.File
+import java.io.IOException
 
 private const val WECHAT_PACKAGE = "com.tencent.mm"
 private const val QQ_PACKAGE = "com.tencent.mobileqq"
@@ -115,44 +119,106 @@ actual class PlatformShareHandler(private val context: Context) {
      * 保存海报到系统相册（`Pictures/BusNotices`）。
      *
      * Android 10+ 用 MediaStore 的分区存储 + IS_PENDING 两段式写入：不需要任何存储权限，
-     * 写入完成前其他应用看不到半截文件。Android 8/9 没有分区存储，无权限时 insert 会抛
-     * SecurityException，这里统一被 runCatching 收成 false，由 UI 提示保存失败而不崩溃。
+     * 写入完成前其他应用看不到半截文件；成功返回 MediaStore 生成的真实 `content://` Uri
+     * （不是 file://，不会触发 Android 7+ 的 FileUriExposedException）。
+     * Android 8/9 没有分区存储，未授予 WRITE_EXTERNAL_STORAGE 时 insert/openOutputStream 会抛
+     * SecurityException；这里统一转成带原因的 [SaveGalleryResult.Failure]，写失败还会删掉半截记录。
      */
-    actual suspend fun saveImageToGallery(pngBytes: ByteArray, fileName: String): Boolean =
-        withContext(Dispatchers.IO) {
-            if (pngBytes.isEmpty()) return@withContext false
-            runCatching {
-                val resolver = context.contentResolver
-                val values = ContentValues().apply {
-                    put(MediaStore.Images.Media.DISPLAY_NAME, fileName.toSafeFileName())
-                    put(MediaStore.Images.Media.MIME_TYPE, "image/png")
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                        put(
-                            MediaStore.Images.Media.RELATIVE_PATH,
-                            "${Environment.DIRECTORY_PICTURES}/$POSTER_ALBUM_DIR"
-                        )
-                        put(MediaStore.Images.Media.IS_PENDING, 1)
-                    }
-                }
-                val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
-                    ?: return@runCatching false
-
-                val written = resolver.openOutputStream(uri)?.use { out ->
-                    out.write(pngBytes)
-                    true
-                } ?: false
-                if (!written) {
-                    resolver.delete(uri, null, null)
-                    return@runCatching false
-                }
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    values.clear()
-                    values.put(MediaStore.Images.Media.IS_PENDING, 0)
-                    resolver.update(uri, values, null, null)
-                }
-                true
-            }.getOrDefault(false)
+    actual suspend fun saveImageToGallery(
+        pngBytes: ByteArray,
+        fileName: String
+    ): SaveGalleryResult = withContext(Dispatchers.IO) {
+        if (pngBytes.isEmpty()) {
+            return@withContext SaveGalleryResult.Failure("海报图像数据为空")
         }
+
+        val resolver = context.contentResolver
+        val values = ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, fileName.toSafeFileName())
+            put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                put(
+                    MediaStore.Images.Media.RELATIVE_PATH,
+                    "${Environment.DIRECTORY_PICTURES}/$POSTER_ALBUM_DIR"
+                )
+                put(MediaStore.Images.Media.IS_PENDING, 1)
+            }
+        }
+
+        val uri = runCatching {
+            resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+        }.getOrElse { throwable ->
+            return@withContext SaveGalleryResult.Failure(throwable.toSaveFailureReason())
+        } ?: return@withContext SaveGalleryResult.Failure("系统相册拒绝创建文件，请检查存储空间")
+
+        runCatching {
+            val out = resolver.openOutputStream(uri)
+                ?: error("无法打开相册输出流")
+            out.use { it.write(pngBytes) }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                values.clear()
+                values.put(MediaStore.Images.Media.IS_PENDING, 0)
+                resolver.update(uri, values, null, null)
+            }
+        }.fold(
+            onSuccess = { SaveGalleryResult.Success(mediaUri = uri.toString()) },
+            onFailure = { throwable ->
+                // 半截文件不能留在相册里：写失败时把刚插入的 MediaStore 行删掉
+                runCatching { resolver.delete(uri, null, null) }
+                SaveGalleryResult.Failure(throwable.toSaveFailureReason())
+            }
+        )
+    }
+
+    /**
+     * 平台级保存反馈：系统 Toast 作为保底提示。
+     *
+     * 弹窗里的 M3 浮动胶囊提示条负责可交互的「去相册查看」，但 Toast 独立于 Dialog Window，
+     * 即使用户正好把弹窗关掉也能看到保存结果。
+     */
+    actual fun notifySaveResult(result: SaveGalleryResult) {
+        val message = when (result) {
+            is SaveGalleryResult.Success -> "海报已保存到系统相册"
+            is SaveGalleryResult.Failure -> "保存失败：${result.reason}"
+        }
+        runCatching {
+            Toast.makeText(context.applicationContext, message, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    /**
+     * 直达系统相册查看刚保存的海报。
+     *
+     * 只接受 `content://`（MediaStore 返回的 Uri），拒绝 `file://` 等外部传入的任意 scheme：
+     * Android 7+ 直接暴露 file:// 会 FileUriExposedException，跨应用授权也只对 content:// 有效。
+     * 不调用 resolveActivity：Android 11+ 包可见性会让未在 manifest `<queries>` 声明的隐式 Intent
+     * 返回 null（见本文件 sendTo 的注释），直接 startActivity 靠异常走降级更可靠。
+     */
+    actual fun openSystemGallery(mediaUri: String?) {
+        val contentUri = parseGalleryContentUri(mediaUri)
+        if (contentUri != null && startActivitySafely(galleryItemIntent(contentUri))) return
+        if (startActivitySafely(galleryAppIntent())) return
+        startActivitySafely(galleryImageFallbackIntent())
+    }
+
+    /** 直接 startActivity；ActivityNotFoundException / SecurityException 都转成 false 触发下一级降级 */
+    private fun startActivitySafely(intent: Intent): Boolean =
+        runCatching { context.startActivity(intent) }.isSuccess
+
+    private fun Throwable.toSaveFailureReason(): String = when (this) {
+        is SecurityException -> "没有相册写入权限，请在系统设置中授权"
+        is IOException -> {
+            val detail = message.orEmpty()
+            if (detail.contains("ENOSPC", ignoreCase = true) ||
+                detail.contains("No space", ignoreCase = true)
+            ) {
+                "存储空间不足，请清理后重试"
+            } else {
+                "无法写入相册文件，请检查存储空间"
+            }
+        }
+        else -> "系统相册写入异常，请重试"
+    }
 
     /**
      * 精确包名发送。
@@ -208,6 +274,38 @@ actual class PlatformShareHandler(private val context: Context) {
         return if (cleaned.endsWith(".png", ignoreCase = true)) cleaned else "$cleaned.png"
     }
 }
+
+/**
+ * 校验并解析相册 Uri：只放行 `content://`。
+ *
+ * 保存成功返回的是 MediaStore 生成的 `content://media/external/images/media/<id>`；
+ * 这里显式拒绝 `file://` / 裸路径 / 其它 scheme，保证跨应用打开时不会走 FileUriExposedException 路径。
+ */
+internal fun parseGalleryContentUri(mediaUri: String?): Uri? = mediaUri
+    ?.takeIf { it.isNotBlank() }
+    ?.let { runCatching { Uri.parse(it) }.getOrNull() }
+    ?.takeIf { it.scheme == ContentResolver.SCHEME_CONTENT }
+
+/** 优先：用 MediaStore 的 content Uri 直接打开刚保存的海报大图（读授权 + 新任务栈） */
+internal fun galleryItemIntent(contentUri: Uri): Intent =
+    Intent(Intent.ACTION_VIEW).apply {
+        setDataAndType(contentUri, "image/*")
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+
+/** 降级 A：系统标准相册 Category（部分 ROM 对 ACTION_VIEW 单图支持不全） */
+internal fun galleryAppIntent(): Intent =
+    Intent(Intent.ACTION_MAIN).apply {
+        addCategory(Intent.CATEGORY_APP_GALLERY)
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+
+/** 降级 B：系统图片浏览器 */
+internal fun galleryImageFallbackIntent(): Intent =
+    Intent(Intent.ACTION_VIEW).apply {
+        type = "image/*"
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
 
 actual val busPlatformModule: Module = module {
     single { PlatformShareHandler(androidContext()) }

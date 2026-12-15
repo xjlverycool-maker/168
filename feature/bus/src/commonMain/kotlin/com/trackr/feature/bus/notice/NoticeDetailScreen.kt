@@ -295,7 +295,9 @@ fun NoticeDetailScreen(
                                 pngBytes = bytes,
                                 fileName = "车来了公告_${article.title}.png"
                             )
-                        }
+                        },
+                        onNotifySaveResult = { result -> shareHandler.notifySaveResult(result) },
+                        onOpenGallery = { mediaUri -> shareHandler.openSystemGallery(mediaUri) }
                     )
                 }
 

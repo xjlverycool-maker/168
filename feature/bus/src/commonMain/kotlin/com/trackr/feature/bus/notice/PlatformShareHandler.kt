@@ -45,6 +45,21 @@ sealed interface NoticeShareResult {
 }
 
 /**
+ * 保存海报到系统相册的结果。
+ *
+ * 不再用 Boolean：成功时 Android 需要把 MediaStore 生成的 `content://` Uri 带回 UI，
+ * 「去相册查看」才能用 ACTION_VIEW 直接打开刚保存的那张海报；失败时也要把原因带回来，
+ * 弹窗顶部的浮动提示条会展示具体原因，而不是只给一句笼统的「保存失败」。
+ */
+sealed interface SaveGalleryResult {
+    /** 已写入系统相册；[mediaUri] 为 Android MediaStore 的 `content://` Uri，iOS 无公开单图深链为 null */
+    data class Success(val mediaUri: String?) : SaveGalleryResult
+
+    /** 写入失败；[reason] 为可直接展示给用户的原因 */
+    data class Failure(val reason: String) : SaveGalleryResult
+}
+
+/**
  * 平台分享能力。
  *
  * 刻意不做成 Composable：分享是命令式副作用（startActivity / presentViewController），
@@ -80,13 +95,28 @@ expect class PlatformShareHandler {
      * 把导出的海报 PNG 写入系统相册。
      *
      * - Android：`MediaStore.Images.Media` 写入 `Pictures/BusNotices`，Android 10+ 走分区存储，
-     *   不需要申请存储运行时权限；低版本无权限时安全返回 false。
+     *   不需要申请存储运行时权限；成功返回 MediaStore 插入后的 `content://` Uri（不是 file://）。
      * - iOS：`UIImageWriteToSavedPhotosAlbum`，需在 Info.plist 提供
-     *   `NSPhotoLibraryAddUsageDescription`，否则系统会终止进程。
-     *
-     * @return true 表示已成功写入系统相册
+     *   `NSPhotoLibraryAddUsageDescription`，否则系统会终止进程；成功时 mediaUri 为 null。
      */
-    suspend fun saveImageToGallery(pngBytes: ByteArray, fileName: String): Boolean
+    suspend fun saveImageToGallery(pngBytes: ByteArray, fileName: String): SaveGalleryResult
+
+    /**
+     * 触发平台原生保存反馈（弹窗内 M3 浮动提示条之外的平台级兜底）。
+     *
+     * - Android：弹出系统 Toast（成功文案 / 具体失败原因）。
+     * - iOS：`UINotificationFeedbackGenerator` 成功 / 错误触觉反馈。
+     */
+    fun notifySaveResult(result: SaveGalleryResult)
+
+    /**
+     * 从提示条「去相册查看」直达系统相册。
+     *
+     * - Android：优先用 [SaveGalleryResult.Success.mediaUri] 走 ACTION_VIEW 打开刚保存的海报大图，
+     *   无默认看图应用时降级到 CATEGORY_APP_GALLERY 或通用图片浏览 Intent。
+     * - iOS：没有公开的单张照片深链，打开系统照片 App（`photos-redirect://`）。
+     */
+    fun openSystemGallery(mediaUri: String?)
 }
 
 /** 平台分享实现的 Koin 模块（Android 需要 Context，iOS 不需要） */

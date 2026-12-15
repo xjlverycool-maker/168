@@ -30,6 +30,8 @@ import platform.Foundation.create
 import platform.UIKit.UIActivityViewController
 import platform.UIKit.UIApplication
 import platform.UIKit.UIImage
+import platform.UIKit.UINotificationFeedbackGenerator
+import platform.UIKit.UINotificationFeedbackType
 import platform.UIKit.UIImageWriteToSavedPhotosAlbum
 import platform.UIKit.UIPasteboard
 import platform.UIKit.UIViewController
@@ -78,17 +80,29 @@ actual class PlatformShareHandler {
     }
 
     /**
+     * 挂起保存回调期间强引用 target 对象：`UIImageWriteToSavedPhotosAlbum` 不保证强持有
+     * completionTarget，局部对象若先被回收，回调就永远等不到。UI 侧同一时刻只会有一个保存任务。
+     */
+    private var pendingSaveCallback: NSObject? = null
+
+    /**
      * 保存海报到系统照片库。
      *
      * `UIImageWriteToSavedPhotosAlbum` 是回调式 API，这里用 `suspendCancellableCoroutine`
-     * 把「写完 / 失败」的 delegate 回调挂起成 Boolean；Info.plist 必须带
+     * 把「写完 / 失败」的 delegate 回调挂起为 [SaveGalleryResult]；Info.plist 必须带
      * `NSPhotoLibraryAddUsageDescription`，否则系统会直接终止进程。
+     * iOS 没有公开的单张照片深链，成功时 mediaUri 返回 null，「去相册查看」统一打开照片 App。
      */
     @OptIn(ExperimentalForeignApi::class, BetaInteropApi::class)
-    actual suspend fun saveImageToGallery(pngBytes: ByteArray, fileName: String): Boolean {
-        if (pngBytes.isEmpty()) return false
-        val data = pngBytes.toNSData() ?: return false
-        val image = runCatching { UIImage.imageWithData(data) }.getOrNull() ?: return false
+    actual suspend fun saveImageToGallery(
+        pngBytes: ByteArray,
+        fileName: String
+    ): SaveGalleryResult {
+        if (pngBytes.isEmpty()) return SaveGalleryResult.Failure("海报图像数据为空")
+        val data = pngBytes.toNSData()
+            ?: return SaveGalleryResult.Failure("海报图像数据无效")
+        val image = runCatching { UIImage.imageWithData(data) }.getOrNull()
+            ?: return SaveGalleryResult.Failure("海报图片解码失败")
 
         return suspendCancellableCoroutine { continuation ->
             val callback = object : NSObject() {
@@ -98,11 +112,19 @@ actual class PlatformShareHandler {
                     error: NSError?,
                     contextInfo: COpaquePointer?
                 ) {
+                    pendingSaveCallback = null
                     if (continuation.isActive) {
-                        continuation.resume(error == null)
+                        continuation.resume(
+                            if (error == null) {
+                                SaveGalleryResult.Success(mediaUri = null)
+                            } else {
+                                SaveGalleryResult.Failure(error.toSaveFailureReason())
+                            }
+                        )
                     }
                 }
             }
+            pendingSaveCallback = callback
             UIImageWriteToSavedPhotosAlbum(
                 image = image,
                 completionTarget = callback,
@@ -111,6 +133,51 @@ actual class PlatformShareHandler {
                 ),
                 contextInfo = null
             )
+        }
+    }
+
+    /**
+     * iOS 原生保存反馈：成功 / 失败统一用 UINotificationFeedbackGenerator 给出触觉确认。
+     * 视觉提示（M3 浮动胶囊提示条）由 commonMain 的弹窗负责，双端共享同一套 UI。
+     */
+    actual fun notifySaveResult(result: SaveGalleryResult) {
+        runCatching {
+            val generator = UINotificationFeedbackGenerator()
+            generator.prepare()
+            generator.notificationOccurred(
+                when (result) {
+                    is SaveGalleryResult.Success ->
+                        UINotificationFeedbackType.UINotificationFeedbackTypeSuccess
+                    is SaveGalleryResult.Failure ->
+                        UINotificationFeedbackType.UINotificationFeedbackTypeError
+                }
+            )
+        }
+    }
+
+    /**
+     * 打开系统照片 App。`photos-redirect://` 是系统照片 App 的跳转 scheme；
+     * 不走 canOpenURL（自定义 scheme 需要 Info.plist 白名单），直接 openURL 由系统分发。
+     */
+    actual fun openSystemGallery(mediaUri: String?) {
+        val url = NSURL.URLWithString("photos-redirect://") ?: return
+        runCatching {
+            UIApplication.sharedApplication.openURL(
+                url,
+                options = emptyMap<Any?, Any>(),
+                completionHandler = null
+            )
+        }
+    }
+
+    private fun NSError.toSaveFailureReason(): String {
+        val detail = localizedDescription.lowercase()
+        return when {
+            "denied" in detail || "permission" in detail || "authoriz" in detail ->
+                "没有相册写入权限，请在系统设置中开启"
+            "space" in detail || "storage" in detail || "disk" in detail ->
+                "存储空间不足，请清理后重试"
+            else -> "无法写入系统相册，请重试"
         }
     }
 

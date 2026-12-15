@@ -24,6 +24,11 @@
  */
 package com.trackr.feature.bus.notice
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -33,6 +38,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -51,9 +57,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -69,7 +77,9 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -82,6 +92,7 @@ import com.trackr.core.designsystem.resources.ic_check
 import com.trackr.core.designsystem.resources.ic_close
 import com.trackr.core.designsystem.resources.ic_copy
 import com.trackr.core.designsystem.resources.ic_share
+import com.trackr.core.designsystem.resources.ic_warning
 import com.trackr.core.model.NoticeArticle
 import com.trackr.core.model.NoticeSection
 import com.trackr.feature.bus.resources.Res as BusRes
@@ -90,9 +101,10 @@ import com.trackr.feature.bus.resources.bus_notice_qr_copied
 import com.trackr.feature.bus.resources.bus_notice_qr_copy_link
 import com.trackr.feature.bus.resources.bus_notice_qr_failed
 import com.trackr.feature.bus.resources.bus_notice_qr_hint
+import com.trackr.feature.bus.resources.bus_notice_qr_open_gallery
 import com.trackr.feature.bus.resources.bus_notice_qr_save
-import com.trackr.feature.bus.resources.bus_notice_qr_save_failed
-import com.trackr.feature.bus.resources.bus_notice_qr_saved
+import com.trackr.feature.bus.resources.bus_notice_qr_save_failure
+import com.trackr.feature.bus.resources.bus_notice_qr_save_success
 import com.trackr.feature.bus.resources.bus_notice_qr_send
 import com.trackr.feature.bus.resources.bus_notice_qr_title
 import com.trackr.feature.bus.resources.ic_chelaile_logo
@@ -111,8 +123,8 @@ import qrcode.raw.ErrorCorrectionLevel
 /** 复制成功反馈停留时长：够看清，又不至于一直挂着「已复制」 */
 private const val COPIED_FEEDBACK_MILLIS = 1_800L
 
-/** 保存相册成功反馈停留时长 */
-private const val SAVED_FEEDBACK_MILLIS = 2_000L
+/** 保存结果浮动提示条停留时长：3.5s 内用户来得及点「去相册查看」，又不至于长期遮挡弹窗 */
+private const val SAVE_FEEDBACK_BANNER_MILLIS = 3_500L
 
 /** 海报线路徽章最多展示 6 个，其余折叠成「+N」 */
 internal const val MAX_POSTER_ROUTE_BADGES = 6
@@ -192,8 +204,10 @@ internal fun noticeRouteTags(article: NoticeArticle): List<String> {
  * @param onDismiss 关闭弹窗
  * @param onCopyLink 把完整原文链接写入系统剪贴板（由平台的 [PlatformShareHandler.copyText] 承担）
  * @param onShareImage 导出成功后的 PNG 字节，调用方交给 [PlatformShareHandler.shareImage]
- * @param onSaveImage 导出后的 PNG 字节写入系统相册，返回是否成功；
- *   由调用方交给 [PlatformShareHandler.saveImageToGallery]
+ * @param onSaveImage 导出后的 PNG 字节写入系统相册，由调用方交给
+ *   [PlatformShareHandler.saveImageToGallery]；成功带回 MediaStore Uri，失败带回具体原因
+ * @param onNotifySaveResult 平台级保存反馈（Android Toast / iOS UINotificationFeedbackGenerator）
+ * @param onOpenGallery 点击提示条「去相册查看」时直达系统相册（[PlatformShareHandler.openSystemGallery]）
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -202,30 +216,37 @@ fun QrSharePosterDialog(
     onDismiss: () -> Unit,
     onCopyLink: (String) -> Unit,
     onShareImage: (ByteArray) -> Unit,
-    onSaveImage: suspend (ByteArray) -> Boolean
+    onSaveImage: suspend (ByteArray) -> SaveGalleryResult,
+    onNotifySaveResult: (SaveGalleryResult) -> Unit,
+    onOpenGallery: (String?) -> Unit
 ) {
     val graphicsLayer = rememberGraphicsLayer()
     val scope = rememberCoroutineScope()
+    val hapticFeedback = LocalHapticFeedback.current
     var exporting by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
-    var saveFailed by remember { mutableStateOf(false) }
     var copied by remember { mutableStateOf(false) }
-    var saved by remember { mutableStateOf(false) }
+    // 保存结果：提示条文案取最后一次结果；visible 单独控制，让退出动画期间仍有内容可滑出
+    var saveFeedback by remember { mutableStateOf<SaveGalleryResult?>(null) }
+    var saveBannerVisible by remember { mutableStateOf(false) }
+    var saveFeedbackKey by remember { mutableIntStateOf(0) }
 
-    // 反馈状态 1.8s / 2s 后自动复位；重复点击会重置计时（key 变化重启 effect）
+    // 复制反馈 1.8s 后自动复位；重复点击会重置计时（key 变化重启 effect）
     LaunchedEffect(copied) {
         if (copied) {
             delay(COPIED_FEEDBACK_MILLIS)
             copied = false
         }
     }
-    LaunchedEffect(saved) {
-        if (saved) {
-            delay(SAVED_FEEDBACK_MILLIS)
-            saved = false
+    // 保存提示条 3.5s 后自动收起；每次新结果递增 key 重置计时（同值重复保存也能重新计时）
+    LaunchedEffect(saveFeedbackKey) {
+        if (saveFeedback != null) {
+            delay(SAVE_FEEDBACK_BANNER_MILLIS)
+            saveBannerVisible = false
         }
     }
+    val posterFailedText = stringResource(BusRes.string.bus_notice_qr_failed)
 
     // 生成二维码 = 编码 + PNG 压缩，属于 CPU 活，放到 Default 上，别卡住弹窗动画
     val qrBitmap by produceState<ImageBitmap?>(initialValue = null, key1 = article.url) {
@@ -271,21 +292,27 @@ fun QrSharePosterDialog(
         /*
          * 整个弹窗必须有一层不透明容器，否则底部按钮会浮在公告正文和线路图上。
          * 海报卡片是唯一的截图区（GraphicsLayer 只录画框那一层），按钮全部在截图区外。
+         *
+         * 最外层 Box 用来挂顶部浮动提示条：提示条必须在 Dialog 自己的 Window 里，而不是主页面
+         * Scaffold 的 SnackbarHost——Dialog 是独立悬浮 Window，主页面的 Snackbar 会被它盖住。
          */
-        Surface(
-            shape = RoundedCornerShape(30.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp)
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
+            Surface(
+                shape = RoundedCornerShape(30.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                modifier = Modifier.fillMaxWidth()
             ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
                 // 顶部右上角关闭圆钮（不在截图范围内）
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -625,13 +652,6 @@ fun QrSharePosterDialog(
                         color = MaterialTheme.colorScheme.error
                     )
                 }
-                if (saveFailed) {
-                    Text(
-                        text = stringResource(BusRes.string.bus_notice_qr_save_failed),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.error
-                    )
-                }
 
                 // ================= 3. 操作区：保存到相册 + 分享海报图片（不进截图） =================
                 Row(
@@ -642,24 +662,34 @@ fun QrSharePosterDialog(
                         onClick = {
                             if (saving || exporting) return@FilledTonalButton
                             saving = true
-                            saveFailed = false
-                            saved = false
                             failed = false
+                            saveBannerVisible = false
                             scope.launch {
-                                val bytes = runCatching {
-                                    graphicsLayer.toImageBitmap().encodeToPngBytes()
-                                }.getOrNull()
-                                val ok = if (bytes == null || bytes.isEmpty()) {
-                                    false
+                                // 截图读取必须留在主线程；PNG 编码是 CPU 活，放 Default 不卡弹窗动画
+                                val bitmap = runCatching { graphicsLayer.toImageBitmap() }.getOrNull()
+                                val bytes = bitmap?.let { image ->
+                                    withContext(Dispatchers.Default) {
+                                        runCatching { image.encodeToPngBytes() }.getOrNull()
+                                    }
+                                }
+                                val result = if (bytes == null || bytes.isEmpty()) {
+                                    SaveGalleryResult.Failure(posterFailedText)
                                 } else {
-                                    runCatching { onSaveImage(bytes) }.getOrDefault(false)
+                                    runCatching { onSaveImage(bytes) }.getOrElse { throwable ->
+                                        SaveGalleryResult.Failure(
+                                            throwable.message?.takeIf { it.isNotBlank() }
+                                                ?: posterFailedText
+                                        )
+                                    }
                                 }
                                 saving = false
-                                if (ok) {
-                                    saved = true
-                                } else {
-                                    saveFailed = true
+                                saveFeedback = result
+                                saveBannerVisible = true
+                                saveFeedbackKey += 1
+                                if (result is SaveGalleryResult.Success) {
+                                    hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
                                 }
+                                onNotifySaveResult(result)
                             }
                         },
                         modifier = Modifier.weight(1f).height(46.dp),
@@ -674,19 +704,14 @@ fun QrSharePosterDialog(
                             )
                         } else {
                             Icon(
-                                imageVector = vectorResource(
-                                    if (saved) DsRes.drawable.ic_check else BusRes.drawable.ic_download
-                                ),
+                                imageVector = vectorResource(BusRes.drawable.ic_download),
                                 contentDescription = null,
                                 modifier = Modifier.size(18.dp)
                             )
                         }
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = stringResource(
-                                if (saved) BusRes.string.bus_notice_qr_saved
-                                else BusRes.string.bus_notice_qr_save
-                            ),
+                            text = stringResource(BusRes.string.bus_notice_qr_save),
                             maxLines = 1
                         )
                     }
@@ -696,7 +721,6 @@ fun QrSharePosterDialog(
                             if (exporting || saving) return@Button
                             exporting = true
                             failed = false
-                            saveFailed = false
                             scope.launch {
                                 val bytes = runCatching {
                                     graphicsLayer.toImageBitmap().encodeToPngBytes()
@@ -728,6 +752,110 @@ fun QrSharePosterDialog(
                         }
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(stringResource(BusRes.string.bus_notice_qr_send), maxLines = 1)
+                    }
+                }
+            }
+        }
+
+            /*
+             * 浮动提示条挂在 Dialog 根 Box 的最上层（后声明的子节点 → 绘制在卡片之上）：
+             * 只在提示条自身范围内命中点击（「去相册查看」可点），其余区域不拦截事件，
+             * 卡片的滚动/按钮与弹窗外暗色遮罩的点击关闭都不受影响。
+             */
+            DialogSaveFeedbackBanner(
+                visible = saveBannerVisible,
+                result = saveFeedback,
+                onOpenGallery = onOpenGallery,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(horizontal = 16.dp, vertical = 6.dp)
+            )
+        }
+    }
+}
+
+/**
+ * 保存结果浮动提示条（M3 Expressive 胶囊）：
+ * 高对比度反色底（成功 = inverseSurface / 失败 = errorContainer），顶部滑入、3.5s 后滑出；
+ * 成功时附带「去相册查看」按钮，直接把 MediaStore Uri 交给 [PlatformShareHandler.openSystemGallery]。
+ */
+@Composable
+internal fun DialogSaveFeedbackBanner(
+    visible: Boolean,
+    result: SaveGalleryResult?,
+    onOpenGallery: (String?) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    AnimatedVisibility(
+        visible = visible,
+        enter = slideInVertically(initialOffsetY = { -it }) + fadeIn(),
+        exit = slideOutVertically(targetOffsetY = { -it }) + fadeOut(),
+        modifier = modifier
+    ) {
+        val current = result ?: return@AnimatedVisibility
+        val success = current is SaveGalleryResult.Success
+        Surface(
+            shape = CircleShape,
+            color = if (success) {
+                MaterialTheme.colorScheme.inverseSurface
+            } else {
+                MaterialTheme.colorScheme.errorContainer
+            },
+            shadowElevation = 8.dp
+        ) {
+            Row(
+                modifier = Modifier.padding(
+                    start = 16.dp,
+                    end = if (success) 8.dp else 16.dp,
+                    top = 8.dp,
+                    bottom = 8.dp
+                ),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = vectorResource(
+                        if (success) DsRes.drawable.ic_check else DsRes.drawable.ic_warning
+                    ),
+                    contentDescription = null,
+                    tint = if (success) {
+                        MaterialTheme.colorScheme.inversePrimary
+                    } else {
+                        MaterialTheme.colorScheme.error
+                    },
+                    modifier = Modifier.size(20.dp)
+                )
+
+                Text(
+                    text = when (current) {
+                        is SaveGalleryResult.Success ->
+                            stringResource(BusRes.string.bus_notice_qr_save_success)
+                        is SaveGalleryResult.Failure ->
+                            stringResource(BusRes.string.bus_notice_qr_save_failure, current.reason)
+                    },
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (success) {
+                        MaterialTheme.colorScheme.inverseOnSurface
+                    } else {
+                        MaterialTheme.colorScheme.onErrorContainer
+                    },
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+
+                if (current is SaveGalleryResult.Success) {
+                    TextButton(
+                        onClick = { onOpenGallery(current.mediaUri) },
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            text = stringResource(BusRes.string.bus_notice_qr_open_gallery),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.inversePrimary
+                        )
                     }
                 }
             }
