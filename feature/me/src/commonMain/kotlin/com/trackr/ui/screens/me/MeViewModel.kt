@@ -98,6 +98,8 @@ sealed interface MeEvent {
     data object OpenDataSource : MeEvent
     data object OpenAbout : MeEvent
     data object OpenThemeSettings : MeEvent
+    /** 天气与生活指数（`:feature:weather`，从「出行」分组进） */
+    data object OpenWeather : MeEvent
 }
 
 /** 点了「导出上车判定记录」但还没有记录（或分享面板打不开）时的提示 */
@@ -234,6 +236,7 @@ class MeViewModel(
             MeEvent.OpenDataSource,
             MeEvent.OpenAbout,
             MeEvent.OpenThemeSettings,
+            MeEvent.OpenWeather,
             MeEvent.RequestBackgroundLocation -> Unit
         }
     }

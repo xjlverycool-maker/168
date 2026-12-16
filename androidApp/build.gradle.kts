@@ -31,6 +31,10 @@ val amapAndroidKeyDebug = localOrEnv("AMAP_ANDROID_KEY_DEBUG").ifBlank { amapAnd
 val amapAndroidKeyRelease = localOrEnv("AMAP_ANDROID_KEY_RELEASE").ifBlank { amapAndroidKeyFallback }
 // 高德 Web 服务 Key（restapi.amap.com），与 Android 平台 Key 互不通用。
 val amapWebServiceKey = localOrEnv("AMAP_WEB_KEY")
+// 天气模块的可选高德 Web 服务 Key / 安全密钥（参考项目 weather-api 的环境变量名；与上面的
+// AMAP_WEB_KEY 分开，避免复用已失效的旧 key）。留空时天气页的定位名称回退彩云 coord2text。
+val weatherAmapKey = localOrEnv("AMAP_KEY")
+val weatherAmapJscode = localOrEnv("AMAP_JSCODE")
 
 android {
     namespace = "com.trackr"
@@ -41,6 +45,8 @@ android {
         versionName = "0.2.3"
 
         buildConfigField("String", "AMAP_WEB_KEY", "\"$amapWebServiceKey\"")
+        buildConfigField("String", "AMAP_KEY", "\"$weatherAmapKey\"")
+        buildConfigField("String", "AMAP_JSCODE", "\"$weatherAmapJscode\"")
         // 第 9 步存储开关 USE_NEW_STORE 的默认值（true = Room + DataStore）；运行时可用 files/store_switch 覆盖，见 StoreSwitch
         buildConfigField(
             "boolean",
@@ -180,6 +186,7 @@ dependencies {
     testImplementation(project(":feature:route"))
     testImplementation(project(":feature:favorites"))
     testImplementation(project(":feature:me"))
+    testImplementation(project(":feature:weather"))
     testImplementation(libs.ktor.client.mock)
     testImplementation(platform(libs.koin.bom))
     testImplementation(libs.koin.test)

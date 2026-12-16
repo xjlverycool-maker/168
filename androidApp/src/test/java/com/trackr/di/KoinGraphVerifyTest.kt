@@ -21,6 +21,10 @@ import com.trackr.feature.route.routeAndroidModule
 import com.trackr.feature.route.routeModule
 import com.trackr.feature.search.searchModule
 import com.trackr.feature.stop.stopModule
+import com.trackr.feature.weather.WeatherArgs
+import com.trackr.feature.weather.WeatherViewModel
+import com.trackr.feature.weather.weatherModule
+import com.trackr.feature.bus.notice.NoticeDetailViewModel
 import com.trackr.util.MainDispatcherRule
 import kotlinx.coroutines.CoroutineDispatcher
 import io.ktor.client.HttpClientConfig
@@ -121,6 +125,9 @@ class KoinGraphVerifyTest {
     fun meModule_verify() = verifyModule(meModule)
 
     @Test
+    fun weatherModule_verify() = verifyModule(weatherModule)
+
+    @Test
     fun platformUiModule_verify() = verifyModule(platformUiModule)
 
     @Test
@@ -129,7 +136,7 @@ class KoinGraphVerifyTest {
         assertEquals(
             listOf(
                 appModule, platformBridgeModule, routeDataModule, appShellModule, busModule, searchModule, stopModule,
-                lineModule, routeModule, favoritesModule, meModule, routeAndroidModule, platformUiModule
+                lineModule, routeModule, favoritesModule, meModule, weatherModule, routeAndroidModule, platformUiModule
             ),
             appModules
         )
@@ -162,6 +169,8 @@ class KoinGraphVerifyTest {
         SearchViewModel::class -> parametersOf(SavedStateHandle())
         ChooseBoardedBusViewModel::class -> parametersOf(ScreenKey.ChooseBoardedBus(sessionId = "s-1"))
         ReminderEditViewModel::class -> parametersOf(ScreenKey.ReminderEdit(reminderId = "rem-1"))
+        NoticeDetailViewModel::class -> parametersOf("https://www.chelaile.net.cn/nt4web/202612/fbb4c571.html")
+        WeatherViewModel::class -> parametersOf(WeatherArgs())
         else -> emptyParametersHolder()
     }
 

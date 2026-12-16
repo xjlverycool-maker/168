@@ -63,3 +63,8 @@ xcuserdata/
 iosApp/DerivedData/
 iosApp/Configuration/Local.xcconfig
 iosApp/Pods/
+
+# 本地环境变量（含可选高德 key），只提交占位符模板 .env.example
+.env
+.env.*
+!.env.example

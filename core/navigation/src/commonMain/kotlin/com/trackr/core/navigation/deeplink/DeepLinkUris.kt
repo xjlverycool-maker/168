@@ -17,6 +17,11 @@ object DeepLinkUris {
     internal const val HOST_TRACKING = "tracking"
     internal const val PATH_BOARD = "board"
     internal const val HOST_TRANSIT_CODE = "transit-code"
+    internal const val HOST_WEATHER = "weather"
+
+    internal const val Q_CITY_ID = "cityId"
+    internal const val Q_LNG = "lng"
+    internal const val Q_LAT = "lat"
 
     internal const val Q_SOURCE = "source"
     internal const val Q_STOP = "stop"
@@ -58,6 +63,22 @@ object DeepLinkUris {
     /** `trackr://transit-code?provider=`：直接拉起乘车码（`alipay` / `unionpay`）。 */
     fun transitCode(provider: TransitCodeProvider): String =
         build(HOST_TRANSIT_CODE, emptyList(), listOf(Q_PROVIDER to provider.id))
+
+    /**
+     * `trackr://weather?cityId=` 或 `trackr://weather?lng=&lat=&name=`：天气与生活指数。
+     * 与参考项目 weather-api 的 `?cityId=` / `?lng=&lat=&name=` 一一对应。
+     */
+    fun weather(cityId: String = "", lng: Double? = null, lat: Double? = null, name: String = ""): String =
+        build(
+            host = HOST_WEATHER,
+            path = emptyList(),
+            query = listOf(
+                Q_CITY_ID to cityId,
+                Q_LNG to lng?.takeIf { it.isFinite() }?.toString().orEmpty(),
+                Q_LAT to lat?.takeIf { it.isFinite() }?.toString().orEmpty(),
+                Q_NAME to name,
+            ),
+        )
 
     private fun build(
         host: String,

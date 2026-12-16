@@ -21,6 +21,7 @@ kotlin {
             implementation(project(":feature:route"))
             implementation(project(":feature:favorites"))
             implementation(project(":feature:me"))
+            implementation(project(":feature:weather"))
             api(project(":core:navigation"))
             implementation(project(":core:model"))
             implementation(project(":core:domain"))

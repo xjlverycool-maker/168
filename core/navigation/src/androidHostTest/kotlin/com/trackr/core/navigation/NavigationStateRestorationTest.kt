@@ -65,6 +65,7 @@ class NavigationStateRestorationTest {
             fallbackTime = "昨天"
         ),
         ScreenKey.DataSource, ScreenKey.DataSourceImport,
+        ScreenKey.Weather(cityId = "076", lng = 108.94, lat = 34.27, name = "西安"),
     )
 
     class PageViewModel : ViewModel() {
@@ -273,5 +274,6 @@ class NavigationStateRestorationTest {
             ScreenKey.AmapKey -> ScreenKey.AmapKey.serializer()
             ScreenKey.DataSource -> ScreenKey.DataSource.serializer()
             ScreenKey.DataSourceImport -> ScreenKey.DataSourceImport.serializer()
+            is ScreenKey.Weather -> ScreenKey.Weather.serializer()
         }.descriptor.serialName
 }

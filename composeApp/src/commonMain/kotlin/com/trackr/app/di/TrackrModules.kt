@@ -15,6 +15,7 @@ import com.trackr.feature.me.meModule
 import com.trackr.feature.route.routeModule
 import com.trackr.feature.search.searchModule
 import com.trackr.feature.stop.stopModule
+import com.trackr.feature.weather.weatherModule
 import com.trackr.app.AppShellViewModel
 import org.koin.core.module.Module
 import org.koin.core.module.dsl.viewModel
@@ -58,4 +59,5 @@ val trackrModules: List<Module>
         routeModule,
         favoritesModule,
         meModule,
+        weatherModule,
     ) + platformFeatureModules

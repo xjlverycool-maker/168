@@ -103,6 +103,8 @@ import com.trackr.feature.me.resources.me_rail_mode_desc
 import com.trackr.feature.me.resources.me_group_map
 import com.trackr.feature.me.resources.me_group_notify
 import com.trackr.feature.me.resources.me_group_travel
+import com.trackr.feature.me.resources.me_weather_desc
+import com.trackr.feature.me.resources.me_weather_title
 import com.trackr.feature.me.resources.me_live_notify
 import com.trackr.feature.me.resources.me_live_notify_desc
 import com.trackr.feature.me.resources.me_lockscreen
@@ -226,6 +228,13 @@ fun MeScreen(
 
             item(key = "group_trip", contentType = "settings_group") {
                 SettingsGroup(title = stringResource(MeRes.string.me_group_travel)) {
+                    SettingRow(
+                        title = stringResource(MeRes.string.me_weather_title),
+                        subtitle = stringResource(MeRes.string.me_weather_desc),
+                        onClick = { onEvent(MeEvent.OpenWeather) },
+                        modifier = Modifier.testTag("row_weather")
+                    )
+                    GroupDivider()
                     val choices = sourceChoices(state.customSource)
                     if (choices.isEmpty()) {
                         SettingRow(

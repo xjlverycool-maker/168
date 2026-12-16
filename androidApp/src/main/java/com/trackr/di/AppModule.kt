@@ -26,6 +26,8 @@ import com.trackr.core.network.provider.custom.CustomTransitProvider
 import com.trackr.core.network.provider.rule.DelegatingCustomTransitProvider
 import com.trackr.core.network.provider.rule.RuleBasedTransitProvider
 import com.trackr.core.network.remote.amap.AmapTransitApiClient
+import com.trackr.core.network.weather.WeatherConfig
+import com.trackr.BuildConfig
 import com.trackr.core.network.remote.common.createRuleHttpClient
 import com.trackr.core.network.remote.common.createTrackrHttpClient
 import com.trackr.app.di.trackrModules
@@ -75,6 +77,8 @@ val RuleHttpClientQualifier = named("rule_http")
 val appModule: Module = module {
     // Ktor（OkHttp 引擎）：总超时 20 秒，连接 12 秒、读 15 秒、写 12 秒，和原来的 OkHttpClient 一样
     single<HttpClient> { createTrackrHttpClient() } onClose { it?.close() }
+    // 天气页的可选高德配置（环境变量 / local.properties 的 AMAP_KEY、AMAP_JSCODE）；为空时回退 coord2text
+    single { WeatherConfig(amapKey = BuildConfig.AMAP_KEY, amapJscode = BuildConfig.AMAP_JSCODE) }
     single<HttpClient>(RuleHttpClientQualifier) { createRuleHttpClient() } onClose { it?.close() }
     // 数据源：Trackr 不内置任何第三方数据源，支持标准协议 v1 与本地声明式 JSON 规则两种用户自行接入模式。
     // 配置每次请求时现读，改完立即生效；SettingsRepository 依赖协调器，所以这里用 lambda 延迟取，避免循环依赖。

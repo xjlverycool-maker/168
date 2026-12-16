@@ -30,6 +30,7 @@ import com.trackr.feature.me.meEntries
 import com.trackr.feature.route.routeEntries
 import com.trackr.feature.search.elderSearchEntries
 import com.trackr.feature.stop.elderStopEntries
+import com.trackr.feature.weather.weatherEntries
 import com.trackr.ui.components.message.HostMessage
 import com.trackr.ui.components.message.UserMessageHost
 import com.trackr.ui.navigation.LocalAppViewModelStoreOwner
@@ -122,4 +123,5 @@ private fun EntryProviderScope<NavKey>.elderEntries(navigator: ElderNavigator) {
     elderStopEntries(navigator)
     routeEntries(navigator)
     meEntries(navigator)
+    weatherEntries(navigator)
 }

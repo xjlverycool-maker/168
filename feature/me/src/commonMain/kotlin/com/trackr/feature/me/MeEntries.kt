@@ -134,6 +134,7 @@ private fun MeRoute(viewModel: MeViewModel, navigator: TrackrNavigator) {
                 MeEvent.OpenDataSource -> whenResumed { navigator.open(ScreenKey.DataSource) }
                 MeEvent.OpenAbout -> whenResumed { navigator.open(ScreenKey.About) }
                 MeEvent.OpenThemeSettings -> whenResumed { navigator.open(ScreenKey.ThemeSettings) }
+                MeEvent.OpenWeather -> whenResumed { navigator.open(ScreenKey.Weather()) }
                 MeEvent.RequestBackgroundLocation -> bgLocationRequester?.request()
                 else -> viewModel.onEvent(event)
             }

@@ -123,6 +123,18 @@ sealed interface ScreenKey : NavKey {
         val fallbackTitle: String = "",
         val fallbackTime: String = ""
     ) : ScreenKey
+
+    /**
+     * 天气与生活指数（从「我的」页进入，或 `trackr://weather?cityId=` / `?lng=&lat=&name=`）。
+     * 参数为空时用本地城市表的默认城市；`lng`/`lat` 都给了才生效。
+     */
+    @Serializable
+    data class Weather(
+        val cityId: String = "",
+        val lng: Double? = null,
+        val lat: Double? = null,
+        val name: String = ""
+    ) : ScreenKey
 }
 
 /** 叠在页面上的弹层 Key：在栈里，但不算「离开了页签根页」（底栏照常显示）。 */

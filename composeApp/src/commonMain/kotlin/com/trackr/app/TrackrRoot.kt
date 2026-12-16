@@ -58,6 +58,7 @@ import com.trackr.feature.me.meEntries
 import com.trackr.feature.route.routeEntries
 import com.trackr.feature.search.searchEntries
 import com.trackr.feature.stop.stopEntries
+import com.trackr.feature.weather.weatherEntries
 import com.trackr.ui.navigation.LocalAppViewModelStoreOwner
 import com.trackr.ui.navigation.rememberVisibleTabs
 import com.trackr.ui.bottombar.LocalBottomBarCollapseOffset
@@ -282,6 +283,7 @@ private fun TrackrNavApp(
             stopEntries(navigator)
             meEntries(navigator)
             favoritesEntries(navigator)
+            weatherEntries(navigator)
         }
     }
 

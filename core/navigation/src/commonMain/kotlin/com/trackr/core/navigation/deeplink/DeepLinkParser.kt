@@ -9,7 +9,11 @@ import com.trackr.core.navigation.deeplink.DeepLinkUris.HOST_ROUTE
 import com.trackr.core.navigation.deeplink.DeepLinkUris.HOST_STOP
 import com.trackr.core.navigation.deeplink.DeepLinkUris.HOST_TRACKING
 import com.trackr.core.navigation.deeplink.DeepLinkUris.HOST_TRANSIT_CODE
+import com.trackr.core.navigation.deeplink.DeepLinkUris.HOST_WEATHER
 import com.trackr.core.navigation.deeplink.DeepLinkUris.PATH_BOARD
+import com.trackr.core.navigation.deeplink.DeepLinkUris.Q_CITY_ID
+import com.trackr.core.navigation.deeplink.DeepLinkUris.Q_LAT
+import com.trackr.core.navigation.deeplink.DeepLinkUris.Q_LNG
 import com.trackr.core.navigation.deeplink.DeepLinkUris.Q_NAME
 import com.trackr.core.navigation.deeplink.DeepLinkUris.Q_ORDER
 import com.trackr.core.navigation.deeplink.DeepLinkUris.Q_PROVIDER
@@ -54,8 +58,28 @@ object DeepLinkParser {
                 }
                 DeepLink.TransitCode(provider)
             }
+            HOST_WEATHER -> parseWeather(parts)
             else -> null
         }
+    }
+
+    /**
+     * `trackr://weather?cityId=` 或 `trackr://weather?lng=&lat=&name=`（与参考项目 weather-api 页面参数一致）。
+     * 坐标缺一个 / 不是数字 / 超出经纬度范围就当没给，由天气页回退默认城市；其余参数原样传给 ViewModel 再校验。
+     */
+    private fun parseWeather(parts: UriParts): DeepLink? {
+        if (parts.path.isNotEmpty()) return null
+        val q = parts.query
+        val lng = q[Q_LNG]?.toDoubleOrNull()?.takeIf { it.isFinite() && it in -180.0..180.0 }
+        val lat = q[Q_LAT]?.toDoubleOrNull()?.takeIf { it.isFinite() && it in -90.0..90.0 }
+        val hasCoordinates = lng != null && lat != null
+        val key = ScreenKey.Weather(
+            cityId = q[Q_CITY_ID]?.validId().orEmpty(),
+            lng = lng.takeIf { hasCoordinates },
+            lat = lat.takeIf { hasCoordinates },
+            name = q[Q_NAME].displayName(),
+        )
+        return DeepLink.Stack(TopLevel.start, listOf(key))
     }
 
     private fun parseLine(parts: UriParts): DeepLink? {

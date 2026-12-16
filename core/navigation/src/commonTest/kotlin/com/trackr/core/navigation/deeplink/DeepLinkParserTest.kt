@@ -172,4 +172,48 @@ class DeepLinkParserTest {
     fun overlongUri_isIgnored() {
         assertNull(DeepLinkParser.parse("trackr://line/021/L1?name=" + "a".repeat(5000)))
     }
+
+    @Test
+    fun weather_cityIdAndCoordinatesParseToWeatherKey() {
+        assertEquals(
+            homeStack(ScreenKey.Weather(cityId = "076")),
+            DeepLinkParser.parse("trackr://weather?cityId=076"),
+        )
+        assertEquals(
+            homeStack(ScreenKey.Weather(lng = 108.94, lat = 34.27, name = "西安")),
+            DeepLinkParser.parse("trackr://weather?lng=108.94&lat=34.27&name=%E8%A5%BF%E5%AE%89"),
+        )
+        assertEquals(
+            homeStack(ScreenKey.Weather()),
+            DeepLinkParser.parse("trackr://weather"),
+            "无参数时用空 Weather，由天气页回退默认城市",
+        )
+        assertEquals(
+            DeepLinkUris.weather(cityId = "076"),
+            "trackr://weather?cityId=076",
+        )
+        assertEquals(
+            DeepLinkUris.weather(lng = 108.94, lat = 34.27, name = "西安"),
+            "trackr://weather?lng=108.94&lat=34.27&name=%E8%A5%BF%E5%AE%89",
+        )
+    }
+
+    @Test
+    fun weather_invalidCoordinatesAreDroppedTogether() {
+        assertEquals(
+            homeStack(ScreenKey.Weather(cityId = "076")),
+            DeepLinkParser.parse("trackr://weather?cityId=076&lng=108.94"),
+            "只有经度没有纬度时坐标整体忽略",
+        )
+        assertEquals(
+            homeStack(ScreenKey.Weather()),
+            DeepLinkParser.parse("trackr://weather?lng=200&lat=34.27"),
+            "经度超出范围当没给",
+        )
+        assertEquals(
+            homeStack(ScreenKey.Weather()),
+            DeepLinkParser.parse("trackr://weather?lng=abc&lat=34.27"),
+        )
+        assertNull(DeepLinkParser.parse("trackr://weather/extra?cityId=076"), "天气链接不接受路径段")
+    }
 }
