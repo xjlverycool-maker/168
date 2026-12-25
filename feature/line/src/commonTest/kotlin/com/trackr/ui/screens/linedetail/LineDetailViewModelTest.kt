@@ -9,10 +9,12 @@ import com.trackr.core.model.BusLineDirection
 import com.trackr.core.model.BusStop
 import com.trackr.core.model.DataSourceType
 import com.trackr.core.model.FavoriteGroup
+import com.trackr.core.model.GeoPoint
 import com.trackr.core.model.LineTimetable
 import com.trackr.core.model.LiveBus
 import com.trackr.core.model.RailMode
 import com.trackr.core.model.TrackingTarget
+import com.trackr.core.model.TrafficSegment
 import com.trackr.core.model.TransitCity
 import com.trackr.core.model.TransitCodeProvider
 import com.trackr.core.model.WatchLine
@@ -309,7 +311,7 @@ class LineDetailViewModelTest {
         val line = forwardDirection.copy(
             lineNo = "49",
             source = DataSourceType.CUSTOM,
-            mygolbsCityCode = "310000",
+            cityCode = "310000",
             direction = 1
         )
 
@@ -337,7 +339,7 @@ class LineDetailViewModelTest {
                     totalStops = 3,
                     alertThresholdStops = 3,
                     source = DataSourceType.CUSTOM,
-                    mygolbsCityCode = "310000",
+                    cityCode = "310000",
                     direction = 1
                 )
             ),
@@ -366,9 +368,9 @@ class LineDetailViewModelTest {
         assertFalse(state.isLoading)
         assertNotNull(state.static)
         assertNotNull(state.live)
-        assertEquals("49路", state.static?.line?.name)
-        assertEquals(3, state.static?.stops?.size)
-        assertEquals(1, state.live?.buses?.size)
+        assertEquals("49路", state.static.line.name)
+        assertEquals(3, state.static.stops.size)
+        assertEquals(1, state.live.buses.size)
         assertEquals("人民广场", state.selectedStop?.name)
         assertEquals(2, state.selectedStop?.order)
     }
@@ -1570,5 +1572,60 @@ class LineDetailViewModelTest {
         viewModel.switchOppositeDirection()
         testScheduler.runCurrent()
         assertTrue(counting.lineDetailCities.all { it.cityId == "051" })
+    }
+
+    // ---------- 轨迹视图与轨迹数据 ----------
+
+    @Test
+    fun lineViewMode_switchesOnlyWithPolylineAndResetsWhenDirectionLosesTrack() = runTest(main.dispatcher) {
+        val polyline = listOf(GeoPoint(lat = 22.6, lng = 108.3), GeoPoint(lat = 22.61, lng = 108.31))
+        fakeRepository.lineDetailResult = Result.success(
+            BusLineDetail(
+                line = forwardDirection,
+                reverseDirection = reverseDirection,
+                stops = stops,
+                buses = buses,
+                targetOrder = 2,
+                polyline = polyline,
+                trafficSegments = listOf(TrafficSegment(congestionLevel = "green", speedMetersPerMin = 300.0))
+            )
+        )
+        val viewModel = createViewModel(targetOrder = 2)
+        testScheduler.runCurrent()
+        assertEquals(LineViewMode.STOPS, viewModel.uiState.value.lineViewMode)
+        assertEquals(polyline, viewModel.uiState.value.static?.polyline)
+        assertEquals(1, viewModel.uiState.value.static?.trafficSegments?.size)
+
+        viewModel.setLineViewMode(LineViewMode.TRACK)
+        assertEquals(LineViewMode.TRACK, viewModel.uiState.value.lineViewMode)
+
+        val before = viewModel.uiState.value.trackCenterToken
+        viewModel.requestCenterOnStop()
+        assertEquals(before + 1, viewModel.uiState.value.trackCenterToken)
+
+        // 换到没有轨迹的方向：自动退回站表视图
+        fakeRepository.lineDetailResult = Result.success(
+            BusLineDetail(
+                line = reverseDirection,
+                reverseDirection = forwardDirection,
+                stops = stops,
+                buses = emptyList(),
+                targetOrder = 1
+            )
+        )
+        viewModel.switchOppositeDirection()
+        testScheduler.runCurrent()
+        assertEquals(LineViewMode.STOPS, viewModel.uiState.value.lineViewMode)
+        assertTrue(viewModel.uiState.value.static?.polyline.isNullOrEmpty())
+    }
+
+    @Test
+    fun lineViewMode_trackIgnoredWhenNoPolyline() = runTest(main.dispatcher) {
+        val viewModel = createViewModel()
+        testScheduler.runCurrent()
+        assertTrue(viewModel.uiState.value.static?.polyline.isNullOrEmpty())
+
+        viewModel.setLineViewMode(LineViewMode.TRACK)
+        assertEquals(LineViewMode.STOPS, viewModel.uiState.value.lineViewMode)
     }
 }

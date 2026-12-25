@@ -46,6 +46,14 @@ data class RuleDocument(
 ) {
     companion object {
         const val CURRENT_SCHEMA_VERSION = 1
+        /**
+         * 兼容的规则 Schema 版本：
+         * - v1：公交查询端点（cities / search / line / stop / nearby ...）；
+         * - v2：在 v1 基础上增加可选的能力声明与 `endpoints.discovery`（发现页异构信息流）。
+         * 旧版本 App 导入 v2 规则会因版本号不认识而拒绝，不会半解析。
+         */
+        val SUPPORTED_SCHEMA_VERSIONS: Set<Int> = setOf(1, 2)
+        const val DISCOVERY_SCHEMA_VERSION = 2
         const val MIN_TIMEOUT_MS = 3_000L
         const val DEFAULT_TIMEOUT_MS = 15_000L
         const val MAX_TIMEOUT_MS = 20_000L
@@ -96,7 +104,13 @@ data class RuleCapabilities(
     val geocode: Boolean? = null,
     val timetable: Boolean? = null,
     val stopDetailIncludesBuses: Boolean? = null,
-    val listAllLines: Boolean? = null
+    val listAllLines: Boolean? = null,
+    /** 发现页（`endpoints.discovery`）是否可用；不写时按是否配置了 discovery 端点推断 */
+    val discovery: Boolean? = null,
+    /** 是否提供线路拟合轨迹（`endpoints.line.polyline`）；不写时按是否配置了 polyline 推断 */
+    val polyline: Boolean? = null,
+    /** 是否提供站间路况（`endpoints.line.busesRequest.trafficSegments`）；不写时按是否配置推断 */
+    val trafficSegments: Boolean? = null
 )
 
 /** 结合端点配置与可选显式声明算出的有效能力集合 */
@@ -105,7 +119,10 @@ data class RuleEffectiveCapabilities(
     val geocode: Boolean,
     val timetable: Boolean,
     val stopDetailIncludesBuses: Boolean,
-    val listAllLines: Boolean
+    val listAllLines: Boolean,
+    val discovery: Boolean = false,
+    val polyline: Boolean = false,
+    val trafficSegments: Boolean = false
 )
 
 @Serializable
@@ -121,7 +138,9 @@ data class RuleEndpoints(
     /** 首页公告（数据源有时才显示入口） */
     val notice: NoticeEndpoint? = null,
     /** 首页标题旁的天气小字 */
-    val weather: WeatherEndpoint? = null
+    val weather: WeatherEndpoint? = null,
+    /** 发现页异构信息流（schemaVersion 2 起支持；无此端点时发现页走内置接口） */
+    val discovery: DiscoveryEndpoint? = null
 )
 
 @Serializable
@@ -174,7 +193,13 @@ data class RequestDefaults(
     val contentType: String? = null,
     val successCheck: SuccessCheck? = null,
     val vars: Map<String, String> = emptyMap(),
-    val response: List<ResponseStep>? = null
+    val response: List<ResponseStep>? = null,
+    /**
+     * 可选会话预热地址（支持 `{{baseUrl}}` 等变量）：规则写了它时，引擎在首次数据请求前先 `GET` 一次
+     * 该地址（携带 Cookie 会话）；后续请求收到 200 但响应体不是合法 JSON（会话过期）时，
+     * 自动重置预热状态、重新预热并重试当前请求一次。
+     */
+    val warmupUrl: String? = null
 )
 
 internal const val FORM_CONTENT_TYPE = "application/x-www-form-urlencoded"
@@ -218,7 +243,8 @@ internal fun RuleDocument.withRequestDefaults(): RuleDocument {
             timetable = e.timetable?.let { it.copy(request = it.request.m()) },
             lines = e.lines?.let { it.copy(request = it.request.m()) },
             notice = e.notice?.let { it.copy(request = it.request.m()) },
-            weather = e.weather?.let { it.copy(request = it.request.m()) }
+            weather = e.weather?.let { it.copy(request = it.request.m()) },
+            discovery = e.discovery?.let { it.copy(request = it.request.m()) }
         )
     )
 }
@@ -475,7 +501,10 @@ data class BusStopMapping(
     val lng: FieldRule? = null,
     val physicalStId: FieldRule? = null,
     val namesakeStId: FieldRule? = null,
-    val statusNote: FieldRule? = null
+    val statusNote: FieldRule? = null,
+    /** 站点在拟合轨迹（`endpoints.line.polyline`）上的落点下标；别名 `niheIndex` 同样接受 */
+    val polylineIndex: FieldRule? = null,
+    val niheIndex: FieldRule? = null
 )
 
 @Serializable
@@ -499,6 +528,11 @@ data class LiveBusMapping(
     val expectedArrivalTimeText: FieldRule? = null,
     val capacityLevel: FieldRule? = null,
     val nextStopName: FieldRule? = null,
+    /** 车头朝向角（度） */
+    val angle: FieldRule? = null,
+    /** 车辆在拟合轨迹上的落点下标；别名 `nihePointIndex` 同样接受 */
+    val polylineIndex: FieldRule? = null,
+    val nihePointIndex: FieldRule? = null,
     /**
      * 只用于站点的 `approachingBuses`：站序取不到（≤0）但有 ETA 或已到站的车也保留，`order` 记 0，
      * 页面只按时间显示。这种车没法拿来追踪，所以写了它 `capabilities.stopDetailIncludesBuses` 不能是 true
@@ -538,7 +572,38 @@ data class LineBusesRequest(
     /** 写了就从车辆请求的响应里读运营状态，覆盖主请求读到的 */
     val operatingState: FieldRule? = null,
     /** 写了就从车辆请求的响应里读状态说明，覆盖主请求读到的 */
-    val statusDescription: FieldRule? = null
+    val statusDescription: FieldRule? = null,
+    /** 站间路况（相邻轨迹点路段，按数组下标对应）；可选 */
+    val trafficSegments: TrafficSegmentsMapping? = null
+)
+
+/**
+ * 拟合轨迹映射：响应里按 [itemsPath] 取出轨迹点数组，经纬度经 `coordSystem.response` 转 WGS-84。
+ * 点名 `polyline` 在 `endpoints.line` 下。
+ */
+@Serializable
+data class PolylineMapping(
+    /** 本层的命名中间值：先按字段规则算出来，再给本层和下层模板用 */
+    val vars: Map<String, FieldRule> = emptyMap(),
+    val itemsPath: String,
+    val lat: FieldRule,
+    val lng: FieldRule
+)
+
+/**
+ * 站间路况映射：响应里按 [itemsPath] 取出路段数组，每项对应轨迹上相邻两点之间的路段。
+ * 拥堵等级字段兼容 `congestionLevel` 与 `congestionColor` 两种写法。
+ */
+@Serializable
+data class TrafficSegmentsMapping(
+    /** 本层的命名中间值：先按字段规则算出来，再给本层和下层模板用 */
+    val vars: Map<String, FieldRule> = emptyMap(),
+    val itemsPath: String,
+    /** 拥堵等级：`green` / `orange` / `red`；别名 `congestionColor` 同样接受 */
+    val congestionLevel: FieldRule? = null,
+    val congestionColor: FieldRule? = null,
+    /** 路段速度（米/分钟） */
+    val speedMetersPerMin: FieldRule? = null
 )
 
 @Serializable
@@ -557,7 +622,9 @@ data class LineEndpoint(
     val stops: BusStopMapping,
     val buses: LiveBusMapping? = null,
     val busesOrderResolve: String = "direct",
-    val busesRequest: LineBusesRequest? = null
+    val busesRequest: LineBusesRequest? = null,
+    /** 线路拟合轨迹；可选 */
+    val polyline: PolylineMapping? = null
 )
 
 @Serializable
@@ -570,6 +637,8 @@ data class StopLineMapping(
     val targetStopId: FieldRule? = null,
     val targetStopName: FieldRule? = null,
     val statusText: FieldRule? = null,
+    /** 状态文字的第二行（`nextOperationTimeDesc`，如「末班 19:30」） */
+    val statusDetail: FieldRule? = null,
     val preArrivalTime: FieldRule? = null,
     val approachingBuses: LiveBusMapping? = null
 )
@@ -643,7 +712,48 @@ data class TimetableEndpoint(
     val depDesc: FieldRule? = null,
     val segments: TimetableSegmentMapping? = null,
     /** 线路信息（票价、运营时间、里程等）：每项渲染为「标题 + 正文」，正文为空的不显示 */
-    val summaries: TimetableSummaryMapping? = null
+    val summaries: TimetableSummaryMapping? = null,
+    /** 下一班预计发车时刻（分组时刻表摘要卡） */
+    val nextDepartureTime: FieldRule? = null,
+    /** 是否计划时刻表（true = 计划时刻，false = 历史推算）；别名 `isSpecialPlan` 同样接受 */
+    val isPlannedSchedule: FieldRule? = null,
+    val isSpecialPlan: FieldRule? = null,
+    /** 分组时刻表（高峰 / 平峰、工作日 / 节假日等） */
+    val groups: TimetableGroupsMapping? = null
+)
+
+/** 分组时刻表：组列表及每组内的班次列表 */
+@Serializable
+data class TimetableGroupsMapping(
+    /** 本层的命名中间值：先按字段规则算出来，再给本层和下层模板用 */
+    val vars: Map<String, FieldRule> = emptyMap(),
+    val itemsPath: String,
+    val title: FieldRule? = null,
+    /** 高峰标签：可直接给文本（如「早高峰」），也可给编码 `1`/`2`（引擎转为早高峰/晚高峰）；别名 `peakType` 同样接受 */
+    val peakLabel: FieldRule? = null,
+    val peakType: FieldRule? = null,
+    val isCurrentGroup: FieldRule? = null,
+    /** 组内班次列表；别名 `times` 同样接受 */
+    val departures: TimetableDeparturesMapping? = null,
+    val times: TimetableDeparturesMapping? = null
+)
+
+/** 分组时刻表内的班次列表 */
+@Serializable
+data class TimetableDeparturesMapping(
+    /** 本层的命名中间值：先按字段规则算出来，再给本层和下层模板用 */
+    val vars: Map<String, FieldRule> = emptyMap(),
+    val itemsPath: String,
+    val time: FieldRule? = null,
+    /** 班次状态：`PAST` / `CURRENT` / `UPCOMING` 或数字码 `1` / `2` / `3` */
+    val status: FieldRule? = null,
+    /** 是否停发；别名 `isDeleted` 同样接受 */
+    val isCancelled: FieldRule? = null,
+    val isDeleted: FieldRule? = null,
+    val badgeText: FieldRule? = null,
+    /** 班次备注详情；别名 `notes` 同样接受 */
+    val noteDetail: FieldRule? = null,
+    val notes: FieldRule? = null
 )
 
 @Serializable
@@ -691,4 +801,128 @@ data class WeatherEndpoint(
     val tempText: FieldRule? = null,
     val iconUrl: FieldRule? = null,
     val link: FieldRule? = null
+)
+
+// ---- schemaVersion 2：发现页（异构信息流） ----
+
+/**
+ * 发现页端点配置：请求模板 + 各模块字段映射。
+ *
+ * 各城市 `getInfo` 返回的模块并不一致（本地热点型 / 段子轻量型），因此所有模块映射都可选：
+ * 规则里没配、或配了但响应里取不到 / 是空数组时，解析结果就是空模块，UI 侧自动零占位折叠。
+ */
+@Serializable
+data class DiscoveryEndpoint(
+    val vars: Map<String, FieldRule> = emptyMap(),
+    val request: RuleRequest,
+    val meta: DiscoveryMetaMapping = DiscoveryMetaMapping(),
+    val weather: DiscoveryWeatherMapping? = null,
+    val hots: DiscoveryHotListMapping? = null,
+    val hotSearch: DiscoveryHotSearchMapping? = null,
+    val activities: DiscoveryActivityMapping? = null,
+    val flights: DiscoveryFlightMapping? = null,
+    val recruits: DiscoveryRecruitMapping? = null,
+    val memes: DiscoveryMemeMapping? = null
+)
+
+@Serializable
+data class DiscoveryMetaMapping(
+    val title: FieldRule? = null,
+    val cityName: FieldRule? = null,
+    val dateText: FieldRule? = null
+)
+
+@Serializable
+data class DiscoveryWeatherMapping(
+    /** 天气对象在响应根上的路径（例如 `$.jsonr.data.weather`）；缺失 / null 时整个天气模块折叠 */
+    val rootPath: String = "$.jsonr.data.weather",
+    val tempLow: FieldRule? = null,
+    val tempHigh: FieldRule? = null,
+    val sunRise: FieldRule? = null,
+    val sunSet: FieldRule? = null,
+    val hourly: DiscoveryHourlyMapping? = null
+)
+
+@Serializable
+data class DiscoveryHourlyMapping(
+    val itemsPath: String = "$.hourlyList[*]",
+    val condition: FieldRule? = null,
+    val iconUrl: FieldRule? = null,
+    val predictDate: FieldRule? = null,
+    val predictHour: FieldRule? = null,
+    val temp: FieldRule? = null
+)
+
+@Serializable
+data class DiscoveryHotListMapping(
+    val itemsPath: String = "$.jsonr.data.hots[*]",
+    val id: FieldRule? = null,
+    val title: FieldRule? = null,
+    val desc: FieldRule? = null,
+    val imageUrl: FieldRule? = null,
+    val link: FieldRule? = null,
+    val publishDate: FieldRule? = null
+)
+
+@Serializable
+data class DiscoveryHotSearchMapping(
+    val itemsPath: String = "$.jsonr.data.wbs[*]",
+    val order: FieldRule? = null,
+    val title: FieldRule? = null,
+    val tag: FieldRule? = null,
+    val link: FieldRule? = null,
+    /** 微博 App 内跳转链接：只保留原始值，不直接打开 */
+    val deepLink: FieldRule? = null,
+    val updateTime: FieldRule? = null
+)
+
+@Serializable
+data class DiscoveryActivityMapping(
+    val itemsPath: String = "$.jsonr.data.contents[*]",
+    val id: FieldRule? = null,
+    val title: FieldRule? = null,
+    val tag: FieldRule? = null,
+    val showDesc: FieldRule? = null,
+    val price: FieldRule? = null,
+    val showDate: FieldRule? = null,
+    val poiName: FieldRule? = null,
+    val address: FieldRule? = null,
+    /** 公交直达提示（如「乘坐 190 路到海珠广场下车」） */
+    val routeDesc: FieldRule? = null,
+    val coordinate: FieldRule? = null,
+    val imageUrl: FieldRule? = null,
+    val link: FieldRule? = null
+)
+
+@Serializable
+data class DiscoveryFlightMapping(
+    val itemsPath: String = "$.jsonr.data.airs[*]",
+    val departure: FieldRule? = null,
+    val destination: FieldRule? = null,
+    val departureDate: FieldRule? = null,
+    val price: FieldRule? = null,
+    val imageUrl: FieldRule? = null,
+    val link: FieldRule? = null
+)
+
+@Serializable
+data class DiscoveryRecruitMapping(
+    val itemsPath: String = "$.jsonr.data.recruits[*]",
+    val job: FieldRule? = null,
+    val unitName: FieldRule? = null,
+    val address: FieldRule? = null,
+    val deadline: FieldRule? = null,
+    val count: FieldRule? = null,
+    val link: FieldRule? = null
+)
+
+@Serializable
+data class DiscoveryMemeMapping(
+    val itemsPath: String = "$.jsonr.data.memes[*]",
+    val id: FieldRule? = null,
+    val title: FieldRule? = null,
+    val content: FieldRule? = null,
+    val imageUrl: FieldRule? = null,
+    val link: FieldRule? = null,
+    val publishDate: FieldRule? = null
 )

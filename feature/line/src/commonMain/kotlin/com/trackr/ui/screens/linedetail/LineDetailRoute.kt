@@ -2,10 +2,17 @@ package com.trackr.ui.screens.linedetail
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.trackr.core.data.repository.LocationPrivacyRepository
 import com.trackr.core.domain.platform.TransitCodeLauncher
 import com.trackr.core.model.TransitCodeProvider
+import com.trackr.ui.components.TrackingConsentDialog
+import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
 
 /**
@@ -33,6 +40,17 @@ fun LineDetailRoute(
 
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val transitCodeLauncher: TransitCodeLauncher = koinInject()
+    val privacyRepository: LocationPrivacyRepository = koinInject()
+    val scope = rememberCoroutineScope()
+    // 首次开启追踪的独立明示告知（与附近站点自动定位无关）；非 null = 等用户同意后再执行的动作
+    var pendingTrackingAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val runWithTrackingConsent: (() -> Unit) -> Unit = { action ->
+        if (privacyRepository.state.value.isTrackingConsentGranted) {
+            action()
+        } else {
+            pendingTrackingAction = action
+        }
+    }
 
     screen(
         state,
@@ -43,6 +61,8 @@ fun LineDetailRoute(
                 is LineDetailEvent.Refresh -> viewModel.refreshNow(fromPull = event.fromPull)
                 is LineDetailEvent.SelectStop -> viewModel.selectStop(event.stop)
                 is LineDetailEvent.FollowBus -> viewModel.selectBusToFollow(event.bus)
+                is LineDetailEvent.SetLineViewMode -> viewModel.setLineViewMode(event.mode)
+                LineDetailEvent.CenterTrackOnStop -> viewModel.requestCenterOnStop()
                 LineDetailEvent.OpenBusList -> viewModel.openBusList()
                 LineDetailEvent.BackFromPanel -> viewModel.backFromPanel()
                 LineDetailEvent.SwitchDirection -> viewModel.switchOppositeDirection()
@@ -66,15 +86,15 @@ fun LineDetailRoute(
                     if (state.isTrackingThisStop) {
                         viewModel.stopTracking()
                     } else if (state.selectedStop != null) {
-                        // 不拦：系统实时活动开没开都能追，普通通知栏照常出进度（引导在「我的」里）
-                        viewModel.startTrackingSelectedStop()
+                        // 不拦实时活动权限，但首次追踪必须先展示独立的定位告知
+                        runWithTrackingConsent { viewModel.startTrackingSelectedStop() }
                     }
                 }
                 LineDetailEvent.ToggleTrackFollowedBus -> {
                     if (state.trackedPinnedBusId != null && state.trackedPinnedBusId == state.followedBusId) {
                         viewModel.stopTracking()
                     } else {
-                        viewModel.startTrackingFollowedBus()
+                        runWithTrackingConsent { viewModel.startTrackingFollowedBus() }
                     }
                 }
                 LineDetailEvent.OpenFollowUpPicker -> viewModel.openFollowUpPicker()
@@ -96,4 +116,21 @@ fun LineDetailRoute(
             }
         }
     )
+
+    if (pendingTrackingAction != null) {
+        TrackingConsentDialog(
+            onAgree = {
+                val action = pendingTrackingAction
+                pendingTrackingAction = null
+                scope.launch {
+                    privacyRepository.setTrackingConsent(true)
+                    action?.invoke()
+                }
+            },
+            onDecline = {
+                pendingTrackingAction = null
+                scope.launch { privacyRepository.setTrackingConsent(false) }
+            },
+        )
+    }
 }

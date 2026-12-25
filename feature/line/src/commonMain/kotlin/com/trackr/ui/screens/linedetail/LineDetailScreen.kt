@@ -47,6 +47,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -68,6 +71,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -120,6 +124,8 @@ import com.trackr.feature.line.resources.line_detail_stop_count
 import com.trackr.feature.line.resources.line_detail_switching
 import com.trackr.feature.line.resources.line_detail_timetable
 import com.trackr.feature.line.resources.line_detail_track_this
+import com.trackr.feature.line.resources.line_detail_view_stops
+import com.trackr.feature.line.resources.line_detail_view_track
 import com.trackr.feature.line.resources.line_follow_next_none
 import com.trackr.feature.line.resources.line_follow_next_picker_desc
 import com.trackr.feature.line.resources.line_follow_next_picker_title
@@ -136,6 +142,7 @@ import com.trackr.ui.screens.linedetail.components.BusFollowContent
 import com.trackr.ui.screens.linedetail.components.FollowTrackAction
 import com.trackr.ui.screens.linedetail.components.BusListContent
 import com.trackr.ui.screens.linedetail.components.FavoriteGroupPickerSheet
+import com.trackr.ui.screens.linedetail.components.LineTrackCanvas
 import com.trackr.ui.screens.linedetail.components.StationArrivalContent
 import com.trackr.ui.screens.linedetail.components.overflowMarquee
 import kotlin.math.roundToInt
@@ -150,6 +157,10 @@ sealed interface LineDetailEvent {
     data class Refresh(val fromPull: Boolean) : LineDetailEvent
     data class SelectStop(val stop: BusStop) : LineDetailEvent
     data class FollowBus(val bus: LiveBus) : LineDetailEvent
+    /** 切换「站表 / 轨迹」主视图 */
+    data class SetLineViewMode(val mode: LineViewMode) : LineDetailEvent
+    /** 轨迹画布：居中当前候车站 */
+    data object CenterTrackOnStop : LineDetailEvent
     data object OpenBusList : LineDetailEvent
     /** 卡片内的返回：退一级（跟随 → 车辆列表 / 站点卡，车辆列表 → 站点卡）；顶栏返回也先走它 */
     data object BackFromPanel : LineDetailEvent
@@ -362,6 +373,9 @@ fun LineDetailScreen(
                         Column(modifier = Modifier.fillMaxWidth()) {
                             DirectionHeader(
                                 static = static,
+                                viewMode = state.lineViewMode,
+                                showViewToggle = static.polyline.isNotEmpty(),
+                                onSelectViewMode = { onEvent(LineDetailEvent.SetLineViewMode(it)) },
                                 onOpenTimetable = { onEvent(LineDetailEvent.OpenTimetable) }
                             )
                             static.line.diversionNote?.let { DiversionBanner(note = it) }
@@ -399,7 +413,28 @@ fun LineDetailScreen(
                         }
                     }
 
-                    if (isHorizontalRail) {
+                    if (state.lineViewMode == LineViewMode.TRACK && static.polyline.isNotEmpty()) {
+                        // 轨迹模式：主卡下方换成轨迹路况画布（替代站表走向条）
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(bottom = innerPadding.calculateBottomPadding())
+                        ) {
+                            topBlock()
+                            LineTrackCanvas(
+                                polyline = static.polyline,
+                                stops = static.stops,
+                                buses = live?.buses.orEmpty(),
+                                trafficSegments = static.trafficSegments,
+                                selectedStop = state.selectedStop,
+                                centerRequestToken = state.trackCenterToken,
+                                onCenterCurrentStop = { onEvent(LineDetailEvent.CenterTrackOnStop) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth()
+                            )
+                        }
+                    } else if (isHorizontalRail) {
                         // 横排只有一条横线，没有竖排站点列表；用自定义 Layout 在单次测量流程中将横条居中于剩余高度，
                         // 消除原先 onGloballyPositioned 回写 topBlockHeightPx 导致的首帧高度跳动与二次布局。
                         val availableViewportHeightPx = with(density) {
@@ -651,10 +686,13 @@ private fun LineTopBar(
     )
 }
 
-/** 「始发 → 终点」+「运营 05:30–23:30 · 票价 2元 · 共 24 站 · 时刻表 ›」。只读静态部分，轮询时不重组 */
+/** 「始发 → 终点」+「运营 05:30–23:30 · 票价 2元 · 共 24 站 · 时刻表 ›」+ 可选「站表 / 轨迹」切换。只读静态部分，轮询时不重组 */
 @Composable
 private fun DirectionHeader(
     static: LineStatic,
+    viewMode: LineViewMode,
+    showViewToggle: Boolean,
+    onSelectViewMode: (LineViewMode) -> Unit,
     onOpenTimetable: () -> Unit
 ) {
     val line = static.line
@@ -687,6 +725,35 @@ private fun DirectionHeader(
             )
             TextButton(onClick = onOpenTimetable) {
                 Text(text = stringResource(LineRes.string.line_detail_timetable), fontSize = 13.sp)
+            }
+        }
+        if (showViewToggle) {
+            SingleChoiceSegmentedButtonRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 4.dp)
+                    .testTag("line_view_toggle")
+            ) {
+                SegmentedButton(
+                    selected = viewMode == LineViewMode.STOPS,
+                    onClick = { onSelectViewMode(LineViewMode.STOPS) },
+                    shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+                    icon = {},
+                    modifier = Modifier.weight(1f),
+                    label = {
+                        Text(text = stringResource(LineRes.string.line_detail_view_stops), fontSize = 12.sp, maxLines = 1)
+                    }
+                )
+                SegmentedButton(
+                    selected = viewMode == LineViewMode.TRACK,
+                    onClick = { onSelectViewMode(LineViewMode.TRACK) },
+                    shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+                    icon = {},
+                    modifier = Modifier.weight(1f),
+                    label = {
+                        Text(text = stringResource(LineRes.string.line_detail_view_track), fontSize = 12.sp, maxLines = 1)
+                    }
+                )
             }
         }
     }

@@ -76,8 +76,14 @@ object RuleValidator {
 
         val errors = ArrayList<String>()
 
-        if (doc.schemaVersion != RuleDocument.CURRENT_SCHEMA_VERSION) {
-            errors += "不支持的 schemaVersion：${doc.schemaVersion}（当前仅支持 ${RuleDocument.CURRENT_SCHEMA_VERSION}）"
+        if (doc.schemaVersion !in RuleDocument.SUPPORTED_SCHEMA_VERSIONS) {
+            errors += "不支持的 schemaVersion：${doc.schemaVersion}（当前支持 ${RuleDocument.SUPPORTED_SCHEMA_VERSIONS.joinToString(" / ")}）"
+        }
+        if (doc.endpoints.discovery != null && doc.schemaVersion < RuleDocument.DISCOVERY_SCHEMA_VERSION) {
+            errors += "endpoints.discovery 需要 schemaVersion ${RuleDocument.DISCOVERY_SCHEMA_VERSION} 及以上（当前：${doc.schemaVersion}）"
+        }
+        if (doc.capabilities?.discovery == true && doc.endpoints.discovery == null) {
+            errors += "capabilities.discovery 声明为 true，但未配置 endpoints.discovery"
         }
 
         val normalizedBaseUrl = doc.baseUrl.trim().trimEnd('/')
@@ -110,6 +116,12 @@ object RuleValidator {
         doc.endpoints.lines?.let { endpointRequests += "lines" to it.request }
         doc.endpoints.notice?.let { endpointRequests += "notice" to it.request }
         doc.endpoints.weather?.let { endpointRequests += "weather" to it.request }
+        doc.endpoints.discovery?.let { endpointRequests += "discovery" to it.request }
+        // 可选会话预热地址：按 GET 请求纳入域名白名单与隐私审计（运行时它也要过 assertRuntimeUrlAllowed）
+        val warmupUrl = doc.defaultRequest?.warmupUrl?.trim().orEmpty()
+        if (warmupUrl.isNotEmpty()) {
+            endpointRequests += "warmup" to RuleRequest(method = "GET", url = warmupUrl, response = emptyList())
+        }
 
         val hostEndpoints = LinkedHashMap<String, MutableList<String>>()
         val hostReceivesLocation = HashMap<String, Boolean>()
@@ -250,12 +262,19 @@ object RuleValidator {
         val stopHasBuses = declared?.stopDetailIncludesBuses
             ?: (approaching != null && !approaching.keepWithoutOrder)
         val listAllLines = (declared?.listAllLines ?: (doc.endpoints.lines != null)) && doc.endpoints.lines != null
+        val discovery = (declared?.discovery ?: (doc.endpoints.discovery != null)) && doc.endpoints.discovery != null
+        val polyline = (declared?.polyline ?: (doc.endpoints.line.polyline != null)) && doc.endpoints.line.polyline != null
+        val trafficSegments = (declared?.trafficSegments ?: (doc.endpoints.line.busesRequest?.trafficSegments != null)) &&
+            doc.endpoints.line.busesRequest?.trafficSegments != null
         return RuleEffectiveCapabilities(
             nearby = nearby,
             geocode = geocode,
             timetable = timetable,
             stopDetailIncludesBuses = stopHasBuses,
-            listAllLines = listAllLines
+            listAllLines = listAllLines,
+            discovery = discovery,
+            polyline = polyline,
+            trafficSegments = trafficSegments
         )
     }
 
@@ -510,6 +529,9 @@ object RuleValidator {
             checkField(m.expectedArrivalTimeText, "$where.expectedArrivalTimeText")
             checkField(m.capacityLevel, "$where.capacityLevel")
             checkField(m.nextStopName, "$where.nextStopName")
+            checkField(m.angle, "$where.angle")
+            checkField(m.polylineIndex, "$where.polylineIndex")
+            checkField(m.nihePointIndex, "$where.nihePointIndex")
             if (m.keepWithoutOrder && !where.endsWith("approachingBuses")) {
                 errors += "$where.keepWithoutOrder 只能用在站点的 approachingBuses 里"
             }
@@ -536,6 +558,7 @@ object RuleValidator {
                 checkField(lm.targetStopId, "$where.lines.targetStopId")
                 checkField(lm.targetStopName, "$where.lines.targetStopName")
                 checkField(lm.statusText, "$where.lines.statusText")
+                checkField(lm.statusDetail, "$where.lines.statusDetail")
                 checkField(lm.preArrivalTime, "$where.lines.preArrivalTime")
                 checkBuses(lm.approachingBuses, "$where.lines.approachingBuses")
             }
@@ -612,7 +635,15 @@ object RuleValidator {
         checkField(eps.line.stops.physicalStId, "endpoints.line.stops.physicalStId")
         checkField(eps.line.stops.namesakeStId, "endpoints.line.stops.namesakeStId")
         checkField(eps.line.stops.statusNote, "endpoints.line.stops.statusNote")
+        checkField(eps.line.stops.polylineIndex, "endpoints.line.stops.polylineIndex")
+        checkField(eps.line.stops.niheIndex, "endpoints.line.stops.niheIndex")
         checkBuses(eps.line.buses, "endpoints.line.buses")
+        eps.line.polyline?.let { pl ->
+            checkVars(pl.vars, "endpoints.line.polyline")
+            checkPath(pl.itemsPath, "endpoints.line.polyline.itemsPath")
+            checkField(pl.lat, "endpoints.line.polyline.lat")
+            checkField(pl.lng, "endpoints.line.polyline.lng")
+        }
         val lineResolve = eps.line.busesOrderResolve.trim().lowercase()
         if (lineResolve !in setOf("direct", "bystopid", "bycoord")) {
             errors += "endpoints.line.busesOrderResolve 仅支持 direct / byStopId / byCoord"
@@ -626,6 +657,13 @@ object RuleValidator {
             checkVars(br.vars, "endpoints.line.busesRequest")
             checkField(br.operatingState, "endpoints.line.busesRequest.operatingState")
             checkField(br.statusDescription, "endpoints.line.busesRequest.statusDescription")
+            br.trafficSegments?.let { ts ->
+                checkVars(ts.vars, "endpoints.line.busesRequest.trafficSegments")
+                checkPath(ts.itemsPath, "endpoints.line.busesRequest.trafficSegments.itemsPath")
+                checkField(ts.congestionLevel, "endpoints.line.busesRequest.trafficSegments.congestionLevel")
+                checkField(ts.congestionColor, "endpoints.line.busesRequest.trafficSegments.congestionColor")
+                checkField(ts.speedMetersPerMin, "endpoints.line.busesRequest.trafficSegments.speedMetersPerMin")
+            }
         }
 
         checkStops(eps.stop.stops, "endpoints.stop.stops")
@@ -648,6 +686,31 @@ object RuleValidator {
             checkPath(tt.todayDeparturesPath, "endpoints.timetable.todayDeparturesPath")
             checkPath(tt.yesterdayDeparturesPath, "endpoints.timetable.yesterdayDeparturesPath")
             checkField(tt.depDesc, "endpoints.timetable.depDesc")
+            checkField(tt.nextDepartureTime, "endpoints.timetable.nextDepartureTime")
+            checkField(tt.isPlannedSchedule, "endpoints.timetable.isPlannedSchedule")
+            checkField(tt.isSpecialPlan, "endpoints.timetable.isSpecialPlan")
+            tt.groups?.let { gr ->
+                checkVars(gr.vars, "endpoints.timetable.groups")
+                checkPath(gr.itemsPath, "endpoints.timetable.groups.itemsPath")
+                checkField(gr.title, "endpoints.timetable.groups.title")
+                checkField(gr.peakLabel, "endpoints.timetable.groups.peakLabel")
+                checkField(gr.peakType, "endpoints.timetable.groups.peakType")
+                checkField(gr.isCurrentGroup, "endpoints.timetable.groups.isCurrentGroup")
+                fun checkDepartures(dm: TimetableDeparturesMapping?, at: String) {
+                    if (dm == null) return
+                    checkVars(dm.vars, at)
+                    checkPath(dm.itemsPath, "$at.itemsPath")
+                    checkField(dm.time, "$at.time")
+                    checkField(dm.status, "$at.status")
+                    checkField(dm.isCancelled, "$at.isCancelled")
+                    checkField(dm.isDeleted, "$at.isDeleted")
+                    checkField(dm.badgeText, "$at.badgeText")
+                    checkField(dm.noteDetail, "$at.noteDetail")
+                    checkField(dm.notes, "$at.notes")
+                }
+                checkDepartures(gr.departures, "endpoints.timetable.groups.departures")
+                checkDepartures(gr.times, "endpoints.timetable.groups.times")
+            }
             tt.segments?.let { seg ->
                 checkVars(seg.vars, "endpoints.timetable.segments")
                 checkPath(seg.itemsPath, "endpoints.timetable.segments.itemsPath")
@@ -688,6 +751,87 @@ object RuleValidator {
             checkField(wt.tempText, "endpoints.weather.tempText")
             checkField(wt.iconUrl, "endpoints.weather.iconUrl")
             checkField(wt.link, "endpoints.weather.link")
+        }
+        eps.discovery?.let { dc ->
+            checkVars(dc.vars, "endpoints.discovery")
+            checkField(dc.meta.title, "endpoints.discovery.meta.title")
+            checkField(dc.meta.cityName, "endpoints.discovery.meta.cityName")
+            checkField(dc.meta.dateText, "endpoints.discovery.meta.dateText")
+            dc.weather?.let { w ->
+                checkPath(w.rootPath, "endpoints.discovery.weather.rootPath")
+                checkField(w.tempLow, "endpoints.discovery.weather.tempLow")
+                checkField(w.tempHigh, "endpoints.discovery.weather.tempHigh")
+                checkField(w.sunRise, "endpoints.discovery.weather.sunRise")
+                checkField(w.sunSet, "endpoints.discovery.weather.sunSet")
+                w.hourly?.let { h ->
+                    checkPath(h.itemsPath, "endpoints.discovery.weather.hourly.itemsPath")
+                    checkField(h.condition, "endpoints.discovery.weather.hourly.condition")
+                    checkField(h.iconUrl, "endpoints.discovery.weather.hourly.iconUrl")
+                    checkField(h.predictDate, "endpoints.discovery.weather.hourly.predictDate")
+                    checkField(h.predictHour, "endpoints.discovery.weather.hourly.predictHour")
+                    checkField(h.temp, "endpoints.discovery.weather.hourly.temp")
+                }
+            }
+            dc.hots?.let { h ->
+                checkPath(h.itemsPath, "endpoints.discovery.hots.itemsPath")
+                checkField(h.id, "endpoints.discovery.hots.id")
+                checkField(h.title, "endpoints.discovery.hots.title")
+                checkField(h.desc, "endpoints.discovery.hots.desc")
+                checkField(h.imageUrl, "endpoints.discovery.hots.imageUrl")
+                checkField(h.link, "endpoints.discovery.hots.link")
+                checkField(h.publishDate, "endpoints.discovery.hots.publishDate")
+            }
+            dc.hotSearch?.let { h ->
+                checkPath(h.itemsPath, "endpoints.discovery.hotSearch.itemsPath")
+                checkField(h.order, "endpoints.discovery.hotSearch.order")
+                checkField(h.title, "endpoints.discovery.hotSearch.title")
+                checkField(h.tag, "endpoints.discovery.hotSearch.tag")
+                checkField(h.link, "endpoints.discovery.hotSearch.link")
+                checkField(h.deepLink, "endpoints.discovery.hotSearch.deepLink")
+                checkField(h.updateTime, "endpoints.discovery.hotSearch.updateTime")
+            }
+            dc.activities?.let { a ->
+                checkPath(a.itemsPath, "endpoints.discovery.activities.itemsPath")
+                checkField(a.id, "endpoints.discovery.activities.id")
+                checkField(a.title, "endpoints.discovery.activities.title")
+                checkField(a.tag, "endpoints.discovery.activities.tag")
+                checkField(a.showDesc, "endpoints.discovery.activities.showDesc")
+                checkField(a.price, "endpoints.discovery.activities.price")
+                checkField(a.showDate, "endpoints.discovery.activities.showDate")
+                checkField(a.poiName, "endpoints.discovery.activities.poiName")
+                checkField(a.address, "endpoints.discovery.activities.address")
+                checkField(a.routeDesc, "endpoints.discovery.activities.routeDesc")
+                checkField(a.coordinate, "endpoints.discovery.activities.coordinate")
+                checkField(a.imageUrl, "endpoints.discovery.activities.imageUrl")
+                checkField(a.link, "endpoints.discovery.activities.link")
+            }
+            dc.flights?.let { f ->
+                checkPath(f.itemsPath, "endpoints.discovery.flights.itemsPath")
+                checkField(f.departure, "endpoints.discovery.flights.departure")
+                checkField(f.destination, "endpoints.discovery.flights.destination")
+                checkField(f.departureDate, "endpoints.discovery.flights.departureDate")
+                checkField(f.price, "endpoints.discovery.flights.price")
+                checkField(f.imageUrl, "endpoints.discovery.flights.imageUrl")
+                checkField(f.link, "endpoints.discovery.flights.link")
+            }
+            dc.recruits?.let { r ->
+                checkPath(r.itemsPath, "endpoints.discovery.recruits.itemsPath")
+                checkField(r.job, "endpoints.discovery.recruits.job")
+                checkField(r.unitName, "endpoints.discovery.recruits.unitName")
+                checkField(r.address, "endpoints.discovery.recruits.address")
+                checkField(r.deadline, "endpoints.discovery.recruits.deadline")
+                checkField(r.count, "endpoints.discovery.recruits.count")
+                checkField(r.link, "endpoints.discovery.recruits.link")
+            }
+            dc.memes?.let { m ->
+                checkPath(m.itemsPath, "endpoints.discovery.memes.itemsPath")
+                checkField(m.id, "endpoints.discovery.memes.id")
+                checkField(m.title, "endpoints.discovery.memes.title")
+                checkField(m.content, "endpoints.discovery.memes.content")
+                checkField(m.imageUrl, "endpoints.discovery.memes.imageUrl")
+                checkField(m.link, "endpoints.discovery.memes.link")
+                checkField(m.publishDate, "endpoints.discovery.memes.publishDate")
+            }
         }
     }
 

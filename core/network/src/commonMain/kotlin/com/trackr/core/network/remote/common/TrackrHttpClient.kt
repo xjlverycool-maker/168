@@ -4,6 +4,8 @@ import io.ktor.client.HttpClient
 import io.ktor.client.HttpClientConfig
 import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.plugins.HttpTimeout
+import io.ktor.client.plugins.cookies.AcceptAllCookiesStorage
+import io.ktor.client.plugins.cookies.HttpCookies
 
 /**
  * 超时设置，沿用 OkHttp 时代的数值（重构计划 §2.8、§2.10）：
@@ -40,6 +42,7 @@ fun createTrackrHttpClient(
 ): HttpClient {
     val configure: HttpClientConfig<*>.() -> Unit = {
         expectSuccess = false
+        install(NoCleartextHttpPlugin)
         install(HttpTimeout) {
             this.requestTimeoutMillis = requestTimeoutMillis
         }
@@ -50,8 +53,9 @@ fun createTrackrHttpClient(
 /**
  * 本地 JSON 规则数据源专用 Ktor 客户端。
  *
- * 与 [createTrackrHttpClient] 的区别：在 Ktor 层与底层平台引擎同时关闭自动重定向，
- * 防止恶意规则通过 3xx 将定位坐标或请求转发至未在导入时确认的第三方域名或降级为 HTTP。
+ * 与 [createTrackrHttpClient] 的区别：
+ * - 在 Ktor 层与底层平台引擎同时关闭自动重定向，防止恶意规则通过 3xx 将定位坐标或请求转发至未在导入时确认的第三方域名或降级为 HTTP；
+ * - 安装 `HttpCookies`：会话预热（规则 `defaultRequest.warmupUrl`）下发的 Cookie 由客户端统一保存并在后续请求自动携带。
  */
 fun createRuleHttpClient(
     engine: HttpClientEngine? = null,
@@ -60,8 +64,12 @@ fun createRuleHttpClient(
     val configure: HttpClientConfig<*>.() -> Unit = {
         expectSuccess = false
         followRedirects = false
+        install(NoCleartextHttpPlugin)
         install(HttpTimeout) {
             this.requestTimeoutMillis = requestTimeoutMillis
+        }
+        install(HttpCookies) {
+            storage = AcceptAllCookiesStorage()
         }
     }
     return if (engine != null) HttpClient(engine, configure) else platformRuleHttpClient(configure)

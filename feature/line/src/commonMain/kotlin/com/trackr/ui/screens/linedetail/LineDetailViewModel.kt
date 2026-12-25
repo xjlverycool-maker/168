@@ -22,6 +22,7 @@ import com.trackr.core.model.DataSourceType
 import com.trackr.core.model.FavoriteGroup
 import com.trackr.core.model.FavoriteItem
 import com.trackr.core.model.FavoriteStationLine
+import com.trackr.core.model.GeoPoint
 import com.trackr.core.model.LineOperatingState
 import com.trackr.core.model.LineTimetable
 import com.trackr.core.model.LiveBus
@@ -30,6 +31,7 @@ import com.trackr.core.model.ScheduledReminder
 import com.trackr.core.model.TrackingSession
 import com.trackr.core.model.TrackingSessionState
 import com.trackr.core.model.TrackingTarget
+import com.trackr.core.model.TrafficSegment
 import com.trackr.core.model.TransitCity
 import com.trackr.core.model.TransitCodeProvider
 import com.trackr.core.model.TransitGroup
@@ -53,8 +55,9 @@ import kotlin.concurrent.Volatile
 import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.AtomicLong
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
-import kotlin.concurrent.atomics.decrementAndFetch
 import kotlin.concurrent.atomics.incrementAndFetch
+import kotlin.concurrent.atomics.minusAssign
+import kotlin.concurrent.atomics.plusAssign
 import kotlin.time.Clock
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
@@ -68,14 +71,22 @@ enum class PanelMode {
     BUS_FOLLOW    // 单车跟随
 }
 
+/** 线路页的两种主视图：站表走向条 / 轨迹路况画布（后者仅在线路带拟合轨迹时可用） */
+enum class LineViewMode {
+    STOPS,
+    TRACK
+}
+
 /**
- * 几乎不变的部分（重构计划 §4.4「状态按变化频率拆」）：线路、反向线路、站表。
+ * 几乎不变的部分（重构计划 §4.4「状态按变化频率拆」）：线路、反向线路、站表、轨迹与站间路况。
  * 内容没变时沿用旧实例，头部和走向条的站序不跟着轮询重组。
  */
 data class LineStatic(
     val line: BusLineDirection,
     val reverseDirection: BusLineDirection?,
-    val stops: List<BusStop>
+    val stops: List<BusStop>,
+    val polyline: List<GeoPoint> = emptyList(),
+    val trafficSegments: List<TrafficSegment> = emptyList()
 )
 
 /**
@@ -154,6 +165,10 @@ data class LineDetailUiState(
     val showTransitCodeButton: Boolean = true,
     /** 走向条样式（「我的」全局设置）：横排只有横条，竖排是时间轴列表 */
     val railMode: RailMode = RailMode.Horizontal,
+    /** 主视图：站表 / 轨迹（无轨迹数据时只有站表） */
+    val lineViewMode: LineViewMode = LineViewMode.STOPS,
+    /** 每次点「居中当前候车站」自增，轨迹画布据此复位视图 */
+    val trackCenterToken: Int = 0,
     /** 当前追踪会话（页面据此判断「本站是否正在追踪」） */
     val trackingSession: TrackingSessionState = TrackingSessionState(),
     /** 下车后可衔接的收藏路线 / 一起等（issue #79） */
@@ -402,20 +417,20 @@ class LineDetailViewModel(
      */
     private fun effectiveCity(line: BusLineDirection? = currentDetail?.line): TransitCity {
         val selected = settings.selectedCity.value
-        val lineMgCode = line?.mygolbsCityCode?.takeIf { it.isNotBlank() }
-        val lineMgName = line?.mygolbsCityName?.takeIf { it.isNotBlank() }
+        val lineMgCode = line?.cityCode?.takeIf { it.isNotBlank() }
+        val lineMgName = line?.displayCityName?.takeIf { it.isNotBlank() }
         val isSameAsSelected = when {
             cityId.isNotBlank() && selected.cityId.isNotBlank() -> selected.cityId == cityId
-            cityId.isNotBlank() && !selected.mygolbsCityCode.isNullOrBlank() -> selected.mygolbsCityCode == cityId
-            lineMgCode != null && !selected.mygolbsCityCode.isNullOrBlank() -> selected.mygolbsCityCode == lineMgCode
+            cityId.isNotBlank() && !selected.cityCode.isNullOrBlank() -> selected.cityCode == cityId
+            lineMgCode != null && !selected.cityCode.isNullOrBlank() -> selected.cityCode == lineMgCode
             lineMgName != null && selected.cityName.isNotBlank() ->
                 com.trackr.core.model.ProvinceCityCatalog.cleanCityName(selected.cityName) ==
                     com.trackr.core.model.ProvinceCityCatalog.cleanCityName(lineMgName)
             else -> cityId.isBlank()
         }
         if (isSameAsSelected) {
-            return if (lineMgCode != null && selected.mygolbsCityCode.isNullOrBlank()) {
-                selected.copy(mygolbsCityCode = lineMgCode)
+            return if (lineMgCode != null && selected.cityCode.isNullOrBlank()) {
+                selected.copy(cityCode = lineMgCode)
             } else {
                 selected
             }
@@ -423,13 +438,13 @@ class LineDetailViewModel(
         return TransitCity(
             cityId = cityId,
             cityName = lineMgName.orEmpty(),
-            mygolbsCityCode = lineMgCode
+            cityCode = lineMgCode
         )
     }
 
     private suspend fun showCachedStops() {
         val city = effectiveCity()
-        val key = LineStopsCache.keyOf(currentSource, city.cityId, city.mygolbsCityCode.orEmpty(), currentLineId)
+        val key = LineStopsCache.keyOf(currentSource, city.cityId, city.cityCode.orEmpty(), currentLineId)
         val cached = lineStopsCache.read(key) ?: return
         val static = LineStatic(cached.line, cached.reverseDirection, cached.stops)
         lastCachedStatic = static
@@ -476,7 +491,7 @@ class LineDetailViewModel(
             totalStops = totalStops,
             alertThresholdStops = alertThresholdStops,
             source = line.source,
-            mygolbsCityCode = line.mygolbsCityCode,
+            cityCode = line.cityCode,
             direction = line.direction,
             pinnedBusId = pinnedBus?.busId.orEmpty(),
             pinnedPlate = pinnedBus?.let { sanitizePlateOrFleetNo(it.plateOrFleetNo) }.orEmpty(),
@@ -611,7 +626,7 @@ class LineDetailViewModel(
      * 挂起执行一次线路详情请求并更新 UI 状态
      */
     private suspend fun fetchLineDetail(isInitial: Boolean = false, targetOrderOverride: Int? = null) {
-        activeLoads.incrementAndFetch()
+        activeLoads += 1
         lastRefreshAtMillis = clockMillis()
         try {
             if (isInitial) {
@@ -698,7 +713,7 @@ class LineDetailViewModel(
             _uiState.update { it.copy(isLoading = false, isRefreshing = false) }
             throw ce
         } finally {
-            activeLoads.decrementAndFetch()
+            activeLoads -= 1
         }
     }
 
@@ -745,7 +760,13 @@ class LineDetailViewModel(
     /** 把一份新数据拆成静态 / 实时两半写进状态；静态没变就沿用旧实例 */
     private fun applyDetail(detail: BusLineDetail, targetStop: BusStop?) {
         currentDetail = detail
-        val newStatic = LineStatic(detail.line, detail.reverseDirection, detail.stops)
+        val newStatic = LineStatic(
+            line = detail.line,
+            reverseDirection = detail.reverseDirection,
+            stops = detail.stops,
+            polyline = detail.polyline,
+            trafficSegments = detail.trafficSegments
+        )
         _uiState.update {
             val static = if (it.static == newStatic) it.static else newStatic
             val live = LineLive(
@@ -762,6 +783,8 @@ class LineDetailViewModel(
                 static = static,
                 live = if (it.live == live) it.live else live,
                 selectedStop = targetStop,
+                // 换到没有轨迹的方向 / 线路时退回站表视图
+                lineViewMode = if (detail.polyline.isEmpty()) LineViewMode.STOPS else it.lineViewMode,
                 errorMessage = null
             )
         }
@@ -774,7 +797,7 @@ class LineDetailViewModel(
         if (static.stops.isEmpty() || static == lastCachedStatic) return
         lastCachedStatic = static
         val city = effectiveCity(static.line)
-        val key = LineStopsCache.keyOf(static.line.source, city.cityId, city.mygolbsCityCode.orEmpty(), static.line.lineId)
+        val key = LineStopsCache.keyOf(static.line.source, city.cityId, city.cityCode.orEmpty(), static.line.lineId)
         viewModelScope.launch {
             lineStopsCache.write(key, static.line, static.reverseDirection, static.stops)
         }
@@ -1058,7 +1081,7 @@ class LineDetailViewModel(
             wgsLat = stop.wgsLat,
             wgsLng = stop.wgsLng,
             source = line.source,
-            mygolbsCityCode = line.mygolbsCityCode.ifBlank { city.mygolbsCityCode.orEmpty() }
+            cityCode = line.cityCode.ifBlank { city.cityCode.orEmpty() }
         )
 
         viewModelScope.launch {
@@ -1133,6 +1156,20 @@ class LineDetailViewModel(
         _uiState.update { it.copy(isTimetableSheetOpen = false) }
     }
 
+    /** 切换「站表 / 轨迹」主视图：当前线路没有轨迹数据时忽略切到轨迹 */
+    fun setLineViewMode(mode: LineViewMode) {
+        _uiState.update { state ->
+            if (mode == state.lineViewMode) return@update state
+            if (mode == LineViewMode.TRACK && state.static?.polyline.isNullOrEmpty()) return@update state
+            state.copy(lineViewMode = mode)
+        }
+    }
+
+    /** 轨迹画布「居中当前候车站」 */
+    fun requestCenterOnStop() {
+        _uiState.update { it.copy(trackCenterToken = it.trackCenterToken + 1) }
+    }
+
     /** 顶栏时钟：定时提醒 */
     fun openReminderDialog() {
         reminderRepository.unavailableReason?.let { postMessage(it); return }
@@ -1176,7 +1213,7 @@ class LineDetailViewModel(
             targetOrder = stop.order,
             totalStops = static.stops.size,
             dataSourceType = line.source,
-            mygolbsCityCode = line.mygolbsCityCode,
+            cityCode = line.cityCode,
             autoStartLiveTracking = autoStartTracking,
             endHour = if (autoStartTracking) endHour else null,
             endMinute = if (autoStartTracking) endMinute else null

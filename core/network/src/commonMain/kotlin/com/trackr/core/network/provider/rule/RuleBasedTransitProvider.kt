@@ -2,6 +2,8 @@ package com.trackr.core.network.provider.rule
 
 import com.trackr.core.domain.math.CoordTransform
 import com.trackr.core.domain.math.RouteProjectionMath
+import com.trackr.core.domain.privacy.LocationPurpose
+import com.trackr.core.domain.privacy.LocationSanitizer
 import com.trackr.core.model.BusLineDetail
 import com.trackr.core.model.BusLineDirection
 import com.trackr.core.model.BusLineSummary
@@ -10,6 +12,7 @@ import com.trackr.core.model.CityWeather
 import com.trackr.core.model.CustomSourceConfig
 import com.trackr.core.model.CustomSourceMode
 import com.trackr.core.model.DataSourceType
+import com.trackr.core.model.GeoPoint
 import com.trackr.core.model.LineOperatingState
 import com.trackr.core.model.LineTimetable
 import com.trackr.core.model.LiveBus
@@ -17,8 +20,12 @@ import com.trackr.core.model.NearbyStop
 import com.trackr.core.model.NearbyStopLineStatus
 import com.trackr.core.model.ProvinceCityCatalog
 import com.trackr.core.model.StandardCityCatalog
+import com.trackr.core.model.TimetableDeparture
+import com.trackr.core.model.TimetableDepartureStatus
+import com.trackr.core.model.TimetableGroup
 import com.trackr.core.model.TimetableSegment
 import com.trackr.core.model.TimetableSummary
+import com.trackr.core.model.TrafficSegment
 import com.trackr.core.model.TransitCity
 import com.trackr.core.model.TransitNotice
 import com.trackr.core.model.TransitSearchResult
@@ -58,6 +65,7 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.io.IOException
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -94,8 +102,10 @@ private const val MAX_ASSET_BYTES = 1024 * 1024
  */
 class RuleBasedTransitProvider(
     httpClient: HttpClient,
+    /** 三层位置隐私防护的坐标拦截层：规则源收到的坐标同样受控（默认只发城市中心 / 模糊坐标） */
+    locationSanitizer: LocationSanitizer? = null,
     private val configProvider: () -> CustomSourceConfig
-) : BaseTransitApiClient(httpClient), ITransitProvider {
+) : BaseTransitApiClient(httpClient, locationSanitizer = locationSanitizer), ITransitProvider {
 
     override val sourceType: DataSourceType = DataSourceType.CUSTOM
 
@@ -115,6 +125,16 @@ class RuleBasedTransitProvider(
 
     private val fillCacheLock = Mutex()
     private val fillCache = LinkedHashMap<String, FilledLines>()
+
+    /** 会话预热单飞锁：并发请求同时到达时只发一次预热请求 */
+    private val warmupLock = Mutex()
+
+    /** 已完成预热的规则文档（按对象引用比较，规则更新后引用变化会重新预热） */
+    @Volatile
+    private var warmedDoc: RuleDocument? = null
+
+    /** 规则声明了会话预热地址、但 HTTP 200 响应体不是合法 JSON（视为会话过期）时内部抛出 */
+    private class NonJsonBodyException(val safeTarget: String, message: String, cause: Throwable?) : Exception(message, cause)
 
     private fun currentInspectionOrNull(): RuleInspection? {
         val cfg = configProvider()
@@ -189,7 +209,7 @@ class RuleBasedTransitProvider(
                 pinyin = f.readString(endpoint.pinyin, ""),
                 supportSubway = f.readBoolean(endpoint.supportSubway, false),
                 isHot = f.readBoolean(endpoint.isHot, false),
-                mygolbsCityCode = adcode,
+                cityCode = adcode,
                 province = f.readString(endpoint.province, ""),
                 parentCity = f.readStringOrNull(endpoint.parentCity),
                 // 图标只保留导入时确认过的域名，避免把数据里的任意地址交给 UI 去拉
@@ -255,7 +275,9 @@ class RuleBasedTransitProvider(
         val (cfg, inspection) = runCatching { requireRule() }.getOrNull() ?: return null
         if (!inspection.capabilities.geocode) return null
         val endpoint = inspection.document.endpoints.geocode ?: return null
-        val (reqLat, reqLng) = toRequestCoords(wgsLat, wgsLng, inspection.document.coordSystem.request)
+        // 逆地理 / 解析城市只需要模糊坐标；关闭定位或未同意时只发当前城市中心（未接入隐私层时保持原样）
+        val (safeLat, safeLng) = sanitizedOutbound(wgsLat, wgsLng, LocationPurpose.CITY_RESOLVE)
+        val (reqLat, reqLng) = toRequestCoords(safeLat, safeLng, inspection.document.coordSystem.request)
         val vars = baseVars(cfg, inspection.document, city = null) + mapOf(
             "lat" to reqLat.toString(),
             "lng" to reqLng.toString()
@@ -275,9 +297,15 @@ class RuleBasedTransitProvider(
     ): TransitSearchResult {
         val (cfg, inspection) = requireRule()
         val endpoint = inspection.document.endpoints.search
+        // 搜索出网只带城市中心；本地站点距离 / 排序仍用原始 userLat/userLng
+        val outboundUser = if (userLat != null && userLng != null) {
+            sanitizedOutbound(userLat, userLng, LocationPurpose.TRANSIT_SEARCH)
+        } else {
+            null
+        }
         val vars = baseVars(cfg, inspection.document, city) + buildMap {
             put("keyword", keyword)
-            putCoords("userLat", "userLng", userLat, userLng, inspection.document.coordSystem.request)
+            putCoords("userLat", "userLng", outboundUser?.first, outboundUser?.second, inspection.document.coordSystem.request)
         }
         val scope = RuleMapScope.ofRequest(vars)
         val responseCoords = inspection.document.coordSystem.response
@@ -321,6 +349,10 @@ class RuleBasedTransitProvider(
         return TransitSearchResult(keyword = keyword, lines = filteredLines, stops = stops.filter { hit(it.name) })
     }
 
+    /** 接入隐私拦截层后才收敛坐标；未接入（旧测试 / 兼容路径）保持原始行为 */
+    private fun sanitizedOutbound(wgsLat: Double, wgsLng: Double, purpose: LocationPurpose): Pair<Double, Double> =
+        if (locationSanitizer != null) outboundUserLatLng(wgsLat, wgsLng, purpose) else wgsLat to wgsLng
+
     override suspend fun getNearbyStops(
         city: TransitCity,
         wgsLat: Double,
@@ -330,7 +362,8 @@ class RuleBasedTransitProvider(
         val (cfg, inspection) = requireRule()
         if (!inspection.capabilities.nearby) return emptyList()
         val endpoint = inspection.document.endpoints.nearby ?: return emptyList()
-        val (reqLat, reqLng) = toRequestCoords(wgsLat, wgsLng, inspection.document.coordSystem.request)
+        val (safeLat, safeLng) = sanitizedOutbound(wgsLat, wgsLng, LocationPurpose.NEARBY_QUERY)
+        val (reqLat, reqLng) = toRequestCoords(safeLat, safeLng, inspection.document.coordSystem.request)
         val vars = baseVars(cfg, inspection.document, city) + mapOf(
             "lat" to reqLat.toString(),
             "lng" to reqLng.toString(),
@@ -448,6 +481,7 @@ class RuleBasedTransitProvider(
         val rootReader = scope.on(root)
 
         val stops = mapBusStops(root, endpoint.stops, doc.coordSystem.response, scope)
+        val polyline = mapPolyline(root, endpoint.polyline, doc.coordSystem.response, scope)
         val lineDir = mapDirection(
             element = root,
             mapping = endpoint.line,
@@ -474,6 +508,7 @@ class RuleBasedTransitProvider(
         var stateRule = endpoint.operatingState
         var descReader = rootReader
         var descRule = endpoint.statusDescription
+        var trafficSegments: List<TrafficSegment> = emptyList()
         val buses = when {
             endpoint.busesRequest != null -> {
                 val br = endpoint.busesRequest
@@ -488,6 +523,7 @@ class RuleBasedTransitProvider(
                     descReader = busesScope.on(busesRoot)
                     descRule = br.statusDescription
                 }
+                trafficSegments = mapTrafficSegments(busesRoot, br.trafficSegments, busesScope)
                 mapLiveBuses(
                     root = busesRoot,
                     mapping = br.buses,
@@ -521,7 +557,9 @@ class RuleBasedTransitProvider(
             operatingState = operatingState,
             statusDescription = descReader.readString(descRule, ""),
             nextDepartureFromStart = rootReader.readStringOrNull(endpoint.nextDepartureFromStart),
-            targetOrder = targetOrder
+            targetOrder = targetOrder,
+            polyline = polyline,
+            trafficSegments = trafficSegments
         )
     }
 
@@ -548,6 +586,9 @@ class RuleBasedTransitProvider(
             "line.name" to line.name,
             "line.lineNo" to line.lineNo,
             "line.direction" to line.direction.toString(),
+            // 线路编号 / 方向短变量：时刻表请求模板里可直接用 {{routeId}} / {{direction}}
+            "routeId" to line.lineNo,
+            "direction" to line.direction.toString(),
             "at" to atTimeHHMM
         )
         val root = executeRuleRequest(cfg, inspection.document, endpoint.request, vars)
@@ -555,6 +596,37 @@ class RuleBasedTransitProvider(
         val rf = scope.on(root)
         val today = endpoint.todayDeparturesPath?.let { extractStringList(root, it) }.orEmpty()
         val yesterday = endpoint.yesterdayDeparturesPath?.let { extractStringList(root, it) }.orEmpty()
+        val groups = endpoint.groups?.let { gm ->
+            RuleJsonPath.selectAll(root, gm.itemsPath, RuleValidator.MAX_ITEMS).mapNotNull { el ->
+                val itemScope = scope.enter(el, gm.vars)
+                val gf = itemScope.on(el)
+                val title = gf.readString(gm.title, "").trim()
+                val peakRaw = gf.readStringOrNull(gm.peakLabel ?: gm.peakType)?.trim()
+                val departuresCfg = gm.departures ?: gm.times
+                val departures = departuresCfg?.let { dm ->
+                    RuleJsonPath.selectAll(el, dm.itemsPath, RuleValidator.MAX_ITEMS).mapNotNull { dEl ->
+                        val dScope = itemScope.enter(dEl, dm.vars)
+                        val df = dScope.on(dEl)
+                        val time = df.readString(dm.time, "").trim()
+                        if (time.isEmpty()) return@mapNotNull null
+                        TimetableDeparture(
+                            time = time,
+                            status = parseDepartureStatus(df.readStringOrNull(dm.status)),
+                            isCancelled = df.readBoolean(dm.isCancelled ?: dm.isDeleted, false),
+                            badgeText = df.readStringOrNull(dm.badgeText)?.trim()?.takeIf { it.isNotEmpty() },
+                            noteDetail = df.readStringOrNull(dm.noteDetail ?: dm.notes)?.trim()?.takeIf { it.isNotEmpty() }
+                        )
+                    }
+                }.orEmpty()
+                if (title.isEmpty() && departures.isEmpty()) return@mapNotNull null
+                TimetableGroup(
+                    title = title,
+                    peakLabel = resolvePeakLabel(peakRaw),
+                    isCurrentGroup = gf.readBoolean(gm.isCurrentGroup, false),
+                    departures = departures
+                )
+            }
+        }.orEmpty()
         val segments = endpoint.segments?.let { segMap ->
             RuleJsonPath.selectAll(root, segMap.itemsPath, RuleValidator.MAX_ITEMS).map { el ->
                 val sf = scope.enter(el, segMap.vars).on(el)
@@ -600,9 +672,29 @@ class RuleBasedTransitProvider(
             yesterdayDepartures = yesterday,
             segments = segments,
             summaries = summaries,
-            depDesc = rf.readString(endpoint.depDesc, "")
+            depDesc = rf.readString(endpoint.depDesc, ""),
+            nextDepartureTime = rf.readStringOrNull(endpoint.nextDepartureTime)?.trim()?.takeIf { it.isNotEmpty() },
+            isPlannedSchedule = rf.readBoolean(endpoint.isPlannedSchedule ?: endpoint.isSpecialPlan, false),
+            groups = groups
         )
     }
+
+    /** 高峰标签：数字码 1/2 转为早/晚高峰，0 视为无标签，其余按规则映射出的文本原样展示 */
+    private fun resolvePeakLabel(raw: String?): String? = when (val v = raw?.trim().orEmpty()) {
+        "", "0", "null" -> null
+        "1" -> "早高峰"
+        "2" -> "晚高峰"
+        else -> v
+    }
+
+    /** 班次状态：兼容枚举名与数字码（1 已过 / 2 当前 / 3 未到） */
+    private fun parseDepartureStatus(raw: String?): TimetableDepartureStatus =
+        when (raw?.trim()?.uppercase().orEmpty()) {
+            "1", "PAST", "HIS", "HISTORY" -> TimetableDepartureStatus.PAST
+            "2", "CURRENT", "NOW" -> TimetableDepartureStatus.CURRENT
+            "3", "UPCOMING", "FUTURE", "PRO" -> TimetableDepartureStatus.UPCOMING
+            else -> TimetableDepartureStatus.UPCOMING
+        }
 
     override suspend fun getNotices(city: TransitCity): List<TransitNotice> {
         val (cfg, inspection) = requireRule()
@@ -742,7 +834,45 @@ class RuleBasedTransitProvider(
                 wgsLng = wgsLng,
                 physicalStId = f.readStringOrNull(mapping.physicalStId),
                 namesakeStId = f.readStringOrNull(mapping.namesakeStId),
-                statusNote = f.readStringOrNull(mapping.statusNote)
+                statusNote = f.readStringOrNull(mapping.statusNote),
+                polylineIndex = f.readIntOrNull(mapping.polylineIndex ?: mapping.niheIndex)
+            )
+        }
+    }
+
+    /** 拟合轨迹：按 `coordSystem.response` 换算为 WGS-84，丢弃空坐标点 */
+    private fun mapPolyline(
+        root: JsonElement,
+        mapping: PolylineMapping?,
+        responseCoordSystem: CoordSystemType,
+        scope: RuleMapScope
+    ): List<GeoPoint> {
+        if (mapping == null) return emptyList()
+        val pointScope = scope.enter(root, mapping.vars)
+        return RuleJsonPath.selectAll(root, mapping.itemsPath, RuleValidator.MAX_ITEMS).mapNotNull { el ->
+            val f = pointScope.on(el)
+            val rawLat = f.readDouble(mapping.lat, 0.0)
+            val rawLng = f.readDouble(mapping.lng, 0.0)
+            if (rawLat == 0.0 && rawLng == 0.0) return@mapNotNull null
+            val (wgsLat, wgsLng) = fromResponseCoords(rawLat, rawLng, responseCoordSystem)
+            GeoPoint(lat = wgsLat, lng = wgsLng)
+        }
+    }
+
+    /** 站间路况：每项对应轨迹上相邻两个点之间的路段，按数组下标对齐 */
+    private fun mapTrafficSegments(
+        root: JsonElement,
+        mapping: TrafficSegmentsMapping?,
+        scope: RuleMapScope
+    ): List<TrafficSegment> {
+        if (mapping == null) return emptyList()
+        val segmentScope = scope.enter(root, mapping.vars)
+        val levelRule = mapping.congestionLevel ?: mapping.congestionColor
+        return RuleJsonPath.selectAll(root, mapping.itemsPath, RuleValidator.MAX_ITEMS).map { el ->
+            val f = segmentScope.on(el)
+            TrafficSegment(
+                congestionLevel = f.readString(levelRule, "").trim().lowercase(),
+                speedMetersPerMin = f.readDoubleOrNull(mapping.speedMetersPerMin)
             )
         }
     }
@@ -802,6 +932,10 @@ class RuleBasedTransitProvider(
             val plate = sanitizeBusPlate(f.readString(mapping.plateOrFleetNo, ""))
             val busId = f.readString(mapping.busId, "").trim()
                 .ifBlank { plate.ifBlank { "bus-$order-$idx" } }
+            val rawAngle = f.readDoubleOrNull(mapping.angle)?.toFloat()?.let { a ->
+                val normalized = a % 360f
+                if (normalized < 0f) normalized + 360f else normalized
+            }
 
             val explicitProgress = f.readDoubleOrNull(mapping.segmentProgress)?.toFloat()
             val segmentProgress = when {
@@ -830,7 +964,9 @@ class RuleBasedTransitProvider(
                 distanceToTargetMeters = f.readIntOrNull(mapping.distanceToTargetMeters),
                 etaSeconds = f.readInt(mapping.etaSeconds, -1),
                 expectedArrivalTimeText = f.readStringOrNull(mapping.expectedArrivalTimeText),
-                nextStopName = f.readStringOrNull(mapping.nextStopName)
+                nextStopName = f.readStringOrNull(mapping.nextStopName),
+                angle = rawAngle,
+                polylineIndex = f.readIntOrNull(mapping.polylineIndex ?: mapping.nihePointIndex)
             )
         }
     }
@@ -873,6 +1009,7 @@ class RuleBasedTransitProvider(
                         targetStopId = lf.readString(lm.targetStopId, stopId),
                         targetStopName = lf.readString(lm.targetStopName, name),
                         statusText = lf.readString(lm.statusText, ""),
+                        statusDetail = lf.readString(lm.statusDetail, ""),
                         preArrivalTime = lf.readStringOrNull(lm.preArrivalTime),
                         approachingBuses = approaching
                     )
@@ -944,7 +1081,7 @@ class RuleBasedTransitProvider(
         val normalized = StandardCityCatalog.normalize(city, applyStandardHot = false)
         return if (normalized.province.isBlank() || normalized.province == "其他") {
             normalized.copy(
-                province = ProvinceCityCatalog.inferProvince(normalized.cityName, normalized.mygolbsCityCode)
+                province = ProvinceCityCatalog.inferProvince(normalized.cityName, normalized.cityCode)
             )
         } else {
             normalized
@@ -957,11 +1094,102 @@ class RuleBasedTransitProvider(
 
     // ---- HTTP 安全沙箱执行 ----
 
+    /**
+     * 执行一条规则请求。规则声明了 `defaultRequest.warmupUrl` 时：
+     * 1. 首次请求前先 `GET warmupUrl` 预热会话（单飞，并发不重复预热）；
+     * 2. 请求收到 HTTP 200 但响应体不是合法 JSON 时，视为会话过期——重置预热状态、重新预热一次并重试当前请求。
+     */
     private suspend fun executeRuleRequest(
         cfg: CustomSourceConfig,
         doc: RuleDocument,
         request: RuleRequest,
         baseRequestVars: Map<String, String?>
+    ): JsonElement {
+        val hasWarmup = !doc.defaultRequest?.warmupUrl.isNullOrBlank()
+        if (hasWarmup) ensureWarmup(cfg, doc, baseRequestVars)
+        return try {
+            executeRuleRequestOnce(cfg, doc, request, baseRequestVars, allowNonJson = hasWarmup)
+        } catch (e: NonJsonBodyException) {
+            // 会话过期：清掉预热标记后重新预热（其他协程若已重做则复用），再重试一次当前请求
+            warmedDoc = null
+            ensureWarmup(cfg, doc, baseRequestVars)
+            executeRuleRequestOnce(cfg, doc, request, baseRequestVars, allowNonJson = false)
+        }
+    }
+
+    /** 按规则摘要单飞预热会话：已预热直接返回；并发到达时只有一个协程真正发 GET */
+    private suspend fun ensureWarmup(
+        cfg: CustomSourceConfig,
+        doc: RuleDocument,
+        vars: Map<String, String?>
+    ) {
+        val template = doc.defaultRequest?.warmupUrl?.trim().orEmpty()
+        if (template.isEmpty() || warmedDoc === doc) return
+        warmupLock.withLock {
+            if (warmedDoc === doc) return
+            performWarmup(cfg, doc, template, vars)
+            warmedDoc = doc
+        }
+    }
+
+    /** 执行一次会话预热 GET（不解析响应内容，Cookie 由客户端 HttpCookies 插件保存） */
+    private suspend fun performWarmup(
+        cfg: CustomSourceConfig,
+        doc: RuleDocument,
+        template: String,
+        vars: Map<String, String?>
+    ) {
+        val renderedUrl = RuleTemplate.render(template, vars).trim()
+        val parsedUrl = try {
+            Url(renderedUrl)
+        } catch (e: Exception) {
+            throw IOException("规则预热的请求地址非法：${e.message}", e)
+        }
+        RuleValidator.assertRuntimeUrlAllowed(parsedUrl, cfg.approvedHosts)
+        val safeTarget = safeUrl(parsedUrl)
+        val effectiveTimeout = doc.timeoutMs.coerceIn(RuleDocument.MIN_TIMEOUT_MS, RuleDocument.MAX_TIMEOUT_MS)
+        val builder = HttpRequestBuilder().apply {
+            url(parsedUrl)
+            method = HttpMethod.Get
+            timeout { requestTimeoutMillis = effectiveTimeout }
+            for ((k, v) in doc.defaultHeaders) {
+                val rendered = RuleTemplate.render(v, vars)
+                if (rendered.isNotEmpty()) header(k, rendered)
+            }
+        }
+        try {
+            httpClient.prepareRequest(builder).execute { response ->
+                val code = response.status.value
+                if (code in 300..399) {
+                    throw IOException("安全拦截：本地规则数据源不允许重定向（HTTP $code，$safeTarget）")
+                }
+                if (code !in 200..299) {
+                    throw IOException("规则数据源会话预热返回 HTTP $code（$safeTarget）")
+                }
+                val declaredLen = response.contentLength()
+                if (declaredLen != null && declaredLen > RuleValidator.MAX_RESPONSE_BYTES) {
+                    throw IOException(
+                        "规则数据源响应体超过 ${RuleValidator.MAX_RESPONSE_BYTES / (1024 * 1024)} MB 上限（$safeTarget）"
+                    )
+                }
+                readBoundedUtf8(response.bodyAsChannel(), RuleValidator.MAX_RESPONSE_BYTES, safeTarget)
+            }
+        } catch (ce: CancellationException) {
+            currentCoroutineContext().ensureActive()
+            throw IOException("规则数据源会话预热被取消（$safeTarget）")
+        } catch (ioe: IOException) {
+            throw ioe
+        } catch (e: Exception) {
+            throw NetworkErrors.sanitize(e, safeTarget)
+        }
+    }
+
+    private suspend fun executeRuleRequestOnce(
+        cfg: CustomSourceConfig,
+        doc: RuleDocument,
+        request: RuleRequest,
+        baseRequestVars: Map<String, String?>,
+        allowNonJson: Boolean
     ): JsonElement {
         val vars = withComputedVars(request, baseRequestVars)
         val renderedUrl = appendQuery(RuleTemplate.render(request.url, vars).trim(), encodePairs(request.query, vars))
@@ -1042,7 +1270,15 @@ class RuleBasedTransitProvider(
         var root = try {
             RuleValidator.ruleJson.parseToJsonElement(text)
         } catch (e: Exception) {
-            throw IOException("规则数据源响应不是合法 JSON（$safeTarget）：${e.message}", e)
+            val message = "规则数据源响应不是合法 JSON（$safeTarget）：${e.message}"
+            if (allowNonJson) throw NonJsonBodyException(safeTarget, message, e)
+            throw IOException(message, e)
+        }
+        // parseToJsonElement 是宽松解析：纯文本会变成 JSON 字符串字面量；数据接口响应应是对象或数组
+        if (root !is JsonObject && root !is JsonArray) {
+            val message = "规则数据源响应不是合法 JSON（$safeTarget）：响应体不是 JSON 对象或数组"
+            if (allowNonJson) throw NonJsonBodyException(safeTarget, message, null)
+            throw IOException(message)
         }
 
         request.successCheck?.let { check ->
@@ -1167,7 +1403,7 @@ class RuleBasedTransitProvider(
         if (city != null) {
             put("city.cityId", city.cityId)
             put("city.cityName", city.cityName)
-            put("city.adcode", city.mygolbsCityCode)
+            put("city.adcode", city.cityCode)
             put("city.province", city.province)
         }
     }

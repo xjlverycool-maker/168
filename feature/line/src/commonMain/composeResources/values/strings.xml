@@ -35,6 +35,14 @@
     <string name="line_timetable_segment_count">%1$s 班</string>
     <string name="line_timetable_no_departures">该时段暂无班次</string>
     <string name="line_timetable_other_period">其他时段</string>
+    <string name="line_timetable_tab_today">今日预测</string>
+    <string name="line_timetable_tab_history">历史班次</string>
+    <string name="line_timetable_day_yesterday">昨天</string>
+    <string name="line_timetable_day_before_yesterday">前天</string>
+    <string name="line_timetable_rush_morning">早高峰</string>
+    <string name="line_timetable_rush_evening">晚高峰</string>
+    <string name="line_timetable_empty_forecast">受路况、发车计划、运营情况等因素影响\n该线路暂时无法提供发车时间预测服务</string>
+    <string name="line_timetable_empty_history">小车暂时没有收录该线路的历史数据</string>
     <string name="line_detail_loading">正在连接实时公交数据…</string>
     <string name="line_detail_error">未获取到该线路信息</string>
     <string name="line_detail_reminder">定时提醒</string>
@@ -115,4 +123,15 @@
     <string name="line_station_expand_card">展开卡片</string>
     <string name="line_rail_condition">响应</string>
     <string name="line_rail_arrived">到站</string>
+    <string name="line_detail_view_stops">站表</string>
+    <string name="line_detail_view_track">轨迹</string>
+    <string name="line_detail_track_center">居中当前候车站</string>
+    <string name="line_detail_track_canvas_desc">线路轨迹与在途车辆位置</string>
+    <string name="line_track_start">起点</string>
+    <string name="line_track_end">终点</string>
+    <string name="line_timetable_grouped_next">下一班预计 %1$s 发车</string>
+    <string name="line_timetable_grouped_planned">计划时刻表</string>
+    <string name="line_timetable_grouped_estimated">历史推算，仅供参考</string>
+    <string name="line_timetable_grouped_count">共 %1$d 班</string>
+    <string name="line_timetable_note_title">班次说明</string>
 </resources>

@@ -11,8 +11,8 @@ import kotlinx.serialization.encoding.Encoder
 /**
  * 数据源标识。
  *
- * Trackr 不内置任何第三方实时公交数据源，只有「用户自行接入」这一种（见 [CustomSourceConfig]）。
- * 旧版本存下来的其他数据源名读出来一律当作 [CUSTOM]。
+ * Trackr 不内置任何第三方数据源，只剩用户自行接入（见 [CustomSourceConfig]）：
+ * 标准 Trackr 协议服务与本地声明式 JSON 规则。历史数据里的其它标识都归一为 [CUSTOM]。
  */
 @Serializable(with = DataSourceTypeSerializer::class)
 enum class DataSourceType(val displayName: String) {
@@ -56,7 +56,7 @@ internal object EngineModeSerializer : KSerializer<EngineMode> {
 }
 
 /**
- * 用户自行接入数据源的工作模式：
+ * 数据源模式：
  * - [PROTOCOL_V1]：连接用户自己部署的、实现了 Trackr 数据源协议 v1（docs/provider-api.md）的服务
  * - [LOCAL_RULE]：导入本地声明式 JSON 规则（docs/rule-schema-v1.md），由客户端直接解释请求与字段映射
  */
@@ -180,7 +180,7 @@ data class SavedRule(
  * 城市实体
  *
  * @param cityId 数据源自己的城市 ID（由用户接入的数据源定义）
- * @param mygolbsCityCode 6 位国标行政区划码。字段名沿用旧版本，保证已存的城市、收藏数据能照常读出
+ * @param cityCode 6 位国标行政区划码（旧版本字段名在读取时做兼容归一）
  * @param parentCity 上级地级市（如「北流」→「玉林」），用于县级城市的层级展示与定位校验
  */
 @Serializable
@@ -190,7 +190,7 @@ data class TransitCity(
     val pinyin: String = "",
     val supportSubway: Boolean = false,
     val isHot: Boolean = false,
-    val mygolbsCityCode: String? = null,
+    val cityCode: String? = null,
     val province: String = "",
     val parentCity: String? = null,
     /** 城市图标地址（规则里单独声明图片域名后才会有值） */
@@ -215,7 +215,7 @@ data class TransitCity(
     val uniqueKey: String
         get() = when {
             cityId.isNotBlank() -> "id_${cityId}_$cityName"
-            !mygolbsCityCode.isNullOrBlank() -> "code_${mygolbsCityCode}_$cityName"
+            !cityCode.isNullOrBlank() -> "code_${cityCode}_$cityName"
             else -> "name_$cityName"
         }
 
@@ -239,8 +239,8 @@ data class TransitCity(
         }
 
         // 3. 名称一致且双方都有省份时，省份不能冲突（防止跨省同名县区误匹配）
-        val selfProv = province.ifBlank { ProvinceCityCatalog.inferProvince(cityName, mygolbsCityCode) }
-        val otherProv = other.province.ifBlank { ProvinceCityCatalog.inferProvince(other.cityName, other.mygolbsCityCode) }
+        val selfProv = province.ifBlank { ProvinceCityCatalog.inferProvince(cityName, cityCode) }
+        val otherProv = other.province.ifBlank { ProvinceCityCatalog.inferProvince(other.cityName, other.cityCode) }
         if (selfProv.isNotBlank() && otherProv.isNotBlank() && selfProv != "其他" && otherProv != "其他") {
             return selfProv == otherProv
         }
@@ -276,8 +276,8 @@ data class BusLineDirection(
     val lastTime: String = "",
     val price: String = "",
     val source: DataSourceType = DataSourceType.CUSTOM,
-    val mygolbsCityCode: String = "",
-    val mygolbsCityName: String = ""
+    val cityCode: String = "",
+    val displayCityName: String = ""
 )
 
 /**
@@ -296,6 +296,60 @@ data class BusLineSummary(
 }
 
 /**
+ * 线路经过的地铁换乘信息（由规则字段映射得到）。
+ */
+@Serializable
+data class MetroTransfer(
+    val name: String,
+    val colorHex: String = "",
+    val lineId: String = "",
+    val destName: String = "",
+    val stationName: String = ""
+) {
+    val shortName: String
+        get() = name.replace("地铁", "").replace(" ", "").trim().ifBlank { name }
+}
+
+/** 把上游各种写法的线路色归一成 `RRGGBB`（不带 `#`）；解析不出来返回空串。 */
+fun normalizeMetroColor(raw: String): String {
+    val text = raw.trim().removePrefix("#")
+    if (text.isEmpty()) return ""
+    if (text.contains(',')) {
+        val parts = text.split(',').map { it.trim().toIntOrNull() }
+        if (parts.size < 3 || parts.any { it == null }) return ""
+        val r = parts[0] ?: return ""
+        val g = parts[1] ?: return ""
+        val b = parts[2] ?: return ""
+        if (r !in 0..255 || g !in 0..255 || b !in 0..255) return ""
+        return hex2(r) + hex2(g) + hex2(b)
+    }
+    return when (text.length) {
+        6 -> if (text.all { it.isHexDigit() }) text.uppercase() else ""
+        8 -> if (text.all { it.isHexDigit() }) text.takeLast(6).uppercase() else ""
+        3 -> if (text.all { it.isHexDigit() }) text.map { "$it$it" }.joinToString("").uppercase() else ""
+        else -> ""
+    }
+}
+
+private fun Char.isHexDigit(): Boolean = this in '0'..'9' || this in 'a'..'f' || this in 'A'..'F'
+
+private fun hex2(value: Int): String = value.toString(16).padStart(2, '0').uppercase()
+
+/** 仅剔除无法提供实时在途数据的地铁线，保留「地铁接驳专线」这类公交接驳线。 */
+fun isSubwayLineName(name: String): Boolean {
+    val normalized = name
+        .replace(" ", "")
+        .replace("\u3000", "")
+        .substringBefore('(')
+        .substringBefore('（')
+        .trim()
+    if (normalized.isBlank()) return false
+    if (listOf("接驳", "专线", "公交", "巴士", "快线", "环线", "班车", "社区", "高峰").any { normalized.contains(it) }) return false
+    return Regex("""^(?:地铁|轨道交通)[A-Za-z]?\d+号线$""").matches(normalized) ||
+        Regex("""^[A-Za-z]?\d+号线$""").matches(normalized)
+}
+
+/**
  * 线路上的站点实体
  */
 @Serializable
@@ -308,8 +362,15 @@ data class BusStop(
     val physicalStId: String? = null,
     val namesakeStId: String? = null,
     val statusNote: String? = null, // 如“响应式停靠”、“临时不停靠”
-    val metroTransfers: List<String> = emptyList()
-)
+    val isSuspended: Boolean = false,
+    val metroTransfers: List<String> = emptyList(),
+    /** 站点在拟合轨迹（[BusLineDetail.polyline]）上的落点下标；null = 数据源未提供或未拟合 */
+    val polylineIndex: Int? = null
+) {
+    companion object {
+        const val SUSPENDED_NOTE: String = "该站不停靠"
+    }
+}
 
 /**
  * 实时在途公交车实体
@@ -332,7 +393,11 @@ data class LiveBus(
     val distanceToTargetMeters: Int? = null,
     val etaSeconds: Int = -1,
     val expectedArrivalTimeText: String? = null, // 如 "21:03"
-    val nextStopName: String? = null
+    val nextStopName: String? = null,
+    /** 车头朝向角（度，0 = 正北，顺时针）；null = 数据源未提供 */
+    val angle: Float? = null,
+    /** 车辆在拟合轨迹（[BusLineDetail.polyline]）上的落点下标；null = 数据源未提供 */
+    val polylineIndex: Int? = null
 ) {
     /**
      * 过滤系统内部机器哈希（如 40 位 SHA-1）后的友好展示名称
@@ -397,7 +462,23 @@ data class BusLineDetail(
     val statusDescription: String = "",
     val nextDepartureFromStart: String? = null,
     val targetOrder: Int = 0,
-    val updatedAtMillis: Long = defaultNowMillis()
+    val updatedAtMillis: Long = defaultNowMillis(),
+    /** 线路拟合轨迹（已按规则坐标系换算为 WGS-84）；空 = 数据源未提供 */
+    val polyline: List<GeoPoint> = emptyList(),
+    /** 相邻轨迹点（即相邻站点间路段）的路况；空 = 数据源未提供 */
+    val trafficSegments: List<TrafficSegment> = emptyList()
+)
+
+/**
+ * 站间路况（对应拟合轨迹上相邻两个落点之间的路段，按下标对应）
+ *
+ * @param congestionLevel 拥堵等级：`green`（畅通）/ `orange`（缓行）/ `red`（拥堵）；空串 = 未知
+ * @param speedMetersPerMin 路段平均速度（米/分钟）；null = 数据源未提供
+ */
+@Serializable
+data class TrafficSegment(
+    val congestionLevel: String = "",
+    val speedMetersPerMin: Double? = null
 )
 
 /**
@@ -410,6 +491,8 @@ data class NearbyStopLineStatus(
     val targetStopId: String,
     val targetStopName: String,
     val statusText: String = "",
+    /** 状态文字的第二行（`nextOperationTimeDesc`，如「末班 19:30」）；没有时为空串 */
+    val statusDetail: String = "",
     val preArrivalTime: String? = null,
     val approachingBuses: List<LiveBus> = emptyList()
 )
@@ -429,7 +512,10 @@ data class NearbyStop(
     val isSubway: Boolean = false,
     val lines: List<NearbyStopLineStatus> = emptyList(),
     val subwayLineNames: List<String> = emptyList(),
-    val source: DataSourceType = DataSourceType.CUSTOM
+    val metroTransfers: List<MetroTransfer> = emptyList(),
+    val source: DataSourceType = DataSourceType.CUSTOM,
+    /** 同名站台数量（部分数据源没有站台 id，按站表坐标聚类算）：首页显示「N 个同名站台」 */
+    val platformCount: Int = 1
 )
 
 /**
@@ -464,6 +550,8 @@ data class TransitSearchResult(
 
 /**
  * 发车时刻表时段分块
+ *
+ * @param rushType 高峰标记：1 早高峰，2 晚高峰，0/其他 普通时段；不支持的来源保持 0
  */
 @Serializable
 data class TimetableSegment(
@@ -471,7 +559,17 @@ data class TimetableSegment(
     val toTime: String,
     val intervalMinutes: Int = -1,
     val intervalTips: String = "",
-    val departures: List<String> = emptyList()
+    val departures: List<String> = emptyList(),
+    val rushType: Int = 0
+)
+
+/**
+ * 时刻表提示标签（scheduleTags，如「首班车」「末班车」的补充说明）
+ */
+@Serializable
+data class TimetableScheduleTag(
+    val name: String = "",
+    val tip: String = ""
 )
 
 /**
@@ -484,7 +582,64 @@ data class TimetableSummary(
 )
 
 /**
- * 始发站发车时刻表（含今日预测与昨日实际班次回落）
+ * 时刻表分组中的单个班次
+ *
+ * @param time 发车时刻（HH:mm 文本，按数据源原文展示）
+ * @param status 相对当前时间的状态：已过 / 当前 / 未到
+ * @param isCancelled 是否停发（UI 用删除线 + [badgeText] 标签展示）
+ * @param badgeText 班次徽标文案（如「停发」「调整」）；null = 无
+ * @param noteDetail 班次备注详情（点击班次弹出提示）；null = 无
+ */
+@Serializable
+data class TimetableDeparture(
+    val time: String,
+    val status: TimetableDepartureStatus = TimetableDepartureStatus.UPCOMING,
+    val isCancelled: Boolean = false,
+    val badgeText: String? = null,
+    val noteDetail: String? = null
+)
+
+/** 班次相对当前时间的状态 */
+@Serializable
+enum class TimetableDepartureStatus {
+    PAST,
+    CURRENT,
+    UPCOMING
+}
+
+/**
+ * 时刻表分组（如「工作日」「节假日」，或按高峰/平峰划分）
+ *
+ * @param title 分组标题
+ * @param peakLabel 高峰标签文案（如「早高峰」「晚高峰」）；null = 不是高峰分组
+ * @param isCurrentGroup 是否为当前所处分组（UI 默认展开并高亮）
+ * @param departures 该分组下的班次列表
+ */
+@Serializable
+data class TimetableGroup(
+    val title: String,
+    val peakLabel: String? = null,
+    val isCurrentGroup: Boolean = false,
+    val departures: List<TimetableDeparture> = emptyList()
+)
+
+/**
+ * 始发站发车时刻表（含今日预测、历史班次回落与分时段明细）
+ *
+ * @param todayDepartures 今日预测（或当前主表）的发车时刻
+ * @param yesterdayDepartures 昨日实际发车时刻（回落 / 历史班次「昨天」）
+ * @param segments 今日预测的分时段明细
+ * @param nextDeparture / nextDepartureSource 下一班时刻及来源标签
+ * @param yesterdaySegments 历史班次「昨天」的分时段明细
+ * @param beforeYesterdayDepartures / beforeYesterdaySegments 历史班次「前天」
+ * @param scheduleTags 班次补充提示标签
+ * @param predictionTips 今日预测的说明文案
+ * @param timeTableType 原始 timeTableType（3 表示带 currX/currY 与每班间隔提示的结构）
+ * @param currentSegmentIndex / currentDepartureIndex 当前班次在时段/班次中的下标（-1 表示无）
+ * @param historyDepDesc 历史班次页的免责说明
+ * @param nextDepartureTime 规则分组时刻表给出的下一班预计发车时刻；null = 未提供
+ * @param isPlannedSchedule 是否为计划时刻表（true = 计划时刻，false = 历史推算仅供参考）
+ * @param groups 分组时刻表（规则声明 `endpoints.timetable.groups` 且返回数据时非空）
  */
 @Serializable
 data class LineTimetable(
@@ -496,8 +651,33 @@ data class LineTimetable(
     val yesterdayDepartures: List<String> = emptyList(),
     val segments: List<TimetableSegment> = emptyList(),
     val summaries: List<TimetableSummary> = emptyList(),
-    val depDesc: String = ""
-)
+    val depDesc: String = "",
+    val yesterdaySegments: List<TimetableSegment> = emptyList(),
+    val beforeYesterdayDepartures: List<String> = emptyList(),
+    val beforeYesterdaySegments: List<TimetableSegment> = emptyList(),
+    val scheduleTags: List<TimetableScheduleTag> = emptyList(),
+    val predictionTips: String = "",
+    val timeTableType: Int = 0,
+    val currentSegmentIndex: Int = -1,
+    val currentDepartureIndex: Int = -1,
+    val historyDepDesc: String = "",
+    val nextDepartureTime: String? = null,
+    val isPlannedSchedule: Boolean = false,
+    val groups: List<TimetableGroup> = emptyList()
+) {
+    /** 是否有分组时刻表数据（规则分组时刻表 UI 的判定依据） */
+    val hasGroupedSchedule: Boolean
+        get() = groups.isNotEmpty()
+    /** 是否展示「今日预测 / 历史班次」双页签（新版时刻表结构；老数据源保持原版式） */
+    val hasForecastHistoryTabs: Boolean
+        get() = predictionTips.isNotEmpty() || timeTableType != 0 ||
+            yesterdaySegments.isNotEmpty() || beforeYesterdaySegments.isNotEmpty() ||
+            beforeYesterdayDepartures.isNotEmpty()
+
+    /** 是否有今日预测班次（用于空态判断，不把昨日回落当成今日数据） */
+    val hasTodayForecast: Boolean
+        get() = todayDepartures.isNotEmpty() || segments.any { it.departures.isNotEmpty() }
+}
 
 /**
  * 数据源公告（首页的公告入口，来自规则的可选 notice 端点）。
@@ -556,7 +736,7 @@ data class FavoriteStationLine(
     val wgsLat: Double = 0.0,
     val wgsLng: Double = 0.0,
     val source: DataSourceType = DataSourceType.CUSTOM,
-    val mygolbsCityCode: String = "",
+    val cityCode: String = "",
     val addedAtMillis: Long = defaultNowMillis()
 )
 
