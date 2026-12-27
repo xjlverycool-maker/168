@@ -222,6 +222,18 @@ class MetroViewModelTest {
     }
 
     @Test
+    fun initialCityCode_legacyAreaCode_matchesCity() = runTest(main.dispatcher) {
+        repo.networkResults["1100"] = Result.success(testNetwork("010", "北京市"))
+        val vm = MetroViewModel(repo, settings, cityRepo, realtime, initialCityCode = "010")
+        testScheduler.advanceUntilIdle()
+        val state = vm.uiState.value
+        assertEquals("010", state.selectedCity?.cityCode)
+        assertEquals("北京市", state.network?.cityName)
+        assertEquals(listOf("010"), repo.networkCities)
+        assertNull(state.error)
+    }
+
+    @Test
     fun initialCityCode_notInMetroCities_showsErrorWithoutNetworkCall() = runTest(main.dispatcher) {
         val vm = MetroViewModel(repo, settings, cityRepo, realtime, initialCityCode = "034")
         testScheduler.advanceUntilIdle()

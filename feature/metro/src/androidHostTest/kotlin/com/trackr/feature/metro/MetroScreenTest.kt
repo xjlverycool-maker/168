@@ -3,6 +3,8 @@ package com.trackr.feature.metro
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
@@ -15,6 +17,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
+import androidx.compose.ui.unit.dp
 import com.trackr.core.designsystem.theme.TrackrTheme
 import com.trackr.core.domain.metro.MetroRoutePlanner
 import com.trackr.core.model.BusLineDirection
@@ -195,7 +198,7 @@ class MetroScreenTest {
     }
 
     @Test
-    fun mapFloatingToolbar_collapsesWhileBrowsingMap_keepsCoreButton_andExpandsOnTap() {
+    fun mapControls_stayVisibleAtBottomEnd_whileBrowsingMap() {
         render(
             MetroUiState(
                 cities = defaultMetroCities(),
@@ -203,24 +206,69 @@ class MetroScreenTest {
                 network = testNetwork(),
             )
         )
-        rule.onNodeWithTag("metro_toolbar_expanded").assertExists()
+        // 紧凑控件组固定在右下角，且不遮挡右侧整片线路
+        val map = rule.onNodeWithTag("metro_map").fetchSemanticsNode().boundsInRoot
+        val controls = rule.onNodeWithTag("metro_toolbar_expanded").fetchSemanticsNode().boundsInRoot
+        assertTrue(controls.right <= map.right)
+        assertTrue(controls.bottom <= map.bottom)
+        assertTrue(controls.right > map.left + map.width * 0.75f)
+        assertTrue(controls.width <= with(rule.density) { 48.dp.toPx() })
 
-        // 拖动线路图：关联按钮收起，只保留核心操作，避免遮挡线路
+        // 拖动线路图后按钮仍然可见（不再折叠收起）
         rule.onNodeWithTag("metro_map").performTouchInput {
             swipe(start = center, end = center + Offset(140f, 0f), durationMillis = 200)
         }
         rule.waitForIdle()
-        rule.onNodeWithTag("metro_toolbar_collapsed").assertExists()
-        rule.onNodeWithTag("metro_map_control_核心操作").assertIsDisplayed()
-        rule.onNodeWithTag("metro_map_control_放大").assertDoesNotExist()
-        rule.onNodeWithTag("metro_map_control_缩小").assertDoesNotExist()
-
-        // 轻点线路图后重新展开（画布带 onDoubleTap，单击要等双击超时 300ms 后才回调）
-        rule.onNodeWithTag("metro_map").performTouchInput { click(center) }
-        rule.mainClock.advanceTimeBy(500)
-        rule.waitForIdle()
-        rule.onNodeWithTag("metro_toolbar_expanded").assertExists()
         rule.onNodeWithTag("metro_map_control_放大").assertIsDisplayed()
+        rule.onNodeWithTag("metro_map_control_缩小").assertIsDisplayed()
+        rule.onNodeWithTag("metro_map_control_核心操作").assertIsDisplayed()
+    }
+
+    @Test
+    fun mapControls_disableZoomButtonsAtMinAndMaxExtremes() {
+        render(
+            MetroUiState(
+                cities = defaultMetroCities(),
+                selectedCity = defaultMetroCities().first(),
+                network = testNetwork(),
+            )
+        )
+        // 初始 1x：缩小已不可点
+        rule.onNodeWithTag("metro_map_control_缩小").assertIsNotEnabled()
+        rule.onNodeWithTag("metro_map_control_放大").assertIsEnabled()
+
+        // 1.4^6 > 6x，连续放大到上限后放大按钮自动置灰
+        repeat(6) { rule.onNodeWithTag("metro_map_control_放大").performClick() }
+        rule.waitForIdle()
+        rule.onNodeWithTag("metro_map_control_放大").assertIsNotEnabled()
+        rule.onNodeWithTag("metro_map_control_缩小").assertIsEnabled()
+
+        // 连续缩小回 1x 后缩小按钮置灰
+        repeat(7) { rule.onNodeWithTag("metro_map_control_缩小").performClick() }
+        rule.waitForIdle()
+        rule.onNodeWithTag("metro_map_control_缩小").assertIsNotEnabled()
+        rule.onNodeWithTag("metro_map_control_放大").assertIsEnabled()
+    }
+
+    @Test
+    fun mapControls_moveAboveStationCard_andShowLocateAction() {
+        render(
+            MetroUiState(
+                cities = defaultMetroCities(),
+                selectedCity = defaultMetroCities().first(),
+                network = testNetwork(),
+                selectedStationName = "B",
+            )
+        )
+        rule.mainClock.advanceTimeBy(1000)
+        rule.waitForIdle()
+        val card = rule.onNodeWithTag("metro_station_card").fetchSemanticsNode().boundsInRoot
+        val controls = rule.onNodeWithTag("metro_toolbar_expanded").fetchSemanticsNode().boundsInRoot
+        assertTrue(
+            "controls bottom ${controls.bottom} should be above card top ${card.top}",
+            controls.bottom <= card.top
+        )
+        rule.onNodeWithContentDescription("定位所选站点").assertIsDisplayed()
     }
 
     @Test
@@ -241,6 +289,71 @@ class MetroScreenTest {
         // 工具栏只操作画布缩放/复位，不冒泡成选站等业务事件
         assertTrue(events.isEmpty())
         rule.onNodeWithTag("metro_toolbar_expanded").assertExists()
+    }
+
+    @Test
+    fun mapTap_stationSelectsStation_blankClosesCard() {
+        val events = mutableListOf<MetroEvent>()
+        render(
+            MetroUiState(
+                cities = defaultMetroCities(),
+                selectedCity = defaultMetroCities().first(),
+                network = testNetwork(),
+            ),
+            events
+        )
+        val map = rule.onNodeWithTag("metro_map").fetchSemanticsNode().boundsInRoot
+        val w = map.width
+        val h = map.height
+        val padding = with(rule.density) { MetroMapPadding.toPx() }
+        val fit = fitMetroBounds(testNetwork().bounds, w, h, padding)
+        // 点线路图上的 B 站
+        val posB = fit.toScreen(com.trackr.core.model.MetroPoint(1f, 0f), w, h, 1f, Offset.Zero)
+        rule.onNodeWithTag("metro_map").performTouchInput { click(posB) }
+        rule.mainClock.advanceTimeBy(500)
+        rule.waitForIdle()
+        assertEquals(MetroEvent.SelectStation("B"), events.last())
+
+        // 点空白处（右上角远离站点）关闭站点卡
+        rule.onNodeWithTag("metro_map").performTouchInput { click(Offset(w - 2f, 2f)) }
+        rule.mainClock.advanceTimeBy(500)
+        rule.waitForIdle()
+        assertEquals(MetroEvent.CloseStation, events.last())
+    }
+
+    @Test
+    fun mapTap_lineNameBadge_selectsLine() {
+        val events = mutableListOf<MetroEvent>()
+        val anchor = com.trackr.core.model.MetroPoint(1.5f, 1.5f)
+        val network = testNetwork().let { net ->
+            net.copy(
+                lines = net.lines.map { line ->
+                    if (line.name == "2号线") line.copy(labelPositions = listOf(anchor)) else line
+                }
+            )
+        }
+        render(
+            MetroUiState(
+                cities = defaultMetroCities(),
+                selectedCity = defaultMetroCities().first(),
+                network = network,
+            ),
+            events
+        )
+        val map = rule.onNodeWithTag("metro_map").fetchSemanticsNode().boundsInRoot
+        val w = map.width
+        val h = map.height
+        val padding = with(rule.density) { MetroMapPadding.toPx() }
+        val gap = with(rule.density) { 3.dp.toPx() }
+        val fit = fitMetroBounds(network.bounds, w, h, padding)
+        val anchorPos = fit.toScreen(anchor, w, h, 1f, Offset.Zero)
+        // lp 色块画在锚点上方；取色块底部内侧一点（远离任何站点）
+        rule.onNodeWithTag("metro_map").performTouchInput {
+            click(Offset(anchorPos.x + 1f, anchorPos.y - gap - 1f))
+        }
+        rule.mainClock.advanceTimeBy(500)
+        rule.waitForIdle()
+        assertEquals(MetroEvent.SelectLine("2号线"), events.last())
     }
 
     private fun com.trackr.core.model.MetroCity.codeName(): String = cityName

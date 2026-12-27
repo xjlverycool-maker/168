@@ -14,6 +14,7 @@ import com.trackr.core.model.MetroRoutePlan
 import com.trackr.core.model.MetroStation
 import com.trackr.core.model.NearbyStop
 import com.trackr.core.model.TransitCity
+import com.trackr.core.model.findByCityCode
 import com.trackr.core.model.findMetroCity
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -113,8 +114,9 @@ class MetroViewModel(
             result.fold(
                 onSuccess = { cities ->
                     val fixedCode = initialCityCode?.trim()?.takeIf { it.isNotEmpty() }
+                    // 城市列表点选传高德 adcode；外部入口可能传掌上公交 citycode（010/029/02901 等），统一按城市码查找
                     val selected = if (fixedCode != null) {
-                        cities.firstOrNull { it.cityCode == fixedCode }
+                        cities.findByCityCode(fixedCode)
                     } else {
                         cities.findMetroCity(settings.selectedCity.value)
                     }
@@ -125,7 +127,7 @@ class MetroViewModel(
                             isLoading = selected != null,
                             error = when {
                                 cities.isEmpty() -> "暂时没有可用的地铁城市"
-                                fixedCode != null && selected == null -> "地铁城市列表中没有行政码为 $fixedCode 的城市"
+                                fixedCode != null && selected == null -> "地铁城市列表中没有与 $fixedCode 匹配的城市"
                                 else -> null
                             },
                         )

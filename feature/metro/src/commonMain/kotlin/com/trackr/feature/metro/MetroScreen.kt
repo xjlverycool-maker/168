@@ -2,6 +2,8 @@
 
 package com.trackr.feature.metro
 
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -18,9 +20,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -33,13 +33,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FloatingToolbarDefaults
-import androidx.compose.material3.VerticalFloatingToolbar
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -61,10 +59,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -77,10 +78,10 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.zIndex
 import com.trackr.core.designsystem.resources.Res
 import com.trackr.core.designsystem.resources.ic_back
 import com.trackr.core.designsystem.resources.ic_my_location
@@ -262,13 +263,23 @@ private fun MetroContent(
             singleLine = true,
             shape = RoundedCornerShape(16.dp)
         )
+        var bottomCardHeightPx by remember { mutableIntStateOf(0) }
+        val density = LocalDensity.current
+        // 右下角地图控件随底部卡片（站点卡/换乘方案/错误条）高度平滑上移，避免遮挡
+        val controlsBottomClearance by animateDpAsState(
+            targetValue = with(density) { bottomCardHeightPx.toDp() } + 22.dp,
+            label = "metro_map_controls_bottom_clearance"
+        )
         Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
             MetroMapCanvas(
                 network = network,
                 selectedLineName = state.selectedLineName,
                 selectedStationName = state.selectedStationName,
                 resetKey = mapResetKey,
+                bottomClearance = controlsBottomClearance,
                 onStationClick = { onEvent(MetroEvent.SelectStation(it)) },
+                onLineClick = { onEvent(MetroEvent.SelectLine(it)) },
+                onBlankTap = { onEvent(MetroEvent.CloseStation) },
                 modifier = Modifier.fillMaxSize()
             )
             if (query.isNotBlank()) {
@@ -300,32 +311,36 @@ private fun MetroContent(
                 }
             }
             Column(
-                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(12.dp)
             ) {
-                val routeError = state.routeError
-                val routePlan = state.routePlan
-                if (routePlan != null) {
-                    MetroRouteCard(plan = routePlan, onSwap = { onEvent(MetroEvent.SwapEndpoints) }, onClose = { onEvent(MetroEvent.ClearRoute) })
-                } else if (routeError != null) {
-                    MetroRouteErrorCard(routeError, onClose = { onEvent(MetroEvent.ClearRoute) })
-                } else {
-                    state.selectedStation?.let { station ->
-                        MetroStationCard(
-                            station = station,
-                            lines = network.lines,
-                            origin = state.originStationName,
-                            destination = state.destinationStationName,
-                            nearbyStops = state.nearbyStops,
-                            nearbyCity = state.nearbyCity,
-                            isLoadingNearby = state.isLoadingNearby,
-                            nearbyError = state.nearbyError,
-                            onSetOrigin = { onEvent(MetroEvent.SetOrigin(station.name)) },
-                            onSetDestination = { onEvent(MetroEvent.SetDestination(station.name)) },
-                            onLoadNearby = { onEvent(MetroEvent.LoadNearbyStops) },
-                            onOpenStop = onOpenBusStop,
-                            onClose = { onEvent(MetroEvent.CloseStation) }
-                        )
+                Column(
+                    modifier = Modifier.fillMaxWidth().onSizeChanged { bottomCardHeightPx = it.height },
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    val routeError = state.routeError
+                    val routePlan = state.routePlan
+                    if (routePlan != null) {
+                        MetroRouteCard(plan = routePlan, onSwap = { onEvent(MetroEvent.SwapEndpoints) }, onClose = { onEvent(MetroEvent.ClearRoute) })
+                    } else if (routeError != null) {
+                        MetroRouteErrorCard(routeError, onClose = { onEvent(MetroEvent.ClearRoute) })
+                    } else {
+                        state.selectedStation?.let { station ->
+                            MetroStationCard(
+                                station = station,
+                                lines = network.lines,
+                                origin = state.originStationName,
+                                destination = state.destinationStationName,
+                                nearbyStops = state.nearbyStops,
+                                nearbyCity = state.nearbyCity,
+                                isLoadingNearby = state.isLoadingNearby,
+                                nearbyError = state.nearbyError,
+                                onSetOrigin = { onEvent(MetroEvent.SetOrigin(station.name)) },
+                                onSetDestination = { onEvent(MetroEvent.SetDestination(station.name)) },
+                                onLoadNearby = { onEvent(MetroEvent.LoadNearbyStops) },
+                                onOpenStop = onOpenBusStop,
+                                onClose = { onEvent(MetroEvent.CloseStation) }
+                            )
+                        }
                     }
                 }
             }
@@ -389,25 +404,33 @@ private fun MetroMapCanvas(
     selectedLineName: String?,
     selectedStationName: String?,
     resetKey: Int,
+    bottomClearance: Dp,
     onStationClick: (String) -> Unit,
+    onLineClick: (String) -> Unit,
+    onBlankTap: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val density = LocalDensity.current
     val textMeasurer = rememberTextMeasurer()
     var canvasSize by remember { mutableStateOf(IntSize.Zero) }
-    val selectedLine = network.line(selectedLineName)
-    val displayBounds = remember(network.cityCode, selectedLineName) { selectedLine?.bounds ?: network.bounds }
-    val fit = remember(displayBounds, canvasSize) {
-        fitMetroBounds(displayBounds, canvasSize.width.toFloat(), canvasSize.height.toFloat(), with(density) { 36.dp.toPx() })
+    // 使用过滤无效零点后的紧密包围盒，确保深圳/北京等全网严格居中铺满视口
+    val displayBounds = remember(network.cityCode, selectedLineName) {
+        computeTightMetroBounds(network, selectedLineName)
+    }
+    val mapPadding = with(density) { MetroMapPadding.toPx() }
+    val fit = remember(displayBounds, canvasSize, mapPadding) {
+        fitMetroBounds(
+            bounds = displayBounds,
+            width = canvasSize.width.toFloat(),
+            height = canvasSize.height.toFloat(),
+            padding = mapPadding,
+        )
     }
     var zoom by remember(network.cityCode, selectedLineName) { mutableFloatStateOf(1f) }
     var pan by remember(network.cityCode, selectedLineName) { mutableStateOf(Offset.Zero) }
-    // 方案 A：浏览线路图（拖动/双指缩放）时收起关联按钮，只保留 64dp 核心操作；点击/复位重新展开
-    var toolbarExpanded by rememberSaveable(network.cityCode, selectedLineName) { mutableStateOf(true) }
     LaunchedEffect(resetKey) {
         zoom = 1f
         pan = Offset.Zero
-        toolbarExpanded = true
     }
     val lineColors = remember(network) { network.lines.associate { it.name to metroColor(it.colorHex) } }
     val visibleStations = remember(network, selectedLineName) {
@@ -419,6 +442,42 @@ private fun MetroMapCanvas(
     val outline = MaterialTheme.colorScheme.outline
     val onSurface = MaterialTheme.colorScheme.onSurface
     val tapRadius = with(density) { 24.dp.toPx() }
+    val badgePadH = with(density) { 4.dp.toPx() }
+    val badgePadV = with(density) { 1.5f.dp.toPx() }
+    val badgeGap = with(density) { 3.dp.toPx() }
+    val labelGap = with(density) { 4.dp.toPx() }
+    val edgeMargin = with(density) { 8.dp.toPx() }
+    // 色块锚点可能落在包围盒外侧（如深圳 20 号线 `lp=0 460`、坪山云巴 `lp=3000 207`）：
+    // 统一把色块夹在画布安全区内，绘制与点击热区共用同一几何，避免边缘标签被截断
+    val badgeTopLeft: (Offset, Float, Float, Float, Float) -> Offset = { anchor, badgeW, badgeH, width, height ->
+        Offset(
+            x = anchor.x.coerceIn(edgeMargin, (width - badgeW - edgeMargin).coerceAtLeast(edgeMargin)),
+            y = (anchor.y - badgeH - badgeGap).coerceIn(edgeMargin, (height - badgeH - edgeMargin).coerceAtLeast(edgeMargin)),
+        )
+    }
+    val mapLabelStyle = remember(surface, onSurface) {
+        TextStyle(
+            color = onSurface,
+            fontSize = 9.sp,
+            fontWeight = FontWeight.Medium,
+            shadow = Shadow(color = surface, offset = Offset.Zero, blurRadius = 3f),
+        )
+    }
+    val routeNameStyle = remember { TextStyle(color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.SemiBold) }
+    // 站名按高德 subway `station-name` 的规则：默认全部出标签，再按方位与碰撞避让（选中站/换乘站优先）
+    val stationLabelLayouts = remember(network, selectedLineName, mapLabelStyle, textMeasurer) {
+        visibleStations.associate { it.name to textMeasurer.measure(it.name, mapLabelStyle, maxLines = 1) }
+    }
+    // 线路名色块来自高德 `lp`；无 lp 的线路不画，与 subway 组件一致
+    val lineNameLayouts = remember(network, routeNameStyle, textMeasurer) {
+        buildMap {
+            network.lines.forEach { line ->
+                if (line.labelPositions.isNotEmpty()) {
+                    put(line.name, textMeasurer.measure(line.name, routeNameStyle, maxLines = 1))
+                }
+            }
+        }
+    }
     val selectedStation = visibleStations.firstOrNull { it.name == selectedStationName }
     val zoomBy: (Float) -> Unit = { factor ->
         val next = (zoom * factor).coerceIn(1f, 6f)
@@ -437,7 +496,6 @@ private fun MetroMapCanvas(
     val resetMap: () -> Unit = {
         zoom = 1f
         pan = Offset.Zero
-        toolbarExpanded = true
     }
     val focusSelectedOrReset: () -> Unit = {
         val station = selectedStation
@@ -457,7 +515,26 @@ private fun MetroMapCanvas(
             zoom = 1f
             pan = Offset.Zero
         }
-        toolbarExpanded = true
+    }
+    // 线路名色块命中区（与 Canvas 绘制同一套几何）：选中线路时只保留该线色块
+    val lineNameBadgeRects: (Float, Float) -> List<Pair<String, Rect>> = { width, height ->
+        val rects = mutableListOf<Pair<String, Rect>>()
+        if (width > 0f && height > 0f) {
+            val currentFit = fitMetroBounds(displayBounds, width, height, mapPadding)
+            for (line in network.lines) {
+                if (selectedLineName != null && line.name != selectedLineName) continue
+                val layout = lineNameLayouts[line.name] ?: continue
+                for (anchorPoint in line.labelPositions) {
+                    val anchor = currentFit.toScreen(anchorPoint, width, height, zoom, pan)
+                    if (anchor.x < -80f || anchor.y < -40f || anchor.x > width + 20f || anchor.y > height + 40f) continue
+                    val badgeW = layout.size.width + badgePadH * 2
+                    val badgeH = layout.size.height + badgePadV * 2
+                    val topLeft = badgeTopLeft(anchor, badgeW, badgeH, width, height)
+                    rects += line.name to Rect(topLeft.x, topLeft.y, topLeft.x + badgeW, topLeft.y + badgeH)
+                }
+            }
+        }
+        rects
     }
     Box(
         modifier = modifier
@@ -477,7 +554,6 @@ private fun MetroMapCanvas(
                     val maxY = height * (newZoom - 1f) / 2f
                     zoom = newZoom
                     pan = Offset(proposed.x.coerceIn(-maxX, maxX), proposed.y.coerceIn(-maxY, maxY))
-                    toolbarExpanded = false
                 }
             }
             .pointerInput(network.cityCode, selectedLineName, visibleStations) {
@@ -485,25 +561,38 @@ private fun MetroMapCanvas(
                     onDoubleTap = {
                         zoom = 1f
                         pan = Offset.Zero
-                        toolbarExpanded = true
                     },
                     onTap = { tap ->
-                        toolbarExpanded = true
                         val width = canvasSize.width.toFloat()
                         val height = canvasSize.height.toFloat()
-                        var best: MetroStation? = null
-                        var bestDistance = Float.MAX_VALUE
-                        visibleStations.forEach { station ->
-                            val pos = fit.toScreen(station.point, width, height, zoom, pan)
-                            val dx = pos.x - tap.x
-                            val dy = pos.y - tap.y
-                            val distance = sqrt(dx * dx + dy * dy)
-                            if (distance <= tapRadius && distance < bestDistance) {
-                                bestDistance = distance
-                                best = station
+                        if (width > 0f && height > 0f) {
+                            // 用当前 canvasSize 现算 fit：pointerInput 只在城市/线路变化时重启，避免用到旧尺寸
+                            val fitNow = fitMetroBounds(displayBounds, width, height, mapPadding)
+                            // 命中顺序与绘制层序一致：线路名色块（最上层）→ 24dp 内最近站点 → 空白
+                            val badge = lineNameBadgeRects(width, height).firstOrNull { it.second.contains(tap) }
+                            if (badge != null) {
+                                onLineClick(badge.first)
+                                return@detectTapGestures
+                            }
+                            var best: MetroStation? = null
+                            var bestDistance = Float.MAX_VALUE
+                            for (station in visibleStations) {
+                                val pos = fitNow.toScreen(station.point, width, height, zoom, pan)
+                                val dx = pos.x - tap.x
+                                val dy = pos.y - tap.y
+                                val distance = sqrt(dx * dx + dy * dy)
+                                if (distance <= tapRadius && distance < bestDistance) {
+                                    bestDistance = distance
+                                    best = station
+                                }
+                            }
+                            val hitStation = best
+                            if (hitStation != null) {
+                                onStationClick(hitStation.name)
+                            } else {
+                                onBlankTap()
                             }
                         }
-                        best?.let { onStationClick(it.name) }
                     }
                 )
             }
@@ -511,115 +600,196 @@ private fun MetroMapCanvas(
         Canvas(Modifier.fillMaxSize()) {
             val width = size.width
             val height = size.height
-            val pad = 3.dp.toPx()
+            // 1) 线路：只画高德主折线 c（f 是分方向平行线，全画会重叠加粗）；选中线加粗，其余淡化
             network.lines.forEach { line ->
                 val highlighted = selectedLineName == null || line.name == selectedLineName
                 val color = lineColors.getValue(line.name).copy(alpha = if (highlighted) 1f else 0.16f)
                 val stroke = Stroke(
-                    width = (if (line.name == selectedLineName) 6.dp else 4.dp).toPx(),
+                    width = (if (line.name == selectedLineName) 5.dp else 3.dp).toPx(),
                     cap = StrokeCap.Round,
                     join = StrokeJoin.Round
                 )
                 line.tracks.forEach { track ->
-                    val path = Path()
-                    track.forEachIndexed { index, point ->
-                        val pos = fit.toScreen(point, width, height, zoom, pan)
-                        if (index == 0) path.moveTo(pos.x, pos.y) else path.lineTo(pos.x, pos.y)
+                    if (track.size >= 2) {
+                        val path = Path()
+                        track.forEachIndexed { index, point ->
+                            val pos = fit.toScreen(point, width, height, zoom, pan)
+                            if (index == 0) path.moveTo(pos.x, pos.y) else path.lineTo(pos.x, pos.y)
+                        }
+                        drawPath(path, color, style = stroke)
                     }
-                    drawPath(path, color, style = stroke)
                 }
             }
+            // 2) 站点：仿 subway colorful 主题——普通站白底圆 + 线路色描边，换乘站白底大圆 + 灰边
             visibleStations.forEach { station ->
                 val pos = fit.toScreen(station.point, width, height, zoom, pan)
                 if (pos.x < -40f || pos.y < -40f || pos.x > width + 40f || pos.y > height + 40f) return@forEach
                 val selected = station.name == selectedStationName
-                val radius = (if (selected) 7.dp else if (station.isTransfer) 5.5.dp else 4.dp).toPx()
-                if (station.isTransfer) {
-                    drawCircle(surface, radius + 2.dp.toPx(), pos)
-                    drawCircle(outline.copy(alpha = 0.8f), radius + 2.dp.toPx(), pos, style = Stroke(1.4.dp.toPx()))
+                val radius = if (station.isTransfer) {
+                    (if (selected) 6.dp else 4.5.dp).toPx()
                 } else {
-                    val dotColor = station.lines.firstOrNull()?.let { lineColors[it] } ?: outline
-                    drawCircle(if (selected) primary else dotColor, radius, pos)
+                    (if (selected) 5.dp else 3.dp).toPx()
+                }
+                if (station.isTransfer) {
+                    drawCircle(surface, radius, pos)
+                    drawCircle(if (selected) primary else outline, radius, pos, style = Stroke(1.6.dp.toPx()))
+                } else {
+                    val ring = if (selected) {
+                        primary
+                    } else {
+                        station.lines.firstOrNull()?.let { lineColors[it] } ?: outline
+                    }
+                    drawCircle(surface, radius, pos)
+                    drawCircle(ring, radius, pos, style = Stroke(1.6.dp.toPx()))
                 }
                 if (selected) {
-                    drawCircle(primary, radius + 4.dp.toPx(), pos, style = Stroke(2.dp.toPx()))
+                    drawCircle(primary, radius + 3.dp.toPx(), pos, style = Stroke(1.6.dp.toPx()))
                 }
             }
-
-            // 单线视图和高倍缩放时标站名，全网总览保持干净。
-            val showMiniNames = zoom >= 1.8f
-            val labelStations = when {
-                selectedLineName != null || showMiniNames -> visibleStations
-                else -> visibleStations.filter { it.name == selectedStationName }
+            // 3) 线路名色块（高德 lp：圆角矩形底 + 白字）；选中某线时只留该线色块
+            val badgeRects = mutableListOf<Rect>()
+            for (line in network.lines) {
+                if (selectedLineName != null && line.name != selectedLineName) continue
+                val layout = lineNameLayouts[line.name] ?: continue
+                val color = lineColors.getValue(line.name)
+                for (anchorPoint in line.labelPositions) {
+                    val anchor = fit.toScreen(anchorPoint, width, height, zoom, pan)
+                    if (anchor.x < -80f || anchor.y < -40f || anchor.x > width + 20f || anchor.y > height + 40f) continue
+                    val badgeW = layout.size.width + badgePadH * 2
+                    val badgeH = layout.size.height + badgePadV * 2
+                    val topLeft = badgeTopLeft(anchor, badgeW, badgeH, width, height)
+                    drawRoundRect(
+                        color = color,
+                        topLeft = topLeft,
+                        size = Size(badgeW, badgeH),
+                        cornerRadius = CornerRadius(3.dp.toPx())
+                    )
+                    drawText(layout, topLeft = Offset(topLeft.x + badgePadH, topLeft.y + badgePadV))
+                    badgeRects += Rect(topLeft.x, topLeft.y, topLeft.x + badgeW, topLeft.y + badgeH)
+                }
             }
-            val labelStyle = TextStyle(
-                color = onSurface,
-                fontSize = 9.sp,
-                fontWeight = FontWeight.Medium,
-            )
-            val occupied = mutableListOf<Rect>()
-            val labelGap = 2.dp.toPx()
-            labelStations.forEach { station ->
+            // 4) 站名：默认全量标注并避让，选中站/换乘站优先；方位取高德 `lg`，t=2 的站不显示
+            val labelStations = visibleStations
+                .filter { station -> station.name == selectedStationName || station.showLabel }
+                .sortedBy { station ->
+                    when {
+                        station.name == selectedStationName -> 0
+                        station.isTransfer -> 1
+                        else -> 2
+                    }
+                }
+            val occupied = badgeRects.toMutableList()
+            for (station in labelStations) {
+                val layout = stationLabelLayouts[station.name] ?: continue
                 val pos = fit.toScreen(station.point, width, height, zoom, pan)
-                if (pos.x < -60f || pos.y < -20f || pos.x > width + 20f || pos.y > height + 20f) return@forEach
-                val layout = textMeasurer.measure(station.name, labelStyle, maxLines = 1)
-                val labelLeft = pos.x + 8.dp.toPx()
-                val labelTop = pos.y - 7.dp.toPx()
-                val bounds = Rect(
-                    left = labelLeft - labelGap,
-                    top = labelTop - labelGap,
-                    right = labelLeft + layout.size.width + labelGap,
-                    bottom = labelTop + layout.size.height + labelGap,
+                if (pos.x < -60f || pos.y < -20f || pos.x > width + 20f || pos.y > height + 20f) continue
+                val rawLabelTopLeft = placeMetroStationLabel(
+                    center = pos,
+                    labelDirection = station.labelDirection,
+                    textWidth = layout.size.width.toFloat(),
+                    textHeight = layout.size.height.toFloat(),
+                    gap = labelGap,
                 )
+                // 贴边站名同样夹入画布安全区，避免文字被屏幕边缘截断
+                val topLeft = Offset(
+                    rawLabelTopLeft.x.coerceIn(edgeMargin, (width - layout.size.width - edgeMargin).coerceAtLeast(edgeMargin)),
+                    rawLabelTopLeft.y.coerceIn(edgeMargin, (height - layout.size.height - edgeMargin).coerceAtLeast(edgeMargin)),
+                )
+                val bounds = Rect(topLeft.x, topLeft.y, topLeft.x + layout.size.width, topLeft.y + layout.size.height)
                 val collides = occupied.any { it.overlaps(bounds) }
-                if (collides && station.name != selectedStationName) return@forEach
+                if (collides && station.name != selectedStationName) continue
                 occupied += bounds
-                drawText(layout, topLeft = Offset(labelLeft, labelTop))
+                drawText(layout, topLeft = topLeft)
             }
         }
-        // Material 3 Expressive 官方浮动工具栏（CMP material3 1.12.0-alpha03 / Android material3 1.5.0-alpha27）。
-        // 侧边居中避免遮挡底部站点卡与换乘方案；偏移 ScreenOffset 保证整个容器落在安全区域内。
-        VerticalFloatingToolbar(
-            expanded = toolbarExpanded,
+        // M3 轻量化地图控制组：右下角 44dp 中性半透明控件，不抢线路色彩；底部卡片出现时整体上移避让
+        val controlsShape = RoundedCornerShape(16.dp)
+        val controlsColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f)
+        val controlsBorder = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+        val zoomButtonColors = IconButtonDefaults.iconButtonColors(
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            disabledContentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.32f)
+        )
+        val hasSelectedStation = selectedStation != null
+        Box(
             modifier = Modifier
-                .align(Alignment.CenterEnd)
-                .offset(x = -FloatingToolbarDefaults.ScreenOffset)
-                .zIndex(1f)
-                .testTag(if (toolbarExpanded) "metro_toolbar_expanded" else "metro_toolbar_collapsed"),
-            colors = FloatingToolbarDefaults.vibrantFloatingToolbarColors(),
-            leadingContent = {
-                IconButton(
-                    onClick = { zoomBy(1.4f) },
-                    modifier = Modifier.testTag("metro_map_control_放大")
+                .align(Alignment.BottomEnd)
+                .padding(end = 16.dp, bottom = bottomClearance)
+        ) {
+            Column(
+                modifier = Modifier.testTag("metro_toolbar_expanded"),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                // 1) 紧凑缩放胶囊（+/- 聚合，极值自动置灰）
+                Surface(
+                    shape = controlsShape,
+                    color = controlsColor,
+                    tonalElevation = 2.dp,
+                    shadowElevation = 3.dp,
+                    border = controlsBorder
                 ) {
-                    Icon(vectorResource(Res.drawable.ic_plus), contentDescription = "放大地图")
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        IconButton(
+                            onClick = { zoomBy(1.4f) },
+                            enabled = zoom < 6f,
+                            modifier = Modifier.size(44.dp).testTag("metro_map_control_放大"),
+                            colors = zoomButtonColors
+                        ) {
+                            Icon(
+                                imageVector = vectorResource(Res.drawable.ic_plus),
+                                contentDescription = "放大地图",
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        HorizontalDivider(
+                            modifier = Modifier.width(24.dp),
+                            thickness = 0.5.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+                        )
+                        IconButton(
+                            onClick = { zoomBy(1f / 1.4f) },
+                            enabled = zoom > 1f,
+                            modifier = Modifier.size(44.dp).testTag("metro_map_control_缩小"),
+                            colors = zoomButtonColors
+                        ) {
+                            Icon(
+                                imageVector = vectorResource(Res.drawable.ic_remove),
+                                contentDescription = "缩小地图",
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
                 }
-            },
-            trailingContent = {
-                IconButton(
-                    onClick = { zoomBy(1f / 1.4f) },
-                    modifier = Modifier.testTag("metro_map_control_缩小")
-                ) {
-                    Icon(vectorResource(Res.drawable.ic_remove), contentDescription = "缩小地图")
-                }
-            },
-            content = {
-                // 主操作：有选中的站点时定位到该站，否则复位线路全图；始终保留这个 64dp 高亮槽位
-                FilledIconButton(
+                // 2) 独立定位/复位圆角按钮：选中站点时高亮 secondaryContainer
+                Surface(
                     onClick = focusSelectedOrReset,
-                    modifier = Modifier
-                        .width(64.dp)
-                        .height(64.dp)
-                        .testTag("metro_map_control_核心操作")
+                    modifier = Modifier.size(44.dp).testTag("metro_map_control_核心操作"),
+                    shape = controlsShape,
+                    color = if (hasSelectedStation) {
+                        MaterialTheme.colorScheme.secondaryContainer
+                    } else {
+                        controlsColor
+                    },
+                    contentColor = if (hasSelectedStation) {
+                        MaterialTheme.colorScheme.onSecondaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.primary
+                    },
+                    tonalElevation = 2.dp,
+                    shadowElevation = 3.dp,
+                    border = controlsBorder
                 ) {
-                    Icon(
-                        imageVector = vectorResource(Res.drawable.ic_my_location),
-                        contentDescription = if (selectedStation != null) "定位所选站点" else "复位地图",
-                        modifier = Modifier.size(28.dp)
-                    )
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = vectorResource(Res.drawable.ic_my_location),
+                            contentDescription = if (hasSelectedStation) "定位所选站点" else "复位地图",
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                 }
             }
-        )
+        }
     }
 }
 
