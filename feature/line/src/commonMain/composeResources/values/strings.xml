@@ -126,6 +126,7 @@
     <string name="line_detail_view_stops">站表</string>
     <string name="line_detail_view_track">轨迹</string>
     <string name="line_detail_track_center">居中当前候车站</string>
+    <string name="line_detail_track_focus_bus">聚焦车辆</string>
     <string name="line_detail_track_canvas_desc">线路轨迹与在途车辆位置</string>
     <string name="line_track_start">起点</string>
     <string name="line_track_end">终点</string>

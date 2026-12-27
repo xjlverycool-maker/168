@@ -185,6 +185,8 @@ sealed interface LineDetailEvent {
     data object ToggleTracking : LineDetailEvent
     /** 单车跟随里的「追这辆车」/「结束」（issue #52 下车提醒：只追这一辆到当前候车站） */
     data object ToggleTrackFollowedBus : LineDetailEvent
+    /** 轨迹画布气泡底部的「追踪此车 · 到站提醒 / 下车提醒 / 正在追踪此车」：追指定车辆到当前候车站 */
+    data class ToggleTrackBus(val bus: LiveBus) : LineDetailEvent
     /** 单车跟随里的「下车后自动追踪」选择（issue #79） */
     data object OpenFollowUpPicker : LineDetailEvent
     data object DismissFollowUpPicker : LineDetailEvent
@@ -429,6 +431,8 @@ fun LineDetailScreen(
                                 selectedStop = state.selectedStop,
                                 centerRequestToken = state.trackCenterToken,
                                 onCenterCurrentStop = { onEvent(LineDetailEvent.CenterTrackOnStop) },
+                                trackedBusId = state.trackedPinnedBusId,
+                                onTrackBus = { bus -> onEvent(LineDetailEvent.ToggleTrackBus(bus)) },
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxWidth()

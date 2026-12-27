@@ -97,6 +97,16 @@ fun LineDetailRoute(
                         runWithTrackingConsent { viewModel.startTrackingFollowedBus() }
                     }
                 }
+                is LineDetailEvent.ToggleTrackBus -> {
+                    val stop = state.selectedStop
+                    val isTrackingThisBus = state.trackedPinnedBusId == event.bus.busId
+                    if (!isTrackingThisBus && stop != null && event.bus.order <= stop.order) {
+                        // 首次追踪仍走独立的定位告知；已过站的车辆只提示，不弹告知
+                        runWithTrackingConsent { viewModel.toggleTrackBus(event.bus) }
+                    } else {
+                        viewModel.toggleTrackBus(event.bus)
+                    }
+                }
                 LineDetailEvent.OpenFollowUpPicker -> viewModel.openFollowUpPicker()
                 LineDetailEvent.DismissFollowUpPicker -> viewModel.dismissFollowUpPicker()
                 is LineDetailEvent.SelectFollowUpRoute -> viewModel.selectFollowUpRoute(event.routeId)

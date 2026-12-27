@@ -563,6 +563,41 @@ class LineDetailViewModelTest {
     }
 
     @Test
+    fun toggleTrackBus_pinsBusToSelectedStopAndStopsOnSecondCall() = runTest(main.dispatcher) {
+        val viewModel = createViewModel(targetOrder = 3)
+        testScheduler.runCurrent()
+        val bus = buses.first()
+
+        assertTrue(viewModel.toggleTrackBus(bus))
+        testScheduler.runCurrent()
+        val target = trackingController.started.single() as TrackingTarget.SingleLine
+        assertEquals("b1", target.pinnedBusId)
+        assertEquals(3, target.targetOrder)
+        assertEquals("上海体育馆", target.targetStopName)
+        assertEquals("b1", viewModel.uiState.value.trackedPinnedBusId)
+
+        assertTrue(viewModel.toggleTrackBus(bus))
+        testScheduler.runCurrent()
+        assertEquals(1, trackingController.stopCount)
+        assertNull(viewModel.uiState.value.trackedPinnedBusId)
+    }
+
+    @Test
+    fun toggleTrackBus_refusesPassedBusAndPostsHint() = runTest(main.dispatcher) {
+        // b1 在第 2 站，已开过第 1 站
+        val viewModel = createViewModel(targetOrder = 1)
+        testScheduler.runCurrent()
+        val bus = buses.first()
+
+        assertFalse(viewModel.toggleTrackBus(bus))
+        assertTrue(trackingController.started.isEmpty())
+        assertEquals(
+            "这辆车已过「汉口路」，请先选下车站再开启下车提醒",
+            viewModel.uiState.value.userMessages.single().text
+        )
+    }
+
+    @Test
     fun trackFollowedBus_refusesBusThatAlreadyPassedSelectedStop() = runTest(main.dispatcher) {
         // b1 在第 2 站，已开过第 1 站
         val viewModel = createViewModel(targetOrder = 1)

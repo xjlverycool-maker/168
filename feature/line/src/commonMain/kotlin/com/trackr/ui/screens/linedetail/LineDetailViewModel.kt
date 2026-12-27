@@ -522,10 +522,38 @@ class LineDetailViewModel(
      */
     fun startTrackingFollowedBus(): Boolean {
         val state = _uiState.value
-        val static = state.static ?: return false
-        val stop = state.selectedStop ?: return false
         if (!state.canTrackFollowedBus) return false
         val bus = state.live?.buses?.firstOrNull { it.busId == state.followedBusId } ?: return false
+        return startTrackingPinnedBus(bus)
+    }
+
+    /**
+     * 轨迹画布气泡底部的「追踪此车 · 到站提醒 / 下车提醒 / 正在追踪此车」：
+     * - 正在追的就是这辆车：结束追踪；
+     * - 车辆还没开过当前候车站：只追这一辆到当前候车站（与单车跟随的「追这辆车」共用同一套状态机）；
+     * - 车辆已开过当前候车站：追它到本站已无意义，提示先在站表 / 走向条选下车站。
+     * @return 是否成功开始或结束了追踪
+     */
+    fun toggleTrackBus(bus: LiveBus): Boolean {
+        val state = _uiState.value
+        if (state.trackedPinnedBusId == bus.busId) {
+            stopTracking()
+            return true
+        }
+        val stop = state.selectedStop ?: return false
+        if (bus.order > stop.order) {
+            postMessage("这辆车已过「${stop.name}」，请先选下车站再开启下车提醒")
+            return false
+        }
+        return startTrackingPinnedBus(bus)
+    }
+
+    /** 只追 [bus] 这一辆到当前候车站（当前候车站可作下车站），带上下车后自动追踪衔接 */
+    private fun startTrackingPinnedBus(bus: LiveBus): Boolean {
+        val state = _uiState.value
+        val static = state.static ?: return false
+        val stop = state.selectedStop ?: return false
+        if (bus.order > stop.order) return false
         val followUpRoute = state.selectedFollowUpRouteId?.let { id ->
             favorites.routes.value.firstOrNull { it.id == id }
         }
