@@ -3,9 +3,14 @@ package com.trackr.ui.screens.me
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.trackr.core.data.repository.AmapKeyRepository
+import com.trackr.core.data.repository.LocationPrivacyRepository
 import com.trackr.core.data.repository.SettingsRepository
 import com.trackr.core.domain.platform.BoardingTraceLog
+import com.trackr.core.domain.platform.DeviceInfoProvider
+import com.trackr.core.domain.math.NearbyLocationPolicy
 import com.trackr.core.domain.platform.LocationSource
+import com.trackr.core.domain.privacy.LocationPrivacyDefaults
+import com.trackr.core.domain.privacy.NearbyLocateMode
 import com.trackr.core.model.CustomSourceConfig
 import com.trackr.core.model.ScheduledReminder
 import com.trackr.core.model.TransitCodeProvider
@@ -48,6 +53,8 @@ data class MeUiState(
     /** 后台定位（「始终允许」）：true = 已开启，false = 未开启，null = 不需要显示（未开自动结束或平台不需要） */
     val backgroundLocationGranted: Boolean? = null,
     val canExportBoardingTrace: Boolean = false,
+    /** 有没有「关于本机」入口：平台提供本机信息采集能力（Android）时才显示 */
+    val canShowAboutDevice: Boolean = false,
     val voiceAlerts: Boolean = false,
     val alertThresholdStops: Int = 2,
     val reminders: List<ScheduledReminder> = emptyList(),
@@ -64,6 +71,12 @@ data class MeUiState(
     /** 预测性返回手势（Android 14+ 侧滑实时预览上一级），默认开 */
     val predictiveBackGesture: Boolean = true,
     val themeMode: ThemeMode = ThemeMode.System,
+    /** 出网坐标精度档位：精准定位 / 街区模糊（默认）/ 仅城市中心 */
+    val locationPolicy: NearbyLocationPolicy = NearbyLocationPolicy.DEFAULT,
+    /** 附近站点定位模式：AUTO 自动（90 秒 + 100 米阈值）/ MANUAL 仅手动 / OFF 关闭 */
+    val locateMode: NearbyLocateMode = NearbyLocateMode.OFF,
+    /** 是否已同意第三方定位告知（未同意时自动 / 手动定位不可选，需先重新同意） */
+    val locationConsented: Boolean = false,
     val userMessages: List<UserMessage> = emptyList()
 )
 
@@ -89,6 +102,10 @@ sealed interface MeEvent {
     data class SetRailMode(val mode: RailMode) : MeEvent
     data class SetPredictiveBackGesture(val enabled: Boolean) : MeEvent
     data class SetThemeMode(val mode: ThemeMode) : MeEvent
+    /** 切换出网位置精度档位（精准定位 / 街区模糊 / 仅城市中心） */
+    data class SetLocationPolicy(val policy: NearbyLocationPolicy) : MeEvent
+    /** 切换附近站点定位模式（自动 / 仅手动 / 关闭） */
+    data class SetLocateMode(val mode: NearbyLocateMode) : MeEvent
     data class MessageShown(val id: Long) : MeEvent
 
     /** 「我的」页数据源胶囊：直接切到已导入的某份规则 */
@@ -97,9 +114,19 @@ sealed interface MeEvent {
     data object OpenAmapKey : MeEvent
     data object OpenDataSource : MeEvent
     data object OpenAbout : MeEvent
+
+    /** 「关于本机」（从「关于」分组进，Android 提供） */
+    data object OpenAboutDevice : MeEvent
+    /** 返回手势动画预览（从「交互体验优化」分组进）：展示官方预测性返回手势示意 GIF 与图注 */
+    data object OpenPredictiveBackPreview : MeEvent
     data object OpenThemeSettings : MeEvent
     /** 天气与生活指数（`:feature:weather`，从「出行」分组进） */
     data object OpenWeather : MeEvent
+    /** 城市数据自动更新中心（从「出行」分组进） */
+    data object OpenCityDataUpdate : MeEvent
+
+    /** 地铁城市目录（从「出行」分组进）：展示高德地铁城市表全部城市（城市名 + 行政码 + 首字圆标） */
+    data object OpenMetroCities : MeEvent
 }
 
 /** 点了「导出上车判定记录」但还没有记录（或分享面板打不开）时的提示 */
@@ -118,8 +145,14 @@ class MeViewModel(
     private val notificationHealthAccess: NotificationHealthAccess? = null,
     private val boardingTrace: BoardingTraceLog? = null,
     private val locationSource: LocationSource? = null,
-    private val switcher: DataSourceSwitcher? = null
+    private val switcher: DataSourceSwitcher? = null,
+    private val deviceInfoProvider: DeviceInfoProvider? = null,
+    /** 位置隐私状态（同意 / 模式 / 精度档位）；iOS 未绑定时为 null，相关行仍可展示但修改不生效 */
+    private val locationPrivacyRepository: LocationPrivacyRepository? = null
 ) : ViewModel() {
+
+    private val locationPrivacyState = locationPrivacyRepository?.state
+        ?: MutableStateFlow(LocationPrivacyDefaults.INITIAL)
 
     private val liveUpdateStatus = MutableStateFlow(liveUpdateAccess?.status())
 
@@ -148,6 +181,13 @@ class MeViewModel(
         .combine(settings.railMode) { part, mode -> part.copy(railMode = mode) }
         .combine(settings.predictiveBackGesture) { part, enabled -> part.copy(predictiveBackGesture = enabled) }
         .combine(settings.themeMode) { part, mode -> part.copy(themeMode = mode) }
+        .combine(locationPrivacyState) { part, privacy ->
+            part.copy(
+                locationPolicy = privacy.policy,
+                locateMode = privacy.mode,
+                locationConsented = privacy.consent == true
+            )
+        }
 
     private val mapKeyStatus = combine(amapKeys.hasMapKey, amapKeys.canShowMap) { has, canShow ->
         amapKeyStatusText(has, canShow)
@@ -221,6 +261,17 @@ class MeViewModel(
             is MeEvent.SetRailMode -> settings.setRailMode(event.mode)
             is MeEvent.SetPredictiveBackGesture -> settings.setPredictiveBackGesture(event.enabled)
             is MeEvent.SetThemeMode -> settings.setThemeMode(event.mode)
+            is MeEvent.SetLocationPolicy -> viewModelScope.launch {
+                locationPrivacyRepository?.setPolicy(event.policy)
+            }
+            is MeEvent.SetLocateMode -> viewModelScope.launch {
+                val repo = locationPrivacyRepository ?: return@launch
+                if (event.mode != NearbyLocateMode.OFF && repo.state.value.consent != true) {
+                    notices.post("需要先同意位置授权才能开启自动 / 手动定位")
+                    return@launch
+                }
+                repo.setMode(event.mode)
+            }
             is MeEvent.MessageShown -> notices.consume(event.id)
             is MeEvent.UseDataSourceRule -> {
                 val dataSources = switcher ?: return
@@ -235,8 +286,12 @@ class MeViewModel(
             MeEvent.OpenAmapKey,
             MeEvent.OpenDataSource,
             MeEvent.OpenAbout,
+            MeEvent.OpenAboutDevice,
+            MeEvent.OpenPredictiveBackPreview,
             MeEvent.OpenThemeSettings,
             MeEvent.OpenWeather,
+            MeEvent.OpenCityDataUpdate,
+            MeEvent.OpenMetroCities,
             MeEvent.RequestBackgroundLocation -> Unit
         }
     }
@@ -261,6 +316,7 @@ class MeViewModel(
         autoStopAfterBoarding = part.autoStopAfterBoarding,
         backgroundLocationGranted = platform.backgroundLocationGranted.takeIf { part.autoStopAfterBoarding },
         canExportBoardingTrace = boardingTrace != null,
+        canShowAboutDevice = deviceInfoProvider != null,
         voiceAlerts = part.voiceAlerts,
         alertThresholdStops = part.alertThresholdStops,
         reminders = reminders,
@@ -271,6 +327,9 @@ class MeViewModel(
         railMode = part.railMode,
         predictiveBackGesture = part.predictiveBackGesture,
         themeMode = part.themeMode,
+        locationPolicy = part.locationPolicy,
+        locateMode = part.locateMode,
+        locationConsented = part.locationConsented,
         // 和原来一样：实时通知关着时不显示胶囊权限
         liveUpdate = platform.liveUpdate?.takeIf { part.liveNotification },
         // 只在真有问题时出现，正常时那一行不该占地方
@@ -298,6 +357,9 @@ class MeViewModel(
         val predictiveBackGesture: Boolean = true,
         val autoStopAfterBoarding: Boolean = true,
         val themeMode: ThemeMode = ThemeMode.System,
-        val voiceAlerts: Boolean = false
+        val voiceAlerts: Boolean = false,
+        val locationPolicy: NearbyLocationPolicy = NearbyLocationPolicy.DEFAULT,
+        val locateMode: NearbyLocateMode = NearbyLocateMode.OFF,
+        val locationConsented: Boolean = false
     )
 }

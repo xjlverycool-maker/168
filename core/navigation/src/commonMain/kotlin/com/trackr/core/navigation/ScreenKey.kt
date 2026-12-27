@@ -56,8 +56,23 @@ sealed interface ScreenKey : NavKey {
     @Serializable
     data object More : ScreenKey
 
+    /**
+     * 「发现」一级页签根：原生 Compose 信息流（天气卡片 + 本地热点 + 微博热搜）。
+     * 与其它页签一样在 [TopLevel.tabs] 拥有自己的 NavBackStack；从天气卡进入的 [Weather] 推入本栈。
+     */
+    @Serializable
+    data object Discover : ScreenKey
+
     @Serializable
     data object About : ScreenKey
+
+    /** 「关于本机」（从「我的 → 关于」进入）：机型、厂商系统、硬件、屏幕与应用信息（Android 提供） */
+    @Serializable
+    data object AboutDevice : ScreenKey
+
+    /** 返回手势动画预览（从「我的 → 交互体验优化」进入）：官方预测性返回手势示意图与说明 */
+    @Serializable
+    data object PredictiveBackPreview : ScreenKey
 
     @Serializable
     data object ThemeSettings : ScreenKey
@@ -113,7 +128,7 @@ sealed interface ScreenKey : NavKey {
     /**
      * 一篇公告。
      *
-     * @param url 公告原文地址（只接受 `*.chelaile.net.cn/nt4web/`，白名单在加载器里）
+     * @param url 公告原文地址（只接受当前数据源已确认域名上的 HTTPS 页面，白名单在加载器里）
      * @param fallbackTitle 列表接口给的标题：正文页解析失败退 WebView 时，顶栏仍有东西可显示
      * @param fallbackTime 列表接口给的时间（可能是「今天」「昨天」这种相对说法）
      */
@@ -135,6 +150,22 @@ sealed interface ScreenKey : NavKey {
         val lat: Double? = null,
         val name: String = ""
     ) : ScreenKey
+
+    /** 城市数据自动更新中心（从「我的 → 出行」进入）：数据源、自动同步设置、拉取记录、快照与版本回滚 */
+    @Serializable
+    data object CityDataUpdate : ScreenKey
+
+    /** 地铁线网（公交首页「地铁线网」入口进来）：城市、线路图、站点详情、站到站换乘 */
+    @Serializable
+    data object Metro : ScreenKey
+
+    /** 地铁城市列表（「我的 → 地铁城市」进入）：高德地铁城市目录（adcode / spell / 城市名） */
+    @Serializable
+    data object MetroCities : ScreenKey
+
+    /** 从地铁城市列表点选的指定城市线网；[cityCode] 即高德城市表的 adcode（如 3100、6101） */
+    @Serializable
+    data class MetroCity(val cityCode: String) : ScreenKey
 }
 
 /** 叠在页面上的弹层 Key：在栈里，但不算「离开了页签根页」（底栏照常显示）。 */
