@@ -657,12 +657,31 @@ object RuleValidator {
             checkVars(br.vars, "endpoints.line.busesRequest")
             checkField(br.operatingState, "endpoints.line.busesRequest.operatingState")
             checkField(br.statusDescription, "endpoints.line.busesRequest.statusDescription")
+            checkField(br.nextDepartureFromStart, "endpoints.line.busesRequest.nextDepartureFromStart")
             br.trafficSegments?.let { ts ->
                 checkVars(ts.vars, "endpoints.line.busesRequest.trafficSegments")
                 checkPath(ts.itemsPath, "endpoints.line.busesRequest.trafficSegments.itemsPath")
                 checkField(ts.congestionLevel, "endpoints.line.busesRequest.trafficSegments.congestionLevel")
                 checkField(ts.congestionColor, "endpoints.line.busesRequest.trafficSegments.congestionColor")
                 checkField(ts.speedMetersPerMin, "endpoints.line.busesRequest.trafficSegments.speedMetersPerMin")
+            }
+            br.fallbackEstimate?.let { fb ->
+                val at = "endpoints.line.busesRequest.fallbackEstimate"
+                checkPath(fb.segmentDistances.itemsPath, "$at.segmentDistances.itemsPath")
+                checkField(fb.segmentDistances.value, "$at.segmentDistances.value")
+                fb.segmentSpeeds?.let { speeds ->
+                    checkPath(speeds.itemsPath, "$at.segmentSpeeds.itemsPath")
+                    checkField(speeds.value, "$at.segmentSpeeds.value")
+                }
+                checkField(fb.distanceToNextStop, "$at.distanceToNextStop")
+                if (fb.dwellSecondsPerStop < 0) errors += "$at.dwellSecondsPerStop 不能是负数"
+                if (fb.segmentSpeeds == null) {
+                    if (br.trafficSegments == null) {
+                        errors += "$at 需要写 segmentSpeeds，或先配置 trafficSegments（复用其站间速度）"
+                    } else if (br.trafficSegments.speedMetersPerMin == null) {
+                        errors += "$at 复用 trafficSegments 速度时需要写 trafficSegments.speedMetersPerMin"
+                    }
+                }
             }
         }
 

@@ -567,14 +567,51 @@ data class LineBusesRequest(
     /** `"direct"`（直接读 order）| `"byStopId"`（按 currentStopId 匹配站表）| `"byCoord"`（按经纬度投影到站表） */
     val orderResolve: String = "direct",
     val buses: LiveBusMapping,
-    /** 在车辆请求响应根上算出的命名中间值，给下面两个字段的模板用 */
+    /** 在车辆请求响应根上算出的命名中间值，给下面几个字段的模板用 */
     val vars: Map<String, FieldRule> = emptyMap(),
     /** 写了就从车辆请求的响应里读运营状态，覆盖主请求读到的 */
     val operatingState: FieldRule? = null,
     /** 写了就从车辆请求的响应里读状态说明，覆盖主请求读到的 */
     val statusDescription: FieldRule? = null,
+    /** 写了就从车辆请求的响应里读起点预计发车时间（如 `$.planTime`），覆盖主请求读到的；车辆响应里没有（缺失或为空）时仍保留主请求读到的值 */
+    val nextDepartureFromStart: FieldRule? = null,
     /** 站间路况（相邻轨迹点路段，按数组下标对应）；可选 */
-    val trafficSegments: TrafficSegmentsMapping? = null
+    val trafficSegments: TrafficSegmentsMapping? = null,
+    /** 服务端没给 ETA / 到站距离时的本地兜底估算；可选 */
+    val fallbackEstimate: FallbackEstimateMapping? = null
+)
+
+/**
+ * 本地兜底估算：服务端没给 ETA（或到站距离）时，按车辆站序沿「站间距离数组」累加剩余里程，
+ * 再结合「站间速度数组」估算到站耗时。只对 `1 ≤ 车辆站序 ≤ targetOrder` 的车辆生效，
+ * 且不覆盖服务端已经给到的值。站间数组下标 `i` 对应「第 `i+1` 站 → 第 `i+2` 站」这一段：
+ *
+ * ```
+ * 里程 = distanceToNextStop + Σ segmentDistances[o-1 .. target-2]
+ * 耗时 = (未到站 ? distanceToNextStop / 速度[o-2] : 0)
+ *      + Σ (segmentDistances[i] / 速度[i] + dwellSecondsPerStop)
+ * ```
+ *
+ * `o` 是车辆站序（站表 `order`），`target` 是目标站序；已到站的车辆在 `i = o-1` 这一段不加停站耗时。
+ * 里程与耗时分别计算：用到的任一下标越界、速度为 0 或缺失时只放弃对应的一项估算。
+ */
+@Serializable
+data class FallbackEstimateMapping(
+    /** 站间距离数组（米），每项按 [SegmentValuesMapping.value] 取数 */
+    val segmentDistances: SegmentValuesMapping,
+    /** 站间速度数组（米/分钟）；不写时复用 [LineBusesRequest.trafficSegments] 每项的速度 */
+    val segmentSpeeds: SegmentValuesMapping? = null,
+    /** 车辆到下一站的距离（米）；不写或取不到时按 0 算 */
+    val distanceToNextStop: FieldRule? = null,
+    /** 每停靠一站额外计入的秒数（如 30） */
+    val dwellSecondsPerStop: Int = 0
+)
+
+/** 按 [itemsPath] 取出数组，每项按 [value] 取一个数值（站间距离 / 站间速度这类与站序对齐的数组） */
+@Serializable
+data class SegmentValuesMapping(
+    val itemsPath: String,
+    val value: FieldRule
 )
 
 /**

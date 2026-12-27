@@ -508,13 +508,17 @@ class RuleBasedTransitProvider(
         var stateRule = endpoint.operatingState
         var descReader = rootReader
         var descRule = endpoint.statusDescription
+        var nextDepartureReader = rootReader
+        var nextDepartureRule = endpoint.nextDepartureFromStart
+        val targetOrder = rootReader.readInt(endpoint.targetOrder, request.targetOrder ?: 0)
         var trafficSegments: List<TrafficSegment> = emptyList()
         val buses = when {
             endpoint.busesRequest != null -> {
                 val br = endpoint.busesRequest
                 val busesRoot = earlyBusesRoot?.await() ?: executeRuleRequest(cfg, doc, br.request, requestVars)
                 val busesScope = scope.enter(busesRoot, br.vars)
-                // 运营状态 / 说明写在车辆请求里时，以车辆请求的响应为准
+                // 运营状态 / 说明 / 起点预计发车时间写在车辆请求里时，以车辆请求的响应为准；
+                // 但起点预计发车时间在车辆响应里缺省（字段缺失或为空）时，保留主请求映射到的值。
                 if (br.operatingState != null) {
                     stateReader = busesScope.on(busesRoot)
                     stateRule = br.operatingState
@@ -523,6 +527,13 @@ class RuleBasedTransitProvider(
                     descReader = busesScope.on(busesRoot)
                     descRule = br.statusDescription
                 }
+                if (br.nextDepartureFromStart != null) {
+                    val fromBuses = busesScope.on(busesRoot).readStringOrNull(br.nextDepartureFromStart)
+                    if (!fromBuses.isNullOrBlank()) {
+                        nextDepartureReader = busesScope.on(busesRoot)
+                        nextDepartureRule = br.nextDepartureFromStart
+                    }
+                }
                 trafficSegments = mapTrafficSegments(busesRoot, br.trafficSegments, busesScope)
                 mapLiveBuses(
                     root = busesRoot,
@@ -530,7 +541,9 @@ class RuleBasedTransitProvider(
                     stops = stops,
                     orderResolve = br.orderResolve,
                     responseCoordSystem = doc.coordSystem.response,
-                    scope = busesScope
+                    scope = busesScope,
+                    targetOrder = targetOrder,
+                    segmentFallback = prepareSegmentFallback(busesRoot, br, busesScope, trafficSegments)
                 )
             }
             endpoint.buses != null -> {
@@ -540,14 +553,14 @@ class RuleBasedTransitProvider(
                     stops = stops,
                     orderResolve = endpoint.busesOrderResolve,
                     responseCoordSystem = doc.coordSystem.response,
-                    scope = scope
+                    scope = scope,
+                    targetOrder = targetOrder
                 )
             }
             else -> emptyList()
         }
 
         val operatingState = parseOperatingState(stateReader.readString(stateRule, "RUNNING"))
-        val targetOrder = rootReader.readInt(endpoint.targetOrder, request.targetOrder ?: 0)
 
         BusLineDetail(
             line = lineDir,
@@ -556,7 +569,7 @@ class RuleBasedTransitProvider(
             buses = buses,
             operatingState = operatingState,
             statusDescription = descReader.readString(descRule, ""),
-            nextDepartureFromStart = rootReader.readStringOrNull(endpoint.nextDepartureFromStart),
+            nextDepartureFromStart = nextDepartureReader.readStringOrNull(nextDepartureRule),
             targetOrder = targetOrder,
             polyline = polyline,
             trafficSegments = trafficSegments
@@ -877,13 +890,53 @@ class RuleBasedTransitProvider(
         }
     }
 
+    /** 站间数组兜底估算的预解析结果：数组只读一次，逐车按站序累加（语义见 [FallbackEstimateMapping]） */
+    private class SegmentFallbackContext(
+        val distances: List<Double?>,
+        val speeds: List<Double?>?,
+        val distanceToNextStop: FieldRule?,
+        val dwellSecondsPerStop: Int
+    )
+
+    private fun prepareSegmentFallback(
+        root: JsonElement,
+        br: LineBusesRequest,
+        scope: RuleMapScope,
+        mappedTraffic: List<TrafficSegment>
+    ): SegmentFallbackContext? {
+        val fb = br.fallbackEstimate ?: return null
+        val speeds = when {
+            fb.segmentSpeeds != null -> readSegmentValues(root, fb.segmentSpeeds, scope)
+            // 复用站间路况里已经读到的速度数组（与本层 vars 同一作用域）
+            br.trafficSegments?.speedMetersPerMin != null -> mappedTraffic.map { it.speedMetersPerMin }
+            else -> null
+        }
+        return SegmentFallbackContext(
+            distances = readSegmentValues(root, fb.segmentDistances, scope),
+            speeds = speeds,
+            distanceToNextStop = fb.distanceToNextStop,
+            dwellSecondsPerStop = fb.dwellSecondsPerStop.coerceAtLeast(0)
+        )
+    }
+
+    private fun readSegmentValues(
+        root: JsonElement,
+        mapping: SegmentValuesMapping,
+        scope: RuleMapScope
+    ): List<Double?> =
+        RuleJsonPath.selectAll(root, mapping.itemsPath, RuleValidator.MAX_ITEMS).map { el ->
+            scope.on(el).readDoubleOrNull(mapping.value)
+        }
+
     private fun mapLiveBuses(
         root: JsonElement,
         mapping: LiveBusMapping,
         stops: List<BusStop>,
         orderResolve: String,
         responseCoordSystem: CoordSystemType,
-        scope: RuleMapScope
+        scope: RuleMapScope,
+        targetOrder: Int = 0,
+        segmentFallback: SegmentFallbackContext? = null
     ): List<LiveBus> {
         val items = RuleJsonPath.selectAll(root, mapping.itemsPath, RuleValidator.MAX_ITEMS)
         val stopOrderById = stops.associate { it.stopId to it.order }
@@ -952,6 +1005,25 @@ class RuleBasedTransitProvider(
                 else -> 1.0f
             }
 
+            // 服务端没给到站距离 / ETA 时，按站间数组兜底估算（服务端给了的字段不动）
+            var distanceToTargetMeters = f.readIntOrNull(mapping.distanceToTargetMeters)
+            var etaSeconds = f.readInt(mapping.etaSeconds, -1)
+            if (segmentFallback != null && order >= 1 && targetOrder >= order) {
+                val estimated = SegmentEtaEstimator.estimate(
+                    busOrder = order,
+                    targetOrder = targetOrder,
+                    isArrived = isArrived,
+                    distanceToNextStop = segmentFallback.distanceToNextStop?.let { f.readDoubleOrNull(it) } ?: 0.0,
+                    distances = segmentFallback.distances,
+                    speeds = segmentFallback.speeds,
+                    dwellSecondsPerStop = segmentFallback.dwellSecondsPerStop
+                )
+                if (estimated != null) {
+                    if (distanceToTargetMeters == null) distanceToTargetMeters = estimated.distanceMeters
+                    if (etaSeconds < 0) etaSeconds = estimated.etaSeconds ?: -1
+                }
+            }
+
             LiveBus(
                 busId = busId,
                 plateOrFleetNo = plate,
@@ -961,8 +1033,8 @@ class RuleBasedTransitProvider(
                 wgsLat = wgsLat,
                 wgsLng = wgsLng,
                 capacityLevel = f.readInt(mapping.capacityLevel, 0),
-                distanceToTargetMeters = f.readIntOrNull(mapping.distanceToTargetMeters),
-                etaSeconds = f.readInt(mapping.etaSeconds, -1),
+                distanceToTargetMeters = distanceToTargetMeters,
+                etaSeconds = etaSeconds,
                 expectedArrivalTimeText = f.readStringOrNull(mapping.expectedArrivalTimeText),
                 nextStopName = f.readStringOrNull(mapping.nextStopName),
                 angle = rawAngle,
