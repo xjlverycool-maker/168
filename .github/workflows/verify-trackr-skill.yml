@@ -1,0 +1,30 @@
+name: Verify trackr-dev Skill
+
+on:
+  push:
+    paths:
+      - "skills/trackr-dev/**"
+      - ".github/workflows/verify-trackr-skill.yml"
+  pull_request:
+    paths:
+      - "skills/trackr-dev/**"
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install requests urllib3 pytest
+
+      - name: Run trackr-dev verification suite
+        run: python skills/trackr-dev/scripts/verify_skill.py

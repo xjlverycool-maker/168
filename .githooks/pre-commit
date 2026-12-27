@@ -1,0 +1,8 @@
+#!/usr/bin/env sh
+set -e
+
+# 仅在改动涉及 trackr-dev 目录时触发校验
+if git diff --cached --name-only | grep -q "skills/trackr-dev/"; then
+  echo "检测到 trackr-dev 技能变更，正在运行自动化校验..."
+  python skills/trackr-dev/scripts/verify_skill.py
+fi
