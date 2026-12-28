@@ -60,7 +60,7 @@ Trackr 只负责展示与追踪，**不附带任何数据源**。首次使用时
 1. **本地 JSON 规则（无需自建服务器）**：切换到「本地规则」，导入 `.json` 规则文件或粘贴规则 JSON（协议见 [本地 JSON 规则规范 Schema v1](docs/rule-schema-v1.md)），由客户端直接请求 HTTPS 接口并完成字段映射。引擎不执行任何脚本，强制执行仅 HTTPS、静态域名白名单、导入二次确认与定位隐私审计、禁重定向、内网地址拦截等安全护栏。
 2. **标准协议服务（v1）**：部署一个实现了 [Trackr 数据源协议](docs/provider-api.md) 的 HTTPS 服务（简单 HTTP + JSON，任意语言均可实现），填写服务地址及可选访问令牌（以 `Authorization: Bearer` 发送）。
 
-保存后首页会立即按新数据源重新加载城市、附近站和收藏。数据源的数据从哪里来、是否获得授权，由使用者 / 部署者自行负责。
+保存后首页会立即按新数据源重新加载城市、附近站和收藏。未配置数据源时，首页和搜索页会显示引导卡片，点击可跳转到「我的 → 数据源」；发现页只在当前规则声明了 `endpoints.discovery` 时展示信息流，否则显示规则扩展功能引导。数据源的数据从哪里来、是否获得授权，由使用者 / 部署者自行负责。
 
 ---
 
@@ -134,8 +134,8 @@ iosApp/              Xcode 宿主（UIKit 薄壳）和 TrackrWidgets 扩展
 
 | 模块 | 方案 |
 | :--- | :--- |
-| 语言 | Kotlin 2.4、Coroutines、Flow |
-| UI | Jetpack Compose、Compose Multiplatform 1.12、Material 3 Expressive |
+| 语言 | Kotlin 2.5、Coroutines、Flow |
+| UI | Jetpack Compose、Compose Multiplatform 1.13、Material 3 Expressive 1.5 |
 | 导航 | AndroidX Navigation 3（类型安全页面键、每个页签独立返回栈） |
 | 依赖注入 | Koin 4.2 |
 | 网络 | Ktor 3.6（Android 用 OkHttp 引擎，iOS 用 Darwin）、Kotlinx Serialization |
@@ -155,7 +155,7 @@ iosApp/              Xcode 宿主（UIKit 薄壳）和 TrackrWidgets 扩展
 - JDK 21
 - Android Studio 最新稳定版（需支持 AGP 9.5）
 - Android 8.0（API 26）及以上设备
-- `compileSdk 37` / `targetSdk 36` / `minSdk 26`
+- `compileSdk 37.2` / `targetSdk 36` / `minSdk 26`
 
 ### 常用命令
 
@@ -240,7 +240,7 @@ amap-search = { group = "com.amap.api", name = "3dmap-location-search", version 
 App 内「我的 → 高德 Key」填的  >  local.properties / 环境变量注入的  >  空
 ```
 
-两个槽都没有时，底栏不显示「路线」页签；只有 Web 服务 Key 时页签显示，能算路但不画地图；只有 Android Key 时地图和算路都可用。
+底栏始终显示「路线」页签：两个槽都没有时用**站名提示（本地站点搜索）+ 当前数据源的本地换乘规划**兜底，不画地图（未配置数据源时提示先配置数据源）；只有 Web 服务 Key 时能按地名/高德算路但不画地图；只有 Android Key 时地图和高德算路都可用（高德无结果时同样会用当前数据源的本地换乘规划兜底）。
 
 ### 配置 Key
 
@@ -313,7 +313,7 @@ AMAP_WEB_KEY=你的 Web 服务 Key
 
 | 情况 | 界面表现 |
 | :--- | :--- |
-| 两个 Key 都没有 | 底栏不显示「路线」页签，其他功能不受影响 |
+| 两个 Key 都没有 | 路线页仍可用：站名提示走本地站点搜索，换乘方案用当前数据源（本地规则或自建服务）的本地换乘规划兜底，不显示地图区域；不弹高德隐私说明 |
 | 只有 Web 服务 Key | 路线页可算路，不显示地图区域 |
 | Android Key 无效 / 未绑定当前签名 | 地图区显示失败原因和「重试」，算路仍可回落 Web |
 | 15 秒内底图没画出来 | 浮层提示检查包名、SHA-1，或是否把 Web Key 当成了地图 Key |
