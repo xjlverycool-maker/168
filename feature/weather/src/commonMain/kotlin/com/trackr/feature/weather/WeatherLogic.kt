@@ -3,19 +3,23 @@ package com.trackr.feature.weather
 import com.trackr.core.network.weather.CaiyunVehicleLimitResponse
 import com.trackr.core.network.weather.CaiyunWeatherResponse
 import com.trackr.core.network.weather.CityCatalog
+import com.trackr.core.network.weather.DailyAstro
 import com.trackr.core.network.weather.LIFE_INDEX_FIELDS
 import com.trackr.core.network.weather.WeatherCity
 import com.trackr.core.network.weather.WeatherException
 import com.trackr.core.network.weather.WeatherReport
 import com.trackr.core.network.weather.WeatherTexts
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.toImmutableList
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.DayOfWeek
-import kotlinx.datetime.Instant
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.plus
 import kotlinx.datetime.toLocalDateTime
+import kotlinx.datetime.number
 import kotlin.math.abs
+import kotlin.time.Instant
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -23,13 +27,21 @@ import kotlin.math.roundToInt
 /**
  * 天气页的纯逻辑：时间换算、报告映射、今日限行、初始位置解析与错误文案。
  * 全部是纯函数（不依赖 Android / Compose），`WeatherLogicTest` 直接覆盖。
+ *
+ * 映射范围：
+ * - 逐小时：保留上游全部有效小时（最多 120 小时），界面默认展示 24 小时再展开；
+ * - 逐日：保留今天起最多 16 天；另用 `begin = now - 86400` 返回的昨日数据构造三日对比；
+ * - 分钟级：`result.minutely` → 摘要 + 2 小时降水趋势条（无数据时为 null）。
  */
 object WeatherLogic {
     const val DEFAULT_CITY_ID = "076"
     const val CUSTOM_LOCATION_NAME = "自定义位置"
     const val MY_LOCATION_NAME = "我的位置"
+    const val MAX_HOURLY_POINTS = 120
+    const val MAX_DAILY_POINTS = 16
     private const val MIN_RANGE_WIDTH = 6f
     private const val MAX_NAME_LENGTH = 30
+    private const val MINUTELY_BUCKETS = 24
 
     val FALLBACK_XIAN_LOCATION = WeatherLocation(
         id = "fallback-xian",
@@ -61,13 +73,23 @@ object WeatherLogic {
         runCatching { LocalDate.parse(dateKey).plus(1, DateTimeUnit.DAY).toString() }
             .getOrElse { dateKey }
 
+    fun previousDateKey(dateKey: String): String =
+        runCatching { LocalDate.parse(dateKey).plus(-1, DateTimeUnit.DAY).toString() }
+            .getOrElse { dateKey }
+
     fun todayKeyOf(weather: CaiyunWeatherResponse): String =
         apiDateKey(weather.serverTime, weather.tzshift)
 
     /** `12月16日 22:52`（按接口返回的时区）。 */
     fun formatDateTime(epochSeconds: Long, timezone: String): String {
         val local = Instant.fromEpochSeconds(epochSeconds).toLocalDateTime(timeZoneOf(timezone))
-        return "${local.monthNumber}月${local.dayOfMonth}日 ${two(local.hour)}:${two(local.minute)}"
+        return "${local.month.number}月${local.day}日 ${two(local.hour)}:${two(local.minute)}"
+    }
+
+    /** 缓存快照的「更新于」时间文案（墙钟毫秒，按接口返回的时区）。 */
+    fun formatCacheTime(epochMillis: Long, timezone: String): String {
+        if (epochMillis <= 0L) return ""
+        return formatDateTime(epochMillis / 1000L, timezone)
     }
 
     /** 逐小时点的 `HH:00`（ISO 时间带偏移，按接口时区显示）。 */
@@ -93,21 +115,71 @@ object WeatherLogic {
 
     private fun two(value: Int): String = value.toString().padStart(2, '0')
 
-    private fun parseInstantOrNull(datetime: String): Instant? =
-        runCatching { Instant.parse(datetime) }.getOrNull()
+    private fun parseInstantOrNull(datetime: String): Instant? {
+        val raw = datetime.trim()
+        if (raw.isEmpty()) return null
+        runCatching { Instant.parse(raw) }.getOrNull()?.let { return it }
+        // 彩云逐小时点实际形如 `2026-12-15T00:00+08:00`（无秒），少数响应还会用空格或 `+0800`，
+        // 统一规范成 Instant.parse 可解析的 ISO 形式；带秒的 `+08:00` 上面已直接命中。
+        return runCatching { Instant.parse(normalizeOffsetDateTime(raw)) }.getOrNull()
+    }
 
-    private fun dayShortLabel(dateKey: String, todayKey: String, tomorrowKey: String): String = when (dateKey) {
+    /** 把 `yyyy-MM-ddTHH:mm±HH[:mm]` 规范为带秒、带冒号偏移的 ISO-8601 字符串。 */
+    private fun normalizeOffsetDateTime(input: String): String {
+        val text = input.replace(' ', 'T')
+        val tIndex = text.indexOf('T')
+        if (tIndex < 0) return text
+        val datePart = text.substring(0, tIndex)
+        val rest = text.substring(tIndex + 1)
+        val zoneIndex = rest.indexOfFirst { it == '+' || it == '-' || it == 'Z' }
+        val timePart = if (zoneIndex >= 0) rest.substring(0, zoneIndex) else rest
+        val zonePart = if (zoneIndex >= 0) rest.substring(zoneIndex) else ""
+        val withSeconds = if (timePart.count { it == ':' } == 1) "$timePart:00" else timePart
+        val normalizedZone = when {
+            zonePart.isEmpty() || zonePart == "Z" -> zonePart
+            zonePart.length == 5 -> "${zonePart.substring(0, 3)}:${zonePart.substring(3)}"
+            zonePart.length == 3 -> "$zonePart:00"
+            else -> zonePart
+        }
+        return "${datePart}T$withSeconds$normalizedZone"
+    }
+
+    private fun shortDateLabel(dateKey: String): String = dateKey.drop(5).replace('-', '/')
+
+    private fun dayShortLabel(
+        dateKey: String,
+        todayKey: String,
+        tomorrowKey: String,
+        yesterdayKey: String,
+    ): String = when (dateKey) {
         todayKey -> "今天"
         tomorrowKey -> "明天"
-        else -> dateKey.drop(5).replace('-', '/')
+        yesterdayKey -> "昨天"
+        else -> shortDateLabel(dateKey)
+    }
+
+    private fun dayLabelFor(
+        date: String,
+        dateKey: String,
+        timezone: String,
+        todayKey: String,
+        tomorrowKey: String,
+        yesterdayKey: String,
+    ): String = when (dateKey) {
+        todayKey -> "今天"
+        tomorrowKey -> "明天"
+        yesterdayKey -> "昨天"
+        else -> formatWeekday(date, timezone).ifBlank { shortDateLabel(dateKey) }
     }
 
     // ---------- 报告映射 ----------
 
     fun mapReport(report: WeatherReport): WeatherReportUi {
         val weather = report.weather
+        val astroByDate = weather.result.daily.astro.associateBy { it.date.take(10) }
+        val allDays = buildDailyItems(weather)
         return WeatherReportUi(
-            current = mapCurrent(weather),
+            current = mapCurrent(weather, astroByDate),
             alerts = weather.result.alert.content.map { alert ->
                 AlertUi(
                     title = alert.title,
@@ -115,22 +187,29 @@ object WeatherLogic {
                     sourceLine = listOf(alert.source, alert.status)
                         .filter { it.isNotBlank() }
                         .joinToString(" · "),
+                    colorLevel = WeatherTexts.alertColor(alert.title),
                 )
-            },
+            }.toImmutableList(),
+            minutely = mapMinutely(weather),
             hourlyDescription = weather.result.hourly.description,
+            threeDay = mapThreeDay(allDays, weather),
             hourly = mapHourly(weather),
-            daily = mapDaily(weather),
+            daily = mapDaily(allDays, weather, astroByDate),
             life = mapLifeIndices(report),
         )
     }
 
-    private fun mapCurrent(weather: CaiyunWeatherResponse): CurrentWeatherUi {
+    private fun mapCurrent(
+        weather: CaiyunWeatherResponse,
+        astroByDate: Map<String, DailyAstro>,
+    ): CurrentWeatherUi {
         val realtime = weather.result.realtime
         val meta = WeatherTexts.skycon(realtime.skycon)
         val quality = realtime.airQuality
         val keypoint = weather.result.forecastKeypoint.ifBlank { weather.result.hourly.description }
+        val todayAstro = astroByDate[todayKeyOf(weather)]
         return CurrentWeatherUi(
-            icon = meta.icon,
+            skyconCode = realtime.skycon,
             condition = meta.label,
             temperature = WeatherTexts.roundTemperature(realtime.temperature),
             feelsLike = WeatherTexts.roundTemperature(realtime.apparentTemperature),
@@ -143,46 +222,90 @@ object WeatherLogic {
             aqiTone = WeatherTexts.aqiTone(quality.aqi.chn),
             visibility = WeatherTexts.formatVisibility(realtime.visibility),
             updatedAt = formatDateTime(weather.serverTime, weather.timezone),
+            sunrise = todayAstro?.sunrise?.time.orEmpty(),
+            sunset = todayAstro?.sunset?.time.orEmpty(),
         )
     }
 
-    private fun mapHourly(weather: CaiyunWeatherResponse): List<HourlyPointUi> {
+    /** 分钟级降水：摘要 + 未来 2 小时趋势条；上游完全缺失时返回 null（卡片隐藏）。 */
+    private fun mapMinutely(weather: CaiyunWeatherResponse): MinutelyRainUi? {
+        val minutely = weather.result.minutely
+        val series = minutely.precipitation2h.ifEmpty { minutely.precipitation }
+            .filter { it.isFinite() && it >= 0.0 }
+        val description = minutely.description.trim()
+        if (description.isEmpty() && series.isEmpty()) return null
+        val peak = series.maxOrNull() ?: 0.0
+        val hasPrecipitation = series.any { it > 0.005 }
+        val bars = if (series.isEmpty()) {
+            emptyList()
+        } else {
+            val bucketSize = max(1, (series.size + MINUTELY_BUCKETS - 1) / MINUTELY_BUCKETS)
+            series.chunked(bucketSize)
+                .map { chunk -> chunk.maxOrNull() ?: 0.0 }
+                .take(MINUTELY_BUCKETS)
+                .map { value -> if (peak > 0.0) (value / peak).toFloat().coerceIn(0f, 1f) else 0f }
+        }
+        return MinutelyRainUi(
+            description = description.ifEmpty {
+                if (hasPrecipitation) "未来两小时有降水" else "未来两小时不会下雨"
+            },
+            hasPrecipitation = hasPrecipitation,
+            peakIntensity = peak,
+            bars = bars.toImmutableList(),
+            intervalMinutes = minutely.interval,
+        )
+    }
+
+    private fun mapHourly(weather: CaiyunWeatherResponse): kotlinx.collections.immutable.ImmutableList<HourlyPointUi> {
         val hourly = weather.result.hourly
         val timezone = weather.timezone
         val todayKey = todayKeyOf(weather)
         val tomorrowKey = nextDateKey(todayKey)
+        val yesterdayKey = previousDateKey(todayKey)
         val tempByTime = hourly.temperature.associate { it.datetime to it.value }
         val skyByTime = hourly.skycon.associate { it.datetime to it.value }
         val rainByTime = hourly.precipitation.associate { it.datetime to it.value }
+        val chanceByTime = hourly.probability.associate { it.datetime to it.value }
+        val windByTime = hourly.wind.associateBy { it.datetime }
 
         return hourly.temperature
             .filter { point ->
                 val instant = parseInstantOrNull(point.datetime) ?: return@filter false
                 instant.epochSeconds + 3_600L > weather.serverTime
             }
-            .take(12)
+            .take(MAX_HOURLY_POINTS)
             .mapIndexed { index, point ->
                 val dateKey = point.datetime.take(10)
-                val meta = WeatherTexts.skycon(skyByTime[point.datetime])
+                val skyconCode = skyByTime[point.datetime].orEmpty()
                 val rain = rainByTime[point.datetime]
+                val wind = windByTime[point.datetime]
+                val temperatureValue = point.value ?: tempByTime[point.datetime] ?: 0.0
                 HourlyPointUi(
                     hourLabel = if (index == 0) "" else formatHour(point.datetime, timezone),
                     isNow = index == 0,
-                    dayLabel = dayShortLabel(dateKey, todayKey, tomorrowKey),
-                    icon = meta.icon,
-                    temperature = WeatherTexts.formatDegrees(point.value ?: tempByTime[point.datetime] ?: 0.0),
-                    rain = rain?.takeIf { it > 0.005 }?.let { "💧${formatOneDecimal(it)}mm" },
+                    dayLabel = dayShortLabel(dateKey, todayKey, tomorrowKey, yesterdayKey),
+                    skyconCode = skyconCode,
+                    temperature = WeatherTexts.formatDegrees(temperatureValue),
+                    temperatureValue = temperatureValue,
+                    rain = rain?.takeIf { it > 0.005 }?.let { "${formatOneDecimal(it)}mm" },
+                    rainChance = chanceByTime[point.datetime]?.let(::normalizePercent),
+                    windSpeed = wind?.let { WeatherTexts.formatWindSpeed(it.speed) }.orEmpty(),
+                    windDirection = wind?.let { WeatherTexts.windDirection(it.direction) }.orEmpty(),
                 )
             }
+            .toImmutableList()
     }
 
-    private fun mapDaily(weather: CaiyunWeatherResponse): List<DailyPointUi> {
+    private fun normalizePercent(value: Double): Int {
+        if (!value.isFinite()) return 0
+        val percent = if (value <= 1.0) value * 100.0 else value
+        return percent.roundToInt().coerceIn(0, 100)
+    }
+
+    private fun buildDailyItems(weather: CaiyunWeatherResponse): List<DailyItem> {
         val daily = weather.result.daily
-        val timezone = weather.timezone
-        val todayKey = todayKeyOf(weather)
-        val tomorrowKey = nextDateKey(todayKey)
         val skyByDate = daily.skycon.associate { it.date.take(10) to it.value }
-        val allDays = daily.temperature.map { item ->
+        return daily.temperature.map { item ->
             DailyItem(
                 date = item.date,
                 dateKey = item.date.take(10),
@@ -191,9 +314,30 @@ object WeatherLogic {
                 skycon = skyByDate[item.date.take(10)].orEmpty(),
             )
         }
-        val upcoming = allDays.filter { it.dateKey >= todayKey }
-        val days = (if (upcoming.isEmpty()) allDays else upcoming).take(7)
-        if (days.isEmpty()) return emptyList()
+    }
+
+    private fun tempRange(day: DailyItem, minAll: Double, span: Double): Pair<Float, Float> {
+        val left = ((day.min - minAll) / span * 100.0).toFloat().coerceIn(0f, 100f)
+        val rawWidth = max(((day.max - day.min) / span * 100.0).toFloat(), MIN_RANGE_WIDTH)
+        val width = min(rawWidth, 100f - left)
+        return left to width
+    }
+
+    /** 逐日预报：从今天起最多 16 天（含今天），温度区间条在全部展示日内共用同一温标。 */
+    private fun mapDaily(
+        allDays: List<DailyItem>,
+        weather: CaiyunWeatherResponse,
+        astroByDate: Map<String, DailyAstro>,
+    ): kotlinx.collections.immutable.ImmutableList<DailyPointUi> {
+        val timezone = weather.timezone
+        val todayKey = todayKeyOf(weather)
+        val tomorrowKey = nextDateKey(todayKey)
+        val yesterdayKey = previousDateKey(todayKey)
+        val upcoming = allDays.filter { it.dateKey >= todayKey }.sortedBy { it.dateKey }
+        val days = (if (upcoming.isEmpty()) allDays else upcoming)
+            .sortedBy { it.dateKey }
+            .take(MAX_DAILY_POINTS)
+        if (days.isEmpty()) return persistentListOf()
 
         val minAll = days.minOf { it.min }
         val maxAll = days.maxOf { it.max }
@@ -201,24 +345,79 @@ object WeatherLogic {
 
         return days.map { day ->
             val meta = WeatherTexts.skycon(day.skycon)
-            val label = when (day.dateKey) {
-                todayKey -> "今天"
-                tomorrowKey -> "明天"
-                else -> formatWeekday(day.date, timezone).ifBlank { day.dateKey.drop(5).replace('-', '/') }
-            }
-            val left = ((day.min - minAll) / span * 100.0).toFloat().coerceIn(0f, 100f)
-            val rawWidth = max(((day.max - day.min) / span * 100.0).toFloat(), MIN_RANGE_WIDTH)
-            val width = min(rawWidth, 100f - left)
+            val label = dayLabelFor(day.date, day.dateKey, timezone, todayKey, tomorrowKey, yesterdayKey)
+            val (left, width) = tempRange(day, minAll, span)
+            val astro = astroByDate[day.dateKey]
             DailyPointUi(
                 dayLabel = label,
-                dateLabel = day.dateKey.drop(5).replace('-', '/'),
-                icon = meta.icon,
+                dateLabel = shortDateLabel(day.dateKey),
+                skyconCode = day.skycon,
                 condition = meta.label,
                 low = WeatherTexts.formatDegrees(day.min),
                 high = WeatherTexts.formatDegrees(day.max),
+                lowValue = day.min,
+                highValue = day.max,
+                rangeLeft = left,
+                rangeWidth = width,
+                sunrise = astro?.sunrise?.time.orEmpty(),
+                sunset = astro?.sunset?.time.orEmpty(),
+            )
+        }.toImmutableList()
+    }
+
+    /** 昨天 · 今天 · 明天三日对比：返回哪几天取决于上游是否带了对应日期。 */
+    private fun mapThreeDay(
+        allDays: List<DailyItem>,
+        weather: CaiyunWeatherResponse,
+    ): kotlinx.collections.immutable.ImmutableList<ThreeDayPointUi> {
+        val timezone = weather.timezone
+        val todayKey = todayKeyOf(weather)
+        val tomorrowKey = nextDateKey(todayKey)
+        val yesterdayKey = previousDateKey(todayKey)
+        val byKey = allDays.associateBy { it.dateKey }
+        val ordered = listOf(
+            Triple(ThreeDayRole.YESTERDAY, "昨天", byKey[yesterdayKey]),
+            Triple(ThreeDayRole.TODAY, "今天", byKey[todayKey]),
+            Triple(ThreeDayRole.TOMORROW, "明天", byKey[tomorrowKey]),
+        ).filter { it.third != null }
+        if (ordered.isEmpty()) return persistentListOf()
+
+        val minAll = ordered.minOf { it.third!!.min }
+        val maxAll = ordered.maxOf { it.third!!.max }
+        val span = (maxAll - minAll).takeIf { it > 0.0 } ?: 1.0
+        val yesterday = byKey[yesterdayKey]
+
+        return ordered.map { (role, fallbackLabel, maybeDay) ->
+            val day = maybeDay ?: error("filtered")
+            val meta = WeatherTexts.skycon(day.skycon)
+            val (left, width) = tempRange(day, minAll, span)
+            val deltaBase = if (role == ThreeDayRole.YESTERDAY) null else yesterday
+            ThreeDayPointUi(
+                role = role,
+                dayLabel = fallbackLabel,
+                dateLabel = shortDateLabel(day.dateKey),
+                skyconCode = day.skycon,
+                condition = meta.label,
+                low = WeatherTexts.formatDegrees(day.min),
+                high = WeatherTexts.formatDegrees(day.max),
+                lowValue = day.min,
+                highValue = day.max,
+                highDelta = deltaBase?.let { formatDelta(day.max - it.max) },
+                lowDelta = deltaBase?.let { formatDelta(day.min - it.min) },
                 rangeLeft = left,
                 rangeWidth = width,
             )
+        }.toImmutableList()
+    }
+
+    /** 温差文案：`+2°` / `-1°` / `持平`。 */
+    fun formatDelta(diff: Double): String? {
+        if (!diff.isFinite()) return null
+        val rounded = WeatherTexts.roundTemperature(diff)
+        return when {
+            rounded == 0 -> "持平"
+            rounded > 0 -> "+${rounded}°"
+            else -> "${rounded}°"
         }
     }
 
@@ -232,13 +431,12 @@ object WeatherLogic {
             items += LifeIndexUi(
                 field = field,
                 label = WeatherTexts.lifeIndexLabel(field),
-                icon = WeatherTexts.lifeIndexIcon(field),
                 level = entry.level,
                 desc = entry.desc,
                 detail = entry.detail,
             )
         }
-        return LifeIndicesUi(dateLabel = dateLabel, items = items)
+        return LifeIndicesUi(dateLabel = dateLabel, items = items.toImmutableList())
     }
 
     // ---------- 今日限行 ----------
@@ -265,7 +463,7 @@ object WeatherLogic {
                 limitArea = rule.limitArea,
                 limitRule = rule.limitRule,
             )
-        }
+        }.toImmutableList()
         return VehicleLimitUi(
             cityName = day.cityName.ifBlank { fallbackCityName },
             date = day.date,
@@ -330,6 +528,12 @@ object WeatherLogic {
     fun selectedCityId(catalog: CityCatalog, location: WeatherLocation?): String? {
         val id = location?.id ?: return null
         return catalog.byId(id)?.id
+    }
+
+    /** 选中位置命中的离线城市目录条目（用于一键同步到公交查询），非本地城市返回 null。 */
+    fun catalogCityOf(catalog: CityCatalog, location: WeatherLocation?): WeatherCity? {
+        val id = location?.id ?: return null
+        return catalog.byId(id)
     }
 
     // ---------- 文案与数值 ----------

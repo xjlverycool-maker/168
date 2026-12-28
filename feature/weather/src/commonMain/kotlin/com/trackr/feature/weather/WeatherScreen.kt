@@ -1,342 +1,339 @@
-@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalResourceApi::class)
+@file:OptIn(
+    ExperimentalMaterial3Api::class,
+    ExperimentalMaterial3ExpressiveApi::class,
+    ExperimentalResourceApi::class,
+    ExperimentalLayoutApi::class,
+)
 
 package com.trackr.feature.weather
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.CenterAlignedTopAppBar
+import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.trackr.core.designsystem.component.FullscreenErrorView
-import com.trackr.core.designsystem.component.FullscreenLoadingView
-import com.trackr.core.designsystem.component.TrackrBottomSheet
-import com.trackr.core.designsystem.resources.Res as DsRes
-import com.trackr.core.designsystem.resources.ic_back
-import com.trackr.core.designsystem.resources.ic_close
-import com.trackr.core.designsystem.resources.ic_my_location
-import com.trackr.core.designsystem.resources.ic_place
-import com.trackr.core.designsystem.resources.ic_search
-import com.trackr.core.designsystem.resources.ic_warning
-import com.trackr.core.designsystem.theme.TrackrTheme
-import com.trackr.core.network.weather.AqiTone
+import com.trackr.core.designsystem.icon.TrackrIcons
 import com.trackr.core.network.weather.WeatherCity
 import com.trackr.feature.weather.resources.Res as WRes
-import com.trackr.feature.weather.resources.ic_weather_refresh
-import com.trackr.feature.weather.resources.weather_alerts_count
-import com.trackr.feature.weather.resources.weather_alerts_title
-import com.trackr.feature.weather.resources.weather_aqi
 import com.trackr.feature.weather.resources.weather_back
-import com.trackr.feature.weather.resources.weather_city_close
-import com.trackr.feature.weather.resources.weather_city_count_placeholder
 import com.trackr.feature.weather.resources.weather_city_empty
-import com.trackr.feature.weather.resources.weather_city_hint
-import com.trackr.feature.weather.resources.weather_city_load_failed
 import com.trackr.feature.weather.resources.weather_city_locating
-import com.trackr.feature.weather.resources.weather_city_loading
 import com.trackr.feature.weather.resources.weather_city_search_label
-import com.trackr.feature.weather.resources.weather_city_search_placeholder
 import com.trackr.feature.weather.resources.weather_city_title
 import com.trackr.feature.weather.resources.weather_city_use_location
-import com.trackr.feature.weather.resources.weather_daily_empty
-import com.trackr.feature.weather.resources.weather_daily_title
-import com.trackr.feature.weather.resources.weather_feels_like
-import com.trackr.feature.weather.resources.weather_footer
-import com.trackr.feature.weather.resources.weather_hourly_empty
-import com.trackr.feature.weather.resources.weather_hourly_now
-import com.trackr.feature.weather.resources.weather_hourly_title
-import com.trackr.feature.weather.resources.weather_humidity
-import com.trackr.feature.weather.resources.weather_keypoint_empty
-import com.trackr.feature.weather.resources.weather_life_date
-import com.trackr.feature.weather.resources.weather_life_empty
-import com.trackr.feature.weather.resources.weather_life_level
-import com.trackr.feature.weather.resources.weather_life_title
 import com.trackr.feature.weather.resources.weather_loading
 import com.trackr.feature.weather.resources.weather_refresh
 import com.trackr.feature.weather.resources.weather_retry
-import com.trackr.feature.weather.resources.weather_select_city
-import com.trackr.feature.weather.resources.weather_title
-import com.trackr.feature.weather.resources.weather_updated_at
-import com.trackr.feature.weather.resources.weather_vehicle_area
-import com.trackr.feature.weather.resources.weather_vehicle_free
-import com.trackr.feature.weather.resources.weather_vehicle_less
-import com.trackr.feature.weather.resources.weather_vehicle_loading
-import com.trackr.feature.weather.resources.weather_vehicle_more
-import com.trackr.feature.weather.resources.weather_vehicle_no_info
-import com.trackr.feature.weather.resources.weather_vehicle_number
-import com.trackr.feature.weather.resources.weather_vehicle_rule_label
-import com.trackr.feature.weather.resources.weather_vehicle_time
-import com.trackr.feature.weather.resources.weather_vehicle_title
-import com.trackr.feature.weather.resources.weather_visibility
-import com.trackr.feature.weather.resources.weather_wind
+import kotlinx.collections.immutable.ImmutableList
 import org.jetbrains.compose.resources.ExperimentalResourceApi
 import org.jetbrains.compose.resources.stringResource
-import org.jetbrains.compose.resources.vectorResource
 
 /**
- * 天气与生活指数页（对应参考项目 `public/index.html` + `public/app.js` 的移动端视图）。
+ * 天气与生活指数页（Material 3 Expressive）。
  *
- * 页面只负责展示 [WeatherUiState]，所有请求、限行日期判定、城市搜索都在 [WeatherViewModel] /
- * [WeatherLogic] 里完成；文案全部走资源（`values/strings.xml`），颜色全部走 M3 `colorScheme`
- * 与设计系统 `TrackrTheme.colors`，不写死色值。
+ * 页面只做装配：把不可变 [WeatherUiState] 分发给各高内聚无状态子组件
+ * （[WeatherTopHeroSection] / [WeatherAlertBanner] / [MinutelyRainCard] / [ThreeDayComparisonCard] /
+ * [HourlyForecastTimeline] / [DailyForecastSection] / [LifeAndTrafficGrid]），
+ * 所有请求、限行独立加载、城市搜索、同步公交城市都在 [WeatherViewModel] / [WeatherLogic] 中完成；
+ * 文案/颜色全部走资源与 M3 `colorScheme` 语义令牌，图标全部走 [TrackrIcons] 矢量。
  */
 @Composable
 fun WeatherScreen(
     state: WeatherUiState,
     onEvent: (WeatherEvent) -> Unit,
     modifier: Modifier = Modifier,
+    onNavigateBack: (() -> Unit)? = null,
+    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
 ) {
-    val snackbarHostState = remember { SnackbarHostState() }
-    val message = state.message
-    LaunchedEffect(message?.id) {
-        if (message != null) {
-            snackbarHostState.showSnackbar(message.text)
-            onEvent(WeatherEvent.DismissMessage(message.id))
-        }
-    }
-
     Scaffold(
-        modifier = modifier,
+        modifier = modifier
+            .fillMaxSize()
+            .testTag("weather_root"),
+        containerColor = MaterialTheme.colorScheme.surface,
         contentWindowInsets = WindowInsets.safeDrawing,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text(
-                            text = state.location?.name ?: stringResource(WRes.string.weather_title),
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = stringResource(WRes.string.weather_title),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+            CenterAlignedTopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                ),
+                navigationIcon = {
+                    if (onNavigateBack != null) {
+                        IconButton(onClick = onNavigateBack) {
+                            Icon(
+                                imageVector = TrackrIcons.Back,
+                                contentDescription = stringResource(WRes.string.weather_back),
+                            )
+                        }
                     }
                 },
-                navigationIcon = {
-                    IconButton(onClick = { onEvent(WeatherEvent.Back) }) {
-                        Icon(
-                            imageVector = vectorResource(DsRes.drawable.ic_back),
-                            contentDescription = stringResource(WRes.string.weather_back),
-                        )
-                    }
+                title = {
+                    Text(
+                        text = "天气",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                    )
                 },
                 actions = {
                     IconButton(
                         onClick = { onEvent(WeatherEvent.Refresh) },
-                        enabled = !state.refreshing,
+                        enabled = !state.isRefreshing,
                     ) {
                         Icon(
-                            imageVector = vectorResource(WRes.drawable.ic_weather_refresh),
+                            imageVector = TrackrIcons.Refresh,
                             contentDescription = stringResource(WRes.string.weather_refresh),
+                        )
+                    }
+                    IconButton(
+                        onClick = { onEvent(WeatherEvent.RequestCurrentLocation) },
+                        enabled = !state.isLocating,
+                        modifier = Modifier.testTag("weather_locate"),
+                    ) {
+                        Icon(
+                            imageVector = TrackrIcons.MyLocation,
+                            contentDescription = "定位当前位置",
+                            tint = if (state.isLocationEnabled) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
                         )
                     }
                 },
             )
         },
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-    ) { padding ->
-        Column(
+    ) { innerPadding ->
+        PullToRefreshBox(
+            isRefreshing = state.isRefreshing,
+            onRefresh = { onEvent(WeatherEvent.Refresh) },
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding),
+                .padding(innerPadding),
         ) {
-            state.location?.let { location ->
-                LocationBar(location = location, onClick = { onEvent(WeatherEvent.OpenCityPicker) })
-            }
-            if (state.refreshing && state.content is WeatherContentState.Content) {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-            }
-            Box(modifier = Modifier.fillMaxSize()) {
-                when (val content = state.content) {
-                    WeatherContentState.Loading -> FullscreenLoadingView(
-                        message = stringResource(WRes.string.weather_loading),
+            Column(modifier = Modifier.fillMaxSize()) {
+                // 已有数据时刷新 / 定位中的静默波浪进度条
+                AnimatedVisibility(visible = state.isLocating || (state.isRefreshing && state.report != null)) {
+                    LinearWavyProgressIndicator(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("weather_linear_progress"),
                     )
+                }
 
-                    is WeatherContentState.Error -> FullscreenErrorView(
-                        errorMessage = content.message,
-                        retryText = stringResource(WRes.string.weather_retry),
-                        onRetry = { onEvent(WeatherEvent.Retry) },
-                    )
+                when {
+                    state.isLoading && state.report == null -> {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .testTag("weather_loading"),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                CircularWavyProgressIndicator()
+                                Text(
+                                    text = stringResource(WRes.string.weather_loading),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
 
-                    is WeatherContentState.Content -> WeatherContent(
-                        content = content,
-                        onEvent = onEvent,
-                    )
+                    state.errorMessage != null && state.report == null -> {
+                        WeatherErrorFallback(
+                            message = state.errorMessage,
+                            onRetry = { onEvent(WeatherEvent.Refresh) },
+                        )
+                    }
+
+                    else -> {
+                        val report = state.report ?: return@Column
+                        WeatherReportList(
+                            state = state,
+                            report = report,
+                            onEvent = onEvent,
+                        )
+                    }
                 }
             }
         }
     }
 
-    state.cityPicker?.let { picker ->
-        CityPickerSheet(
-            picker = picker,
-            locating = state.locating,
-            onEvent = onEvent,
+    if (state.isCitySheetOpen) {
+        CityPickerBottomSheet(
+            query = state.citySearchQuery,
+            hotCities = state.hotCities,
+            filteredCities = state.filteredCities,
+            selectedCityId = state.selectedCityId,
+            isLocating = state.isLocating,
+            onQueryChange = { onEvent(WeatherEvent.UpdateCityQuery(it)) },
+            onSelectCity = { onEvent(WeatherEvent.SelectCity(it)) },
+            onRequestLocation = { onEvent(WeatherEvent.RequestCurrentLocation) },
+            onDismiss = { onEvent(WeatherEvent.DismissCitySheet) },
         )
     }
 }
 
 @Composable
-private fun LocationBar(location: WeatherLocation, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Surface(
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.primaryContainer,
-            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-        ) {
-            Icon(
-                imageVector = vectorResource(DsRes.drawable.ic_place),
-                contentDescription = null,
-                modifier = Modifier
-                    .padding(8.dp)
-                    .size(18.dp),
-            )
-        }
-        Spacer(modifier = Modifier.width(10.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = location.name,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = "${location.latitude}, ${location.longitude}",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        Text(
-            text = stringResource(WRes.string.weather_select_city),
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.primary,
-        )
-    }
-}
-
-@Composable
-private fun WeatherContent(
-    content: WeatherContentState.Content,
+private fun WeatherReportList(
+    state: WeatherUiState,
+    report: WeatherReportUi,
     onEvent: (WeatherEvent) -> Unit,
 ) {
-    val report = content.report
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("weather_content"),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        item(key = "current") {
-            CurrentWeatherCard(current = report.current)
-        }
         if (report.alerts.isNotEmpty()) {
-            item(key = "alerts") {
-                AlertsSection(alerts = report.alerts)
+            item(key = "weather_alerts") {
+                WeatherAlertBanner(
+                    alerts = report.alerts,
+                    expandedIndices = state.expandedAlertIndices,
+                    onToggleExpand = { onEvent(WeatherEvent.ToggleAlertExpand(it)) },
+                    modifier = Modifier.testTag("weather_alert_section"),
+                )
             }
         }
-        item(key = "vehicle") {
-            VehicleLimitCard(limit = content.vehicleLimit)
+
+        item(key = "current_hero") {
+            WeatherTopHeroSection(
+                location = state.location,
+                current = report.current,
+                locateMode = state.locateMode,
+                isLocationEnabled = state.isLocationEnabled,
+                isLocating = state.isLocating,
+                onOpenCitySheet = { onEvent(WeatherEvent.OpenCitySheet) },
+                onCycleLocateMode = { onEvent(WeatherEvent.CycleLocateMode) },
+                modifier = Modifier.testTag("weather_hero_card"),
+                cacheBadgeText = state.cacheUpdatedAtLabel,
+                isOfflineCache = state.isOfflineCache,
+            )
         }
-        item(key = "hourly") {
-            SectionCard(title = stringResource(WRes.string.weather_hourly_title)) {
-                if (report.hourly.isEmpty()) {
-                    EmptyHint(stringResource(WRes.string.weather_hourly_empty))
-                } else {
-                    if (report.hourlyDescription.isNotBlank()) {
-                        Text(
-                            text = report.hourlyDescription,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                    }
-                    HourlyRow(hourly = report.hourly)
+
+        state.syncableCity?.let { city ->
+            item(key = "sync_city") {
+                FilledTonalButton(
+                    onClick = { onEvent(WeatherEvent.SyncCityToBus(city)) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("weather_sync_city"),
+                    shape = RoundedCornerShape(16.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                ) {
+                    Text(
+                        text = "设为公交查询城市 · ${city.name}",
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                    )
                 }
             }
         }
-        item(key = "daily") {
-            SectionCard(title = stringResource(WRes.string.weather_daily_title)) {
-                if (report.daily.isEmpty()) {
-                    EmptyHint(stringResource(WRes.string.weather_daily_empty))
-                } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        report.daily.forEach { day -> DailyRow(day = day) }
-                    }
-                }
+
+        report.minutely?.let { minutely ->
+            item(key = "minutely_rain") {
+                MinutelyRainCard(minutely = minutely)
             }
         }
-        item(key = "life") {
-            LifeSection(life = report.life)
+
+        if (report.threeDay.isNotEmpty()) {
+            item(key = "three_day") {
+                ThreeDayComparisonCard(days = report.threeDay)
+            }
         }
+
+        if (report.hourly.isNotEmpty()) {
+            item(key = "hourly_forecast") {
+                HourlyForecastTimeline(
+                    description = report.hourlyDescription,
+                    hourly = report.hourly,
+                    isExpanded = state.isHourlyExpanded,
+                    onToggleExpand = { onEvent(WeatherEvent.ToggleHourlyExpand) },
+                    modifier = Modifier.testTag("weather_hourly_card"),
+                )
+            }
+        }
+
+        if (report.daily.isNotEmpty()) {
+            item(key = "daily_forecast") {
+                DailyForecastSection(
+                    daily = report.daily,
+                    isExpanded = state.isDailyExpanded,
+                    onToggleExpand = { onEvent(WeatherEvent.ToggleDailyExpand) },
+                    modifier = Modifier.testTag("weather_daily_card"),
+                )
+            }
+        }
+
+        item(key = "life_and_traffic") {
+            LifeAndTrafficGrid(
+                life = report.life,
+                expandedFields = state.expandedLifeFields,
+                onToggleExpand = { onEvent(WeatherEvent.ToggleLifeIndexExpand(it)) },
+                limitState = state.vehicleLimitState,
+                onRetryVehicleLimit = { onEvent(WeatherEvent.RetryVehicleLimit) },
+            )
+        }
+
         item(key = "footer") {
             Text(
-                text = stringResource(WRes.string.weather_footer),
+                text = "数据来自彩云天气 · 已做 30 分钟本地缓存",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
@@ -349,649 +346,162 @@ private fun WeatherContent(
 }
 
 @Composable
-private fun CurrentWeatherCard(current: CurrentWeatherUi) {
-    Card(
-        shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
-            contentColor = MaterialTheme.colorScheme.onSurface,
-        ),
-    ) {
-        Column(modifier = Modifier.padding(18.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(text = current.icon, fontSize = 52.sp)
-                Spacer(modifier = Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.Bottom) {
-                        Text(
-                            text = "${current.temperature}°",
-                            style = MaterialTheme.typography.displaySmall,
-                            fontWeight = FontWeight.Bold,
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = current.condition,
-                            style = MaterialTheme.typography.titleMedium,
-                            modifier = Modifier.padding(bottom = 6.dp),
-                        )
-                    }
-                    Text(
-                        text = stringResource(WRes.string.weather_feels_like, "${current.feelsLike}°"),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-            Spacer(modifier = Modifier.height(10.dp))
-            Text(
-                text = current.keypoint.ifBlank { stringResource(WRes.string.weather_keypoint_empty) },
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            Spacer(modifier = Modifier.height(12.dp))
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-            Spacer(modifier = Modifier.height(12.dp))
-            Row(modifier = Modifier.fillMaxWidth()) {
-                MetricCell(
-                    label = stringResource(WRes.string.weather_humidity),
-                    value = current.humidity,
-                    modifier = Modifier.weight(1f),
-                )
-                MetricCell(
-                    label = stringResource(WRes.string.weather_wind),
-                    value = current.windSpeed,
-                    supporting = current.windDirection,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-            Spacer(modifier = Modifier.height(10.dp))
-            Row(modifier = Modifier.fillMaxWidth()) {
-                MetricCell(
-                    label = stringResource(WRes.string.weather_aqi),
-                    value = "${current.aqiDescription} ${current.aqi}",
-                    supportingTone = current.aqiTone,
-                    modifier = Modifier.weight(1f),
-                )
-                MetricCell(
-                    label = stringResource(WRes.string.weather_visibility),
-                    value = current.visibility,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-            Spacer(modifier = Modifier.height(10.dp))
-            Text(
-                text = stringResource(WRes.string.weather_updated_at, current.updatedAt),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
-}
-
-@Composable
-private fun MetricCell(
-    label: String,
-    value: String,
-    modifier: Modifier = Modifier,
-    supporting: String = "",
-    supportingTone: AqiTone? = null,
+private fun WeatherErrorFallback(
+    message: String,
+    onRetry: () -> Unit,
 ) {
-    val valueColor: Color = when (supportingTone) {
-        AqiTone.GOOD -> TrackrTheme.colors.go
-        AqiTone.FAIR, AqiTone.WARN -> TrackrTheme.colors.warn
-        AqiTone.BAD -> MaterialTheme.colorScheme.error
-        null -> MaterialTheme.colorScheme.onSurface
-    }
-    Column(modifier = modifier) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Text(
-            text = value,
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold,
-            color = valueColor,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        if (supporting.isNotBlank()) {
-            Text(
-                text = supporting,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
-}
-
-@Composable
-private fun AlertsSection(alerts: List<AlertUi>) {
-    Card(
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = TrackrTheme.colors.warnContainer.copy(alpha = 0.55f),
-            contentColor = MaterialTheme.colorScheme.onSurface,
-        ),
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(32.dp)
+            .testTag("weather_error"),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
     ) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = vectorResource(DsRes.drawable.ic_warning),
-                    contentDescription = null,
-                    tint = TrackrTheme.colors.warn,
-                    modifier = Modifier.size(18.dp),
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = stringResource(WRes.string.weather_alerts_title),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                )
-                Spacer(modifier = Modifier.weight(1f))
-                Text(
-                    text = stringResource(WRes.string.weather_alerts_count, alerts.size),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            alerts.forEachIndexed { index, alert ->
-                if (index > 0) {
-                    HorizontalDivider(color = TrackrTheme.colors.warn.copy(alpha = 0.2f))
-                }
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = alert.title,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = TrackrTheme.colors.warn,
-                    )
-                    if (alert.sourceLine.isNotBlank()) {
-                        Text(
-                            text = alert.sourceLine,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    if (alert.description.isNotBlank()) {
-                        Text(text = alert.description, style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun VehicleLimitCard(limit: VehicleLimitUi?) {
-    SectionCard(title = stringResource(WRes.string.weather_vehicle_title)) {
-        if (limit == null) {
-            Text(
-                text = stringResource(WRes.string.weather_vehicle_loading),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            return@SectionCard
-        }
-        Column(modifier = Modifier.animateContentSize()) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = limit.cityName,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = limit.date,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Spacer(modifier = Modifier.height(8.dp))
-            when {
-                limit.emptyReason == VehicleEmptyReason.NO_TODAY_INFO -> Text(
-                    text = stringResource(WRes.string.weather_vehicle_no_info),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-
-                limit.emptyReason == VehicleEmptyReason.FREE_TODAY || limit.rules.isEmpty() -> Text(
-                    text = stringResource(WRes.string.weather_vehicle_free),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = TrackrTheme.colors.go,
-                )
-
-                else -> VehicleRules(rules = limit.rules)
-            }
-        }
-    }
-}
-
-@Composable
-private fun VehicleRules(rules: List<VehicleLimitRuleUi>) {
-    var expanded by rememberSaveable(rules.size, rules.first().limitNumber, rules.first().limitTime) {
-        mutableStateOf(false)
-    }
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(
-            text = stringResource(WRes.string.weather_vehicle_number),
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            text = "天气数据加载失败",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface,
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            rules.forEach { rule ->
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = TrackrTheme.colors.warnContainer,
-                    contentColor = TrackrTheme.colors.warn,
-                ) {
-                    Text(
-                        text = rule.limitNumber,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-                    )
-                }
-            }
-        }
-        if (rules.first().limitTime.isNotBlank()) {
-            Text(
-                text = stringResource(WRes.string.weather_vehicle_time, rules.first().limitTime),
-                style = MaterialTheme.typography.bodyMedium,
-            )
-        }
-        if (rules.first().limitArea.isNotBlank()) {
-            Text(
-                text = stringResource(WRes.string.weather_vehicle_area, rules.first().limitArea),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        TextButton(
-            onClick = { expanded = !expanded },
-            contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp),
-        ) {
-            Text(
-                text = stringResource(
-                    if (expanded) WRes.string.weather_vehicle_less else WRes.string.weather_vehicle_more,
-                ),
-            )
-        }
-        AnimatedVisibility(visible = expanded) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                rules.forEachIndexed { index, rule ->
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            text = stringResource(WRes.string.weather_vehicle_rule_label) + " ${index + 1}",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        if (rule.limitRule.isNotBlank()) {
-                            Text(text = rule.limitRule, style = MaterialTheme.typography.bodySmall)
-                        }
-                        if (rules.size > 1) {
-                            if (rule.limitNumber.isNotBlank()) {
-                                Text(
-                                    text = stringResource(WRes.string.weather_vehicle_number) + "：" + rule.limitNumber,
-                                    style = MaterialTheme.typography.bodySmall,
-                                )
-                            }
-                            if (rule.limitTime.isNotBlank()) {
-                                Text(
-                                    text = stringResource(WRes.string.weather_vehicle_time, rule.limitTime),
-                                    style = MaterialTheme.typography.bodySmall,
-                                )
-                            }
-                            if (rule.limitArea.isNotBlank()) {
-                                Text(
-                                    text = stringResource(WRes.string.weather_vehicle_area, rule.limitArea),
-                                    style = MaterialTheme.typography.bodySmall,
-                                )
-                            }
-                        }
-                    }
-                    if (index < rules.lastIndex) {
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun HourlyRow(hourly: List<HourlyPointUi>) {
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        items(hourly) { point ->
-            Column(
-                modifier = Modifier.width(62.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                Text(
-                    text = point.dayLabel,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                )
-                Text(
-                    text = if (point.isNow) stringResource(WRes.string.weather_hourly_now) else point.hourLabel,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = if (point.isNow) FontWeight.Bold else FontWeight.Normal,
-                    color = if (point.isNow) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                )
-                Text(text = point.icon, fontSize = 24.sp)
-                Text(
-                    text = point.temperature,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Text(
-                    text = point.rain ?: " ",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    maxLines = 1,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun DailyRow(day: DailyPointUi) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Column(modifier = Modifier.width(52.dp)) {
-            Text(
-                text = day.dayLabel,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-            )
-            Text(
-                text = day.dateLabel,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-            )
-        }
+        Spacer(modifier = Modifier.height(8.dp))
         Text(
-            text = day.icon,
-            fontSize = 24.sp,
-            modifier = Modifier.width(36.dp),
+            text = message,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
         )
-        Text(
-            text = day.condition,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.width(52.dp),
-        )
-        Text(
-            text = day.low,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.width(36.dp),
-            textAlign = TextAlign.End,
-        )
-        RangeBar(
-            rangeLeft = day.rangeLeft,
-            rangeWidth = day.rangeWidth,
-            modifier = Modifier
-                .weight(1f)
-                .padding(horizontal = 8.dp),
-        )
-        Text(
-            text = day.high,
-            style = MaterialTheme.typography.bodySmall,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.width(36.dp),
-            textAlign = TextAlign.End,
-        )
-    }
-}
-
-@Composable
-private fun RangeBar(rangeLeft: Float, rangeWidth: Float, modifier: Modifier = Modifier) {
-    BoxWithConstraints(
-        modifier = modifier
-            .height(6.dp)
-            .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.surfaceVariant),
-    ) {
-        Box(
-            modifier = Modifier
-                .offset(x = maxWidth * (rangeLeft / 100f))
-                .width(maxWidth * (rangeWidth / 100f))
-                .height(6.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.primary),
-        )
-    }
-}
-
-@Composable
-private fun LifeSection(life: LifeIndicesUi) {
-    SectionCard(
-        title = stringResource(WRes.string.weather_life_title),
-        subtitle = life.dateLabel.takeIf { it.isNotBlank() }?.let { stringResource(WRes.string.weather_life_date, it) },
-    ) {
-        if (life.items.isEmpty()) {
-            EmptyHint(stringResource(WRes.string.weather_life_empty))
-        } else {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                life.items.forEachIndexed { index, item ->
-                    if (index > 0) {
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = item.icon,
-                            fontSize = 26.sp,
-                            modifier = Modifier.width(36.dp),
-                            textAlign = TextAlign.Center,
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = item.label,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
-                                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                                ) {
-                                    Text(
-                                        text = stringResource(WRes.string.weather_life_level, item.level),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                                    )
-                                }
-                            }
-                            if (item.desc.isNotBlank()) {
-                                Text(
-                                    text = item.desc,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    modifier = Modifier.padding(top = 2.dp),
-                                )
-                            }
-                            if (item.detail.isNotBlank()) {
-                                Text(
-                                    text = item.detail,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(top = 2.dp),
-                                )
-                            }
-                        }
-                    }
-                }
-            }
+        Spacer(modifier = Modifier.height(20.dp))
+        FilledTonalButton(
+            onClick = onRetry,
+            modifier = Modifier.testTag("weather_retry"),
+        ) {
+            Text(text = stringResource(WRes.string.weather_retry))
         }
     }
 }
 
 @Composable
-private fun SectionCard(
-    title: String,
-    subtitle: String? = null,
-    content: @Composable () -> Unit,
+private fun CityPickerBottomSheet(
+    query: String,
+    hotCities: ImmutableList<WeatherCity>,
+    filteredCities: ImmutableList<WeatherCity>,
+    selectedCityId: String?,
+    isLocating: Boolean,
+    onQueryChange: (String) -> Unit,
+    onSelectCity: (WeatherCity) -> Unit,
+    onRequestLocation: () -> Unit,
+    onDismiss: () -> Unit,
 ) {
-    Card(
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-        ),
+    val sheetState = rememberBottomSheetState(
+            initialValue = SheetValue.Hidden,
+            enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+        )
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        modifier = Modifier.testTag("weather_city_sheet"),
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.weight(1f),
-                )
-                if (subtitle != null) {
-                    Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-            Spacer(modifier = Modifier.height(10.dp))
-            content()
-        }
-    }
-}
-
-@Composable
-private fun EmptyHint(text: String) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-}
-
-@Composable
-private fun CityPickerSheet(
-    picker: CityPickerUi,
-    locating: Boolean,
-    onEvent: (WeatherEvent) -> Unit,
-) {
-    TrackrBottomSheet(onDismissRequest = { onEvent(WeatherEvent.CloseCityPicker) }) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .fillMaxHeight(0.86f)
-                .padding(horizontal = 18.dp),
+                .padding(horizontal = 16.dp)
+                .animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(modifier = Modifier.weight(1f)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = stringResource(WRes.string.weather_city_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f),
+                )
+                FilledTonalButton(
+                    onClick = onRequestLocation,
+                    enabled = !isLocating,
+                    modifier = Modifier.testTag("weather_city_use_location"),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                ) {
+                    if (isLocating) {
+                        CircularWavyProgressIndicator(modifier = Modifier.size(16.dp))
+                    } else {
+                        Icon(
+                            imageVector = TrackrIcons.MyLocation,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = stringResource(WRes.string.weather_city_title),
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Text(
-                        text = stringResource(WRes.string.weather_city_hint),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                IconButton(onClick = { onEvent(WeatherEvent.CloseCityPicker) }) {
-                    Icon(
-                        imageVector = vectorResource(DsRes.drawable.ic_close),
-                        contentDescription = stringResource(WRes.string.weather_city_close),
+                        text = stringResource(
+                            if (isLocating) WRes.string.weather_city_locating else WRes.string.weather_city_use_location,
+                        ),
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
-            Spacer(modifier = Modifier.height(10.dp))
             OutlinedTextField(
-                value = picker.query,
-                onValueChange = { onEvent(WeatherEvent.CityQueryChanged(it)) },
-                modifier = Modifier.fillMaxWidth(),
+                value = query,
+                onValueChange = onQueryChange,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("weather_city_search"),
                 singleLine = true,
                 shape = RoundedCornerShape(16.dp),
-                placeholder = { Text(stringResource(WRes.string.weather_city_search_placeholder)) },
+                placeholder = { Text("输入城市名、省份或拼音首字母（如 xa）") },
                 leadingIcon = {
                     Icon(
-                        imageVector = vectorResource(DsRes.drawable.ic_search),
+                        imageVector = TrackrIcons.Search,
                         contentDescription = stringResource(WRes.string.weather_city_search_label),
                     )
                 },
+                trailingIcon = {
+                    if (query.isNotEmpty()) {
+                        IconButton(onClick = { onQueryChange("") }) {
+                            Icon(
+                                imageVector = TrackrIcons.Close,
+                                contentDescription = "清空",
+                            )
+                        }
+                    }
+                },
             )
-            Spacer(modifier = Modifier.height(10.dp))
-            OutlinedButton(
-                onClick = { onEvent(WeatherEvent.UseMyLocation) },
-                enabled = !locating,
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-            ) {
-                if (locating) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
-                        strokeWidth = 2.dp,
-                    )
-                } else {
-                    Icon(
-                        imageVector = vectorResource(DsRes.drawable.ic_my_location),
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-                Spacer(modifier = Modifier.width(8.dp))
+            if (query.isBlank() && hotCities.isNotEmpty()) {
                 Text(
-                    text = stringResource(
-                        if (locating) WRes.string.weather_city_locating else WRes.string.weather_city_use_location,
-                    ),
+                    text = "热门城市",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    hotCities.forEach { city ->
+                        FilterChip(
+                            selected = city.id == selectedCityId,
+                            onClick = { onSelectCity(city) },
+                            label = { Text(city.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            modifier = Modifier.testTag("weather_hot_city_${city.id}"),
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                            ),
+                        )
+                    }
+                }
             }
-            Spacer(modifier = Modifier.height(10.dp))
-            when {
-                picker.loading -> Box(
+            if (filteredCities.isEmpty()) {
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .weight(1f),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = stringResource(WRes.string.weather_city_loading),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-
-                picker.failed -> Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = stringResource(WRes.string.weather_city_load_failed),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.error,
-                        textAlign = TextAlign.Center,
-                    )
-                }
-
-                picker.results.isEmpty() -> Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
+                        .height(120.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
@@ -1000,67 +510,55 @@ private fun CityPickerSheet(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-
-                else -> {
-                    Text(
-                        text = stringResource(WRes.string.weather_city_count_placeholder, picker.totalCities),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    LazyColumn(
-                        modifier = Modifier.weight(1f),
-                        contentPadding = PaddingValues(bottom = 16.dp),
-                    ) {
-                        items(picker.results, key = { it.id }) { city ->
-                            CityRow(
-                                city = city,
-                                selected = city.id == picker.selectedCityId,
-                                onClick = { onEvent(WeatherEvent.SelectCity(city.id)) },
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(320.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    items(
+                        items = filteredCities,
+                        key = { it.id },
+                    ) { city ->
+                        val isSelected = city.id == selectedCityId
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable { onSelectCity(city) }
+                                .padding(horizontal = 12.dp, vertical = 12.dp)
+                                .testTag("weather_city_row_${city.id}"),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = city.name,
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                color = if (isSelected) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
                             )
-                            HorizontalDivider(
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+                            Text(
+                                text = city.province,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
+                        HorizontalDivider(
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                        )
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun CityRow(city: WeatherCity, selected: Boolean, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 4.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = city.name,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = city.province,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-            )
-        }
-        if (selected) {
-            Text(
-                text = city.pinyin,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.primary,
-                maxLines = 1,
-            )
         }
     }
 }

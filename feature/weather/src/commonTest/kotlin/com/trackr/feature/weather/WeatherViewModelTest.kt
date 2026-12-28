@@ -1,11 +1,20 @@
 package com.trackr.feature.weather
 
+import com.trackr.core.data.repository.CityCatalogRepository
+import com.trackr.core.data.repository.InMemoryLocationPrivacyRepository
+import com.trackr.core.data.repository.LocationPrivacyRepository
+import com.trackr.core.data.repository.LocationRepository
+import com.trackr.core.data.repository.grantedLocationPrivacyRepository
+import com.trackr.core.domain.privacy.LocationPrivacyDefaults
+import com.trackr.core.domain.privacy.NearbyLocateMode
+import com.trackr.core.data.repository.SettingsRepository
 import com.trackr.core.model.UserFix
+import com.trackr.core.network.weather.AmapCoordinate
+import com.trackr.core.network.weather.AmapRegeoResult
 import com.trackr.core.network.weather.AqiDescription
 import com.trackr.core.network.weather.AqiPair
 import com.trackr.core.network.weather.AirQuality
-import com.trackr.core.network.weather.AmapCoordinate
-import com.trackr.core.network.weather.AmapRegeoResult
+import com.trackr.core.network.weather.CachedWeatherRepository
 import com.trackr.core.network.weather.CaiyunLifeIndexResponse
 import com.trackr.core.network.weather.CaiyunVehicleLimitResponse
 import com.trackr.core.network.weather.CaiyunWeatherResponse
@@ -24,10 +33,20 @@ import com.trackr.core.network.weather.WeatherException
 import com.trackr.core.network.weather.WeatherReport
 import com.trackr.core.network.weather.WeatherResult
 import com.trackr.core.network.weather.Wind
+import com.trackr.core.testing.FakeClock
 import com.trackr.core.testing.FakeLocationRepository
+import com.trackr.core.testing.FakeSettingsRepository
 import com.trackr.core.testing.MainDispatcherHolder
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -46,9 +65,18 @@ class WeatherViewModelTest {
 
     private val catalog = CityCatalog(
         listOf(
-            WeatherCity(id = "076", name = "西安", pinyin = "XiAn", province = "陕西", lat = 34.27, lng = 108.94),
-            WeatherCity(id = "027", name = "北京", pinyin = "BeiJing", province = "北京", lat = 39.92, lng = 116.38),
-            WeatherCity(id = "034", name = "上海", pinyin = "ShangHai", province = "上海", lat = 31.24, lng = 121.47),
+            WeatherCity(
+                id = "076", name = "西安", pinyin = "XiAn", province = "陕西",
+                lat = 34.27, lng = 108.94, hot = true,
+            ),
+            WeatherCity(
+                id = "027", name = "北京", pinyin = "BeiJing", province = "北京",
+                lat = 39.92, lng = 116.38, hot = true,
+            ),
+            WeatherCity(
+                id = "034", name = "上海", pinyin = "ShangHai", province = "上海",
+                lat = 31.24, lng = 121.47,
+            ),
         ),
     )
 
@@ -62,74 +90,103 @@ class WeatherViewModelTest {
         main.reset()
     }
 
+    // ---------- 冷启动与参数 ----------
+
     @Test
     fun coldStartUsesDefaultCityThenLoadsWeatherAndVehicleLimit() = runTest(main.dispatcher) {
         val api = FakeWeatherApi()
-        val vm = WeatherViewModel(api, FakeCityRepo(catalog))
+        val vm = createVm(api)
         testScheduler.advanceUntilIdle()
 
         val state = vm.uiState.value
-        assertEquals("076", state.location?.id)
-        assertEquals("西安", state.location?.name)
-        val content = assertIs<WeatherContentState.Content>(state.content)
-        assertEquals("西安晴", content.report.current.keypoint)
+        assertEquals("076", state.location.id)
+        assertEquals("西安", state.location.name)
+        assertFalse(state.isLoading)
+        assertFalse(state.isRefreshing)
+        assertNull(state.errorMessage)
+        assertEquals("西安晴", state.report?.current?.keypoint)
         assertEquals(listOf(108.94 to 34.27), api.reportCalls)
         assertEquals(listOf(108.94 to 34.27), api.vehicleCalls)
-        assertFalse(state.refreshing)
+        assertEquals("076", state.selectedCityId)
+        assertEquals("076", state.syncableCity?.id)
+        assertEquals(listOf("西安", "北京"), state.hotCities.map { it.name })
 
-        val limit = assertNotNull(content.vehicleLimit)
-        assertEquals("西安市", limit.cityName)
-        assertEquals("2024-12-16", limit.date)
-        assertEquals("3、8", limit.rules.first().limitNumber)
-        assertNull(limit.emptyReason)
+        val loaded = assertIs<VehicleLimitUiState.Loaded>(state.vehicleLimitState)
+        assertEquals("西安市", loaded.data.cityName)
+        assertEquals("2024-12-16", loaded.data.date)
+        assertEquals("3、8", loaded.data.rules.first().limitNumber)
+        assertNull(loaded.data.emptyReason)
     }
 
     @Test
     fun cityIdArgSelectsCityCoordinates() = runTest(main.dispatcher) {
         val api = FakeWeatherApi()
-        val vm = WeatherViewModel(api, FakeCityRepo(catalog), args = WeatherArgs(cityId = "027"))
+        val vm = createVm(api, args = WeatherArgs(cityId = "027"))
         testScheduler.advanceUntilIdle()
 
-        assertEquals("027", vm.uiState.value.location?.id)
-        assertEquals("北京", vm.uiState.value.location?.name)
+        val state = vm.uiState.value
+        assertEquals("027", state.location.id)
+        assertEquals("北京", state.location.name)
         assertEquals(listOf(116.38 to 39.92), api.reportCalls)
         assertTrue(api.nameCalls.isEmpty(), "已知城市不需要再解析名称")
+        assertEquals("027", state.syncableCity?.id)
     }
 
     @Test
     fun coordinateArgsResolveNameAsynchronously() = runTest(main.dispatcher) {
         val api = FakeWeatherApi()
         api.nameHandler = { _, _ -> ResolvedLocation(address = "雁塔区", source = "coord2text") }
-        val vm = WeatherViewModel(api, FakeCityRepo(catalog), args = WeatherArgs(lng = 100.0, lat = 25.0))
+        val vm = createVm(api, args = WeatherArgs(lng = 100.0, lat = 25.0))
         testScheduler.advanceUntilIdle()
 
-        val location = assertNotNull(vm.uiState.value.location)
-        assertEquals("custom", location.id)
-        assertEquals("雁塔区", location.name)
-        assertFalse(location.needsLabel)
-        assertEquals(100.0, location.longitude)
-        assertEquals(25.0, location.latitude)
+        val state = vm.uiState.value
+        assertEquals("custom", state.location.id)
+        assertEquals("雁塔区", state.location.name)
+        assertFalse(state.location.needsLabel)
+        assertEquals(100.0, state.location.longitude)
+        assertEquals(25.0, state.location.latitude)
         assertEquals(listOf(100.0 to 25.0), api.nameCalls)
         assertEquals(listOf(100.0 to 25.0), api.reportCalls)
+        assertNull(state.selectedCityId)
+        assertNull(state.syncableCity, "自定义坐标不视为离线目录城市")
+        assertNotNull(state.report)
     }
 
     @Test
     fun coordinateArgWithNameKeepsGivenName() = runTest(main.dispatcher) {
         val api = FakeWeatherApi()
-        val vm = WeatherViewModel(
-            api,
-            FakeCityRepo(catalog),
-            args = WeatherArgs(lng = 121.47, lat = 31.23, name = "上海外滩"),
-        )
+        val vm = createVm(api, args = WeatherArgs(lng = 121.47, lat = 31.23, name = "上海外滩"))
         testScheduler.advanceUntilIdle()
 
-        assertEquals("custom", vm.uiState.value.location?.id)
-        assertEquals("上海外滩", vm.uiState.value.location?.name)
+        val state = vm.uiState.value
+        assertEquals("custom", state.location.id)
+        assertEquals("上海外滩", state.location.name)
         assertTrue(api.nameCalls.isEmpty())
+        assertNull(state.syncableCity)
     }
 
     @Test
-    fun cityPickerSearchesAndSwitchingDropsStaleResponse() = runTest(main.dispatcher) {
+    fun gpsCallbackResolvesNearestCityAndReloads() = runTest(main.dispatcher) {
+        val api = FakeWeatherApi()
+        val vm = createVm(api)
+        testScheduler.advanceUntilIdle()
+
+        vm.onGpsLocationResolved(longitude = 121.48, latitude = 31.24)
+        testScheduler.advanceUntilIdle()
+
+        val state = vm.uiState.value
+        assertEquals("custom", state.location.id)
+        assertEquals("上海", state.location.name)
+        assertFalse(state.location.needsLabel)
+        assertNull(state.syncableCity)
+        assertEquals(listOf(108.94 to 34.27, 121.48 to 31.24), api.reportCalls)
+        assertNotNull(state.report)
+    }
+
+    // ---------- 城市面板 ----------
+
+    @Test
+    fun citySheetSearchesAndSwitchingDropsStaleResponse() = runTest(main.dispatcher) {
         val gate = CompletableDeferred<Unit>()
         val api = FakeWeatherApi()
         api.reportHandler = { lng, _ ->
@@ -140,35 +197,45 @@ class WeatherViewModelTest {
                 sampleReport(keypoint = "新城市")
             }
         }
-        val vm = WeatherViewModel(api, FakeCityRepo(catalog))
+        val vm = createVm(api)
         testScheduler.runCurrent() // 首次 report 卡在 gate
 
-        vm.onEvent(WeatherEvent.OpenCityPicker)
-        testScheduler.advanceUntilIdle()
-        val picker = assertNotNull(vm.uiState.value.cityPicker)
-        assertEquals(3, picker.totalCities)
-        assertEquals(3, picker.results.size)
-        assertEquals("076", picker.selectedCityId)
+        vm.onEvent(WeatherEvent.OpenCitySheet)
+        assertTrue(vm.uiState.value.isCitySheetOpen)
+        assertEquals(3, vm.uiState.value.filteredCities.size)
+        assertEquals("076", vm.uiState.value.selectedCityId)
 
-        vm.onEvent(WeatherEvent.CityQueryChanged("北京"))
-        assertEquals(listOf("北京"), vm.uiState.value.cityPicker?.results?.map { it.name })
-        vm.onEvent(WeatherEvent.CityQueryChanged("xa"))
-        assertEquals(listOf("西安"), vm.uiState.value.cityPicker?.results?.map { it.name })
+        vm.onEvent(WeatherEvent.UpdateCityQuery("北京"))
+        assertEquals(listOf("北京"), vm.uiState.value.filteredCities.map { it.name })
+        vm.onEvent(WeatherEvent.UpdateCityQuery("xa"))
+        assertEquals(listOf("西安"), vm.uiState.value.filteredCities.map { it.name })
 
-        vm.onEvent(WeatherEvent.SelectCity("027"))
+        vm.onEvent(WeatherEvent.DismissCitySheet)
+        assertFalse(vm.uiState.value.isCitySheetOpen)
+        assertEquals("076", vm.uiState.value.location.id)
+
+        vm.onEvent(WeatherEvent.OpenCitySheet)
+        vm.onEvent(WeatherEvent.UpdateCityQuery(""))
+        vm.onEvent(WeatherEvent.SelectCity(catalog.byId("027")!!))
         testScheduler.advanceUntilIdle()
-        assertNull(vm.uiState.value.cityPicker)
-        assertEquals("027", vm.uiState.value.location?.id)
-        val content = assertIs<WeatherContentState.Content>(vm.uiState.value.content)
-        assertEquals("新城市", content.report.current.keypoint)
+
+        val switched = vm.uiState.value
+        assertFalse(switched.isCitySheetOpen)
+        assertEquals("", switched.citySearchQuery)
+        assertEquals("027", switched.location.id)
+        assertEquals("新城市", switched.report?.current?.keypoint)
+        assertEquals("027", switched.syncableCity?.id)
+        assertIs<VehicleLimitUiState.Loaded>(switched.vehicleLimitState)
 
         // 旧城市的响应这时才回来，必须被丢弃
         gate.complete(Unit)
         testScheduler.advanceUntilIdle()
-        assertEquals("027", vm.uiState.value.location?.id)
-        assertEquals("新城市", assertIs<WeatherContentState.Content>(vm.uiState.value.content).report.current.keypoint)
+        assertEquals("027", vm.uiState.value.location.id)
+        assertEquals("新城市", vm.uiState.value.report?.current?.keypoint)
         assertEquals(listOf(108.94 to 34.27, 116.38 to 39.92), api.reportCalls)
     }
+
+    // ---------- 限行独立加载 ----------
 
     @Test
     fun vehicleLimitWithoutTodayEntryShowsNoInfo() = runTest(main.dispatcher) {
@@ -185,109 +252,152 @@ class WeatherViewModelTest {
                 ),
             )
         }
-        val vm = WeatherViewModel(api, FakeCityRepo(catalog))
+        val vm = createVm(api)
         testScheduler.advanceUntilIdle()
 
-        val limit = assertNotNull(assertIs<WeatherContentState.Content>(vm.uiState.value.content).vehicleLimit)
-        assertEquals(VehicleEmptyReason.NO_TODAY_INFO, limit.emptyReason)
-        assertEquals("西安", limit.cityName)
-        assertEquals("2024-12-16", limit.date)
+        val state = vm.uiState.value
+        assertNotNull(state.report)
+        assertNull(state.errorMessage)
+        val loaded = assertIs<VehicleLimitUiState.Loaded>(state.vehicleLimitState)
+        assertEquals(VehicleEmptyReason.NO_TODAY_INFO, loaded.data.emptyReason)
+        assertEquals("西安", loaded.data.cityName)
+        assertEquals("2024-12-16", loaded.data.date)
+        assertTrue(loaded.data.rules.isEmpty())
     }
 
     @Test
-    fun firstLoadFailureShowsErrorAndRetryRecovers() = runTest(main.dispatcher) {
+    fun vehicleLimitFailureDegradesOnlyCardAndRetryRecovers() = runTest(main.dispatcher) {
+        val api = FakeWeatherApi()
+        api.vehicleHandler = { _, _ -> throw WeatherException.Http(503) }
+        val vm = createVm(api)
+        val effects = collectEffects(vm)
+        testScheduler.advanceUntilIdle()
+
+        val degraded = vm.uiState.value
+        assertNotNull(degraded.report, "限行失败不能阻断主天气")
+        assertNull(degraded.errorMessage)
+        assertFalse(degraded.isLoading)
+        val error = assertIs<VehicleLimitUiState.Error>(degraded.vehicleLimitState)
+        assertEquals("请求失败（HTTP 503）", error.message)
+        assertTrue(effects.isEmpty(), "限行降级只在卡片内提示，不弹 Snackbar")
+
+        api.vehicleHandler = { _, _ -> sampleVehiclePayload() }
+        vm.onEvent(WeatherEvent.RetryVehicleLimit)
+        testScheduler.advanceUntilIdle()
+
+        val loaded = assertIs<VehicleLimitUiState.Loaded>(vm.uiState.value.vehicleLimitState)
+        assertEquals("3、8", loaded.data.rules.first().limitNumber)
+        assertEquals(2, api.vehicleCalls.size, "失败不缓存，重试会重新请求")
+    }
+
+    // ---------- 主报告错误与刷新 ----------
+
+    @Test
+    fun firstLoadFailureShowsErrorAndRefreshRecovers() = runTest(main.dispatcher) {
         val api = FakeWeatherApi()
         api.reportHandler = { _, _ -> throw WeatherException.Http(502) }
-        val vm = WeatherViewModel(api, FakeCityRepo(catalog))
+        val vm = createVm(api)
+        val effects = collectEffects(vm)
         testScheduler.advanceUntilIdle()
 
-        val error = assertIs<WeatherContentState.Error>(vm.uiState.value.content)
-        assertEquals("请求失败（HTTP 502）", error.message)
-        assertNull(vm.uiState.value.message, "首次加载失败用整页错误态，不再弹消息")
-        assertFalse(vm.uiState.value.refreshing)
+        val failed = vm.uiState.value
+        assertNull(failed.report)
+        assertFalse(failed.isLoading)
+        assertFalse(failed.isRefreshing)
+        assertEquals("请求失败（HTTP 502）", failed.errorMessage)
+        assertIs<VehicleLimitUiState.Loading>(failed.vehicleLimitState)
+        assertTrue(effects.isEmpty(), "首次加载失败用整页错误态，不发 Snackbar")
 
         api.reportHandler = { _, _ -> sampleReport(keypoint = "恢复了") }
-        vm.onEvent(WeatherEvent.Retry)
+        vm.onEvent(WeatherEvent.Refresh)
         testScheduler.advanceUntilIdle()
-        val content = assertIs<WeatherContentState.Content>(vm.uiState.value.content)
-        assertEquals("恢复了", content.report.current.keypoint)
+
+        val recovered = vm.uiState.value
+        assertEquals("恢复了", recovered.report?.current?.keypoint)
+        assertNull(recovered.errorMessage)
+        assertFalse(recovered.isLoading)
+        assertFalse(recovered.isRefreshing)
+        assertIs<VehicleLimitUiState.Loaded>(recovered.vehicleLimitState)
     }
 
     @Test
-    fun refreshFailureKeepsContentAndShowsMessage() = runTest(main.dispatcher) {
+    fun refreshFailureKeepsReportAndEmitsSnackbar() = runTest(main.dispatcher) {
         val api = FakeWeatherApi()
-        val vm = WeatherViewModel(api, FakeCityRepo(catalog))
+        val vm = createVm(api)
+        val effects = collectEffects(vm)
         testScheduler.advanceUntilIdle()
-        val before = assertIs<WeatherContentState.Content>(vm.uiState.value.content)
+        val before = vm.uiState.value.report
+        assertNotNull(before)
 
         api.reportHandler = { _, _ -> throw WeatherException.Network(RuntimeException("offline")) }
         vm.onEvent(WeatherEvent.Refresh)
         testScheduler.advanceUntilIdle()
 
         val state = vm.uiState.value
-        val after = assertIs<WeatherContentState.Content>(state.content)
-        assertEquals(before.report.current.keypoint, after.report.current.keypoint)
-        assertFalse(state.refreshing)
-        val message = assertNotNull(state.message)
-        assertEquals("更新失败：网络异常，请检查网络后重试", message.text)
-
-        vm.onEvent(WeatherEvent.DismissMessage(message.id))
-        assertNull(vm.uiState.value.message)
+        assertNotNull(state.report)
+        assertEquals(before.current.keypoint, state.report.current.keypoint)
+        assertNull(state.errorMessage, "已有内容时刷新失败不退回整页错误")
+        assertFalse(state.isLoading)
+        assertFalse(state.isRefreshing)
+        assertIs<VehicleLimitUiState.Loaded>(state.vehicleLimitState)
+        assertEquals<List<WeatherSideEffect>>(
+            listOf(WeatherSideEffect.ShowSnackbar("更新失败：网络异常，请检查网络后重试")),
+            effects,
+        )
     }
 
     @Test
-    fun refreshClearsPreviousVehicleLimitUntilNewOneArrives() = runTest(main.dispatcher) {
-        val gate = CompletableDeferred<Unit>()
+    fun refreshForcesUpgradeAndUsesCacheAcrossCitySwitches() = runTest(main.dispatcher) {
         val api = FakeWeatherApi()
-        val vm = WeatherViewModel(api, FakeCityRepo(catalog))
+        val vm = createVm(api)
         testScheduler.advanceUntilIdle()
-        assertNotNull(assertIs<WeatherContentState.Content>(vm.uiState.value.content).vehicleLimit)
+        assertEquals(1, api.reportCalls.size)
+        assertEquals(1, api.vehicleCalls.size)
 
-        val vehicleGate = CompletableDeferred<Unit>()
-        api.vehicleHandler = { _, _ ->
-            vehicleGate.await()
-            sampleVehiclePayload()
-        }
-        api.reportHandler = { _, _ ->
-            gate.await()
-            sampleReport(keypoint = "刷新后")
-        }
+        vm.onEvent(WeatherEvent.OpenCitySheet)
+        vm.onEvent(WeatherEvent.SelectCity(catalog.byId("027")!!))
+        testScheduler.advanceUntilIdle()
+        assertEquals("027", vm.uiState.value.location.id)
+        assertEquals(2, api.reportCalls.size)
+        assertEquals(2, api.vehicleCalls.size)
+
+        vm.onEvent(WeatherEvent.OpenCitySheet)
+        vm.onEvent(WeatherEvent.SelectCity(catalog.byId("076")!!))
+        testScheduler.advanceUntilIdle()
+        assertEquals("076", vm.uiState.value.location.id)
+        assertEquals(2, api.reportCalls.size, "30 分钟内切回同一坐标命中缓存")
+        assertEquals(2, api.vehicleCalls.size, "限行同样命中缓存")
+        assertIs<VehicleLimitUiState.Loaded>(vm.uiState.value.vehicleLimitState)
+
         vm.onEvent(WeatherEvent.Refresh)
-        testScheduler.runCurrent()
-        // 刷新进行中保留旧内容，但旧限行不再沿用
-        val refreshing = vm.uiState.value
-        assertTrue(refreshing.refreshing)
-        assertNull(assertIs<WeatherContentState.Content>(refreshing.content).vehicleLimit)
-
-        gate.complete(Unit)
         testScheduler.advanceUntilIdle()
-        val refreshed = assertIs<WeatherContentState.Content>(vm.uiState.value.content)
-        assertEquals("刷新后", refreshed.report.current.keypoint)
-        assertNull(refreshed.vehicleLimit, "限行请求还没回来")
-
-        vehicleGate.complete(Unit)
-        testScheduler.advanceUntilIdle()
-        assertNotNull(assertIs<WeatherContentState.Content>(vm.uiState.value.content).vehicleLimit)
+        assertEquals(3, api.reportCalls.size, "下拉刷新 forceRefresh 绕过缓存")
+        assertEquals(3, api.vehicleCalls.size)
     }
 
+    // ---------- 定位 ----------
+
     @Test
-    fun useMyLocationFailurePostsMessageAndKeepsCity() = runTest(main.dispatcher) {
+    fun useMyLocationFailureEmitsSnackbarAndKeepsCity() = runTest(main.dispatcher) {
         val api = FakeWeatherApi()
         val location = FakeLocationRepository(bestFixResult = null)
-        val vm = WeatherViewModel(api, FakeCityRepo(catalog), locationRepository = location)
+        val vm = createVm(api, locationRepository = location)
+        val effects = collectEffects(vm)
         testScheduler.advanceUntilIdle()
 
-        vm.onEvent(WeatherEvent.OpenCityPicker)
-        testScheduler.advanceUntilIdle()
-        vm.onEvent(WeatherEvent.UseMyLocation)
+        vm.onEvent(WeatherEvent.OpenCitySheet)
+        vm.onEvent(WeatherEvent.RequestCurrentLocation)
         testScheduler.advanceUntilIdle()
 
         val state = vm.uiState.value
-        assertNull(state.cityPicker)
-        assertFalse(state.locating)
-        assertEquals("076", state.location?.id)
-        assertEquals("定位不可用，请选择城市或检查定位权限", state.message?.text)
+        assertFalse(state.isCitySheetOpen)
+        assertFalse(state.isLocating)
+        assertEquals("076", state.location.id)
         assertEquals(listOf(true), location.bestFixCalls)
+        assertEquals<List<WeatherSideEffect>>(
+            listOf(WeatherSideEffect.ShowSnackbar("定位不可用，请选择城市或检查定位权限")),
+            effects,
+        )
     }
 
     @Test
@@ -297,42 +407,263 @@ class WeatherViewModelTest {
         val location = FakeLocationRepository(
             bestFixResult = UserFix(lat = 31.24, lng = 121.47, accuracyMeters = 12f, elapsedMillis = 1_000L),
         )
-        val vm = WeatherViewModel(api, FakeCityRepo(catalog), locationRepository = location)
+        val vm = createVm(api, locationRepository = location)
         testScheduler.advanceUntilIdle()
 
-        vm.onEvent(WeatherEvent.UseMyLocation)
+        vm.onEvent(WeatherEvent.RequestCurrentLocation)
         testScheduler.advanceUntilIdle()
 
         val state = vm.uiState.value
-        assertFalse(state.locating)
-        val current = assertNotNull(state.location)
-        assertEquals("current", current.id)
-        assertEquals("黄浦区", current.name)
-        assertFalse(current.needsLabel)
-        assertEquals(121.47, current.longitude)
-        assertEquals(31.24, current.latitude)
+        assertFalse(state.isLocating)
+        assertEquals("current", state.location.id)
+        assertEquals("黄浦区", state.location.name)
+        assertFalse(state.location.needsLabel)
+        assertEquals(121.47, state.location.longitude)
+        assertEquals(31.24, state.location.latitude)
+        assertNull(state.selectedCityId)
+        assertNull(state.syncableCity)
         assertEquals(listOf(true), location.bestFixCalls)
         assertEquals(listOf(108.94 to 34.27, 121.47 to 31.24), api.reportCalls)
         assertEquals(121.47 to 31.24, api.nameCalls.last())
-        assertIs<WeatherContentState.Content>(state.content)
+        assertNotNull(state.report)
+        assertIs<VehicleLimitUiState.Loaded>(state.vehicleLimitState)
     }
 
     @Test
     fun catalogLoadFailureFallsBackToXianAndExplains() = runTest(main.dispatcher) {
         val api = FakeWeatherApi()
-        val vm = WeatherViewModel(api, FailingCityRepo())
+        val vm = createVm(api, cityRepo = FailingCityRepo())
+        val effects = collectEffects(vm)
         testScheduler.advanceUntilIdle()
 
         val state = vm.uiState.value
         assertEquals(WeatherLogic.FALLBACK_XIAN_LOCATION, state.location)
-        assertEquals("本地城市数据加载失败，用默认位置展示", state.message?.text)
-        assertIs<WeatherContentState.Content>(state.content)
+        assertEquals("西安", state.location.name)
+        assertNull(state.selectedCityId)
+        assertNull(state.syncableCity)
+        assertTrue(state.hotCities.isEmpty())
         assertEquals(listOf(108.96799 to 34.073274), api.reportCalls)
+        assertNotNull(state.report)
+        assertEquals<List<WeatherSideEffect>>(
+            listOf(WeatherSideEffect.ShowSnackbar("本地城市数据加载失败，用默认位置展示")),
+            effects,
+        )
 
-        vm.onEvent(WeatherEvent.OpenCityPicker)
+        vm.onEvent(WeatherEvent.OpenCitySheet)
+        assertFalse(vm.uiState.value.isCitySheetOpen)
+        assertEquals(2, effects.size)
+        assertEquals(
+            WeatherSideEffect.ShowSnackbar("本地城市数据加载失败，请稍后重试"),
+            effects[1],
+        )
+    }
+
+    // ---------- 展开态与同步 ----------
+
+    @Test
+    fun toggleExpandAndSwitchCityResetsTransientUiState() = runTest(main.dispatcher) {
+        val api = FakeWeatherApi()
+        val vm = createVm(api)
         testScheduler.advanceUntilIdle()
-        assertNull(vm.uiState.value.cityPicker)
-        assertEquals("本地城市数据加载失败，请稍后重试", vm.uiState.value.message?.text)
+
+        vm.onEvent(WeatherEvent.ToggleLifeIndexExpand("RoadConditionIndex"))
+        vm.onEvent(WeatherEvent.ToggleLifeIndexExpand("SportIndex"))
+        assertEquals(setOf("RoadConditionIndex", "SportIndex"), vm.uiState.value.expandedLifeFields)
+        vm.onEvent(WeatherEvent.ToggleLifeIndexExpand("RoadConditionIndex"))
+        assertEquals(setOf("SportIndex"), vm.uiState.value.expandedLifeFields)
+
+        vm.onEvent(WeatherEvent.ToggleAlertExpand(1))
+        assertEquals(setOf(1), vm.uiState.value.expandedAlertIndices)
+        vm.onEvent(WeatherEvent.ToggleAlertExpand(1))
+        assertTrue(vm.uiState.value.expandedAlertIndices.isEmpty())
+
+        vm.onEvent(WeatherEvent.ToggleLifeIndexExpand("RoadConditionIndex"))
+        vm.onEvent(WeatherEvent.ToggleAlertExpand(0))
+        vm.onEvent(WeatherEvent.SelectCity(catalog.byId("027")!!))
+        testScheduler.advanceUntilIdle()
+
+        val switched = vm.uiState.value
+        assertEquals("027", switched.location.id)
+        assertTrue(switched.expandedLifeFields.isEmpty())
+        assertTrue(switched.expandedAlertIndices.isEmpty())
+        assertFalse(switched.isCitySheetOpen)
+    }
+
+    @Test
+    fun syncCityToBusPersistsSelectedCityAndEmitsEffects() = runTest(main.dispatcher) {
+        val api = FakeWeatherApi()
+        val settings = FakeSettingsRepository()
+        val vm = createVm(api, settingsRepository = settings)
+        val effects = collectEffects(vm)
+        testScheduler.advanceUntilIdle()
+
+        val syncable = assertNotNull(vm.uiState.value.syncableCity)
+        assertEquals("076", syncable.id)
+        assertEquals("西安", syncable.name)
+
+        vm.onEvent(WeatherEvent.SyncCityToBus(syncable))
+        testScheduler.advanceUntilIdle()
+
+        val selected = settings.selectedCity.value
+        assertEquals("076", selected.cityId)
+        assertEquals("西安", selected.cityName)
+        assertEquals("XiAn", selected.pinyin)
+        assertEquals("陕西", selected.province)
+        assertTrue(selected.isHot)
+        assertEquals(
+            listOf(
+                WeatherSideEffect.SyncCityToBusModule(syncable),
+                WeatherSideEffect.ShowSnackbar("已同步「西安」到公交查询"),
+            ),
+            effects,
+        )
+
+        // 不在离线目录中的城市直接忽略，不弹提示也不改设置
+        vm.onEvent(
+            WeatherEvent.SyncCityToBus(
+                WeatherCity("999", "不存在", "BuCunZai", "未知", lat = 0.0, lng = 0.0),
+            )
+        )
+        testScheduler.advanceUntilIdle()
+        assertEquals(2, effects.size)
+        assertEquals("076", settings.selectedCity.value.cityId)
+    }
+
+    // ---------- 折叠展开与隐私定位模式 ----------
+
+    @Test
+    fun toggleHourlyAndDailyExpand_flipsStateAndResetsOnCitySwitch() = runTest(main.dispatcher) {
+        val api = FakeWeatherApi()
+        val vm = createVm(api)
+        testScheduler.advanceUntilIdle()
+
+        assertFalse(vm.uiState.value.isHourlyExpanded)
+        assertFalse(vm.uiState.value.isDailyExpanded)
+
+        vm.onEvent(WeatherEvent.ToggleHourlyExpand)
+        vm.onEvent(WeatherEvent.ToggleDailyExpand)
+        assertTrue(vm.uiState.value.isHourlyExpanded)
+        assertTrue(vm.uiState.value.isDailyExpanded)
+
+        vm.onEvent(WeatherEvent.ToggleHourlyExpand)
+        assertFalse(vm.uiState.value.isHourlyExpanded, "再次点击收起回默认 24 小时")
+
+        vm.onEvent(WeatherEvent.SelectCity(catalog.byId("027")!!))
+        testScheduler.advanceUntilIdle()
+        assertFalse(vm.uiState.value.isDailyExpanded, "切换城市重置逐日展开态")
+        assertFalse(vm.uiState.value.isHourlyExpanded)
+    }
+
+    @Test
+    fun cycleLocateMode_rotatesAutoManualOff_andPersists() = runTest(main.dispatcher) {
+        val api = FakeWeatherApi()
+        val privacy = grantedLocationPrivacyRepository(mode = NearbyLocateMode.AUTO)
+        val vm = createVm(api, locationPrivacyRepository = privacy)
+        val effects = collectEffects(vm)
+        testScheduler.advanceUntilIdle()
+
+        assertEquals(NearbyLocateMode.AUTO, vm.uiState.value.locateMode)
+        assertTrue(vm.uiState.value.isLocationEnabled)
+
+        vm.onEvent(WeatherEvent.CycleLocateMode)
+        testScheduler.advanceUntilIdle()
+        assertEquals(NearbyLocateMode.MANUAL, privacy.state.value.mode)
+        assertEquals(NearbyLocateMode.MANUAL, vm.uiState.value.locateMode)
+        assertTrue(vm.uiState.value.isLocationEnabled)
+
+        vm.onEvent(WeatherEvent.CycleLocateMode)
+        testScheduler.advanceUntilIdle()
+        assertEquals(NearbyLocateMode.OFF, privacy.state.value.mode)
+        assertEquals(NearbyLocateMode.OFF, vm.uiState.value.locateMode)
+        assertFalse(vm.uiState.value.isLocationEnabled)
+        assertTrue(effects.last() is WeatherSideEffect.ShowSnackbar)
+
+        vm.onEvent(WeatherEvent.CycleLocateMode)
+        testScheduler.advanceUntilIdle()
+        assertEquals(NearbyLocateMode.AUTO, privacy.state.value.mode)
+        assertTrue(vm.uiState.value.isLocationEnabled)
+    }
+
+    @Test
+    fun cycleLocateMode_withoutConsent_neverEnablesLocation() = runTest(main.dispatcher) {
+        val api = FakeWeatherApi()
+        val privacy = InMemoryLocationPrivacyRepository(LocationPrivacyDefaults.INITIAL)
+        val vm = createVm(api, locationPrivacyRepository = privacy)
+        val effects = collectEffects(vm)
+        testScheduler.advanceUntilIdle()
+
+        assertEquals(NearbyLocateMode.OFF, vm.uiState.value.locateMode)
+        assertFalse(vm.uiState.value.isLocationEnabled)
+
+        vm.onEvent(WeatherEvent.CycleLocateMode)
+        testScheduler.advanceUntilIdle()
+
+        assertEquals(NearbyLocateMode.OFF, privacy.state.value.mode, "未同意时标签点击不能开启定位")
+        assertFalse(vm.uiState.value.isLocationEnabled)
+        assertEquals(
+            listOf<WeatherSideEffect>(WeatherSideEffect.ShowSnackbar("需要先同意位置授权才能开启自动 / 手动定位")),
+            effects,
+        )
+    }
+
+    @Test
+    fun locationDisabled_neverRequestsGps_andOnlyRequestsCityCenter() = runTest(main.dispatcher) {
+        val api = FakeWeatherApi()
+        val location = FakeLocationRepository(
+            bestFixResult = UserFix(lat = 31.24, lng = 121.47, accuracyMeters = 12f, elapsedMillis = 1_000L),
+        )
+        val privacy = InMemoryLocationPrivacyRepository(LocationPrivacyDefaults.INITIAL)
+        val vm = createVm(api, locationRepository = location, locationPrivacyRepository = privacy)
+        val effects = collectEffects(vm)
+        testScheduler.advanceUntilIdle()
+
+        vm.onEvent(WeatherEvent.RequestCurrentLocation)
+        vm.onGpsLocationResolved(longitude = 121.47, latitude = 31.24)
+        testScheduler.advanceUntilIdle()
+
+        assertTrue(location.bestFixCalls.isEmpty(), "未同意 / 关闭定位时绝不读取设备 GPS")
+        assertEquals("076", vm.uiState.value.location.id)
+        assertEquals(listOf(108.94 to 34.27), api.reportCalls, "天气请求只带默认城市中心坐标")
+        assertEquals(listOf(108.94 to 34.27), api.vehicleCalls)
+        assertTrue(api.nameCalls.isEmpty())
+        assertTrue(
+            effects.contains(
+                WeatherSideEffect.ShowSnackbar("定位已关闭，请直接选择城市，或在「我的 → 出行」开启定位")
+            )
+        )
+    }
+
+    // ---------- 辅助 ----------
+
+    private fun TestScope.createVm(
+        api: FakeWeatherApi,
+        args: WeatherArgs = WeatherArgs(),
+        cityRepo: CityCatalogRepository = FakeCityRepo(catalog),
+        locationRepository: LocationRepository? = null,
+        settingsRepository: SettingsRepository? = null,
+        clock: FakeClock = FakeClock(),
+        locationPrivacyRepository: LocationPrivacyRepository? = null,
+    ): WeatherViewModel = WeatherViewModel(
+        repository = CachedWeatherRepository(
+            weatherApi = api,
+            clock = clock,
+            scope = CoroutineScope(main.dispatcher + SupervisorJob()),
+        ),
+        cityCatalogRepository = cityRepo,
+        locationRepository = locationRepository,
+        args = args,
+        placeRepository = null,
+        settingsRepository = settingsRepository,
+        locationPrivacyRepository = locationPrivacyRepository,
+    )
+
+    /** 用非受限测试调度器尽早开始收集一次性副作用，避免错过 Channel 缓冲里的事件。 */
+    private fun TestScope.collectEffects(vm: WeatherViewModel): MutableList<WeatherSideEffect> {
+        val effects = mutableListOf<WeatherSideEffect>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            vm.sideEffects.collect { effects += it }
+        }
+        return effects
     }
 
     // ---------- 测试替身 ----------

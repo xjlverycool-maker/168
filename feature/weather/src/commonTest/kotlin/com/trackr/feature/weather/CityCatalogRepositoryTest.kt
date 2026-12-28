@@ -1,5 +1,7 @@
 package com.trackr.feature.weather
 
+import com.trackr.core.data.repository.CachedCityCatalogRepository
+import com.trackr.core.data.repository.CityCatalogRepository
 import com.trackr.core.network.weather.CityCatalog
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test

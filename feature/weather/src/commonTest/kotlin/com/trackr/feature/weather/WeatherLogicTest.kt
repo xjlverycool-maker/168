@@ -3,6 +3,8 @@ package com.trackr.feature.weather
 import com.trackr.core.network.weather.AqiDescription
 import com.trackr.core.network.weather.AqiPair
 import com.trackr.core.network.weather.AqiTone
+import com.trackr.core.network.weather.AstroTime
+import com.trackr.core.network.weather.DailyAstro
 import com.trackr.core.network.weather.AirQuality
 import com.trackr.core.network.weather.CaiyunLifeIndexResponse
 import com.trackr.core.network.weather.CaiyunVehicleLimitResponse
@@ -14,6 +16,8 @@ import com.trackr.core.network.weather.DailyWeather
 import com.trackr.core.network.weather.HourlyWeather
 import com.trackr.core.network.weather.LifeIndexEntry
 import com.trackr.core.network.weather.LifeIndexResult
+import com.trackr.core.network.weather.MinutelyWeather
+import com.trackr.core.network.weather.HourlyWind
 import com.trackr.core.network.weather.RealtimeWeather
 import com.trackr.core.network.weather.TimePoint
 import com.trackr.core.network.weather.VehicleLimitDay
@@ -47,6 +51,9 @@ class WeatherLogicTest {
         assertEquals("12月16日 14:00", WeatherLogic.formatDateTime(serverTime, "Asia/Shanghai"))
         assertEquals("14:00", WeatherLogic.formatHour("2024-12-16T14:00:00+08:00", "Asia/Shanghai"))
         assertEquals("14:00", WeatherLogic.formatHour("2024-12-16T06:00:00Z", "Asia/Shanghai"))
+        // 彩云逐小时实际返回不带秒的本地时间偏移
+        assertEquals("14:00", WeatherLogic.formatHour("2024-12-16T14:00+08:00", "Asia/Shanghai"))
+        assertEquals("14:00", WeatherLogic.formatHour("2024-12-16 14:00+0800", "Asia/Shanghai"))
         assertEquals("周一", WeatherLogic.formatWeekday("2024-12-16T14:00:00+08:00", "Asia/Shanghai"))
         assertEquals("--:00", WeatherLogic.formatHour("bad-value", "Asia/Shanghai"))
         // 未知时区名回退上海
@@ -75,7 +82,7 @@ class WeatherLogicTest {
 
         // 当前天气
         val current = ui.current
-        assertEquals("☀️", current.icon)
+        assertEquals("CLEAR_DAY", current.skyconCode)
         assertEquals("晴", current.condition)
         assertEquals(5, current.temperature)
         assertEquals(3, current.feelsLike)
@@ -88,11 +95,14 @@ class WeatherLogicTest {
         assertEquals(AqiTone.GOOD, current.aqiTone)
         assertEquals("15.0 km", current.visibility)
         assertEquals("12月16日 14:00", current.updatedAt)
+        assertEquals("07:38", current.sunrise, "当天 daily.astro.sunrise.time")
+        assertEquals("17:36", current.sunset, "当天 daily.astro.sunset.time")
 
         // 预警
         assertEquals(1, ui.alerts.size)
         assertEquals("寒潮蓝色预警", ui.alerts[0].title)
         assertEquals("西安市气象台 · 预警中", ui.alerts[0].sourceLine)
+        assertEquals("蓝色", ui.alerts[0].colorLevel)
 
         // 逐小时：13:00（+08）在 serverTime 之前被过滤，14:00 为「现在」
         assertEquals("未来两小时不会下雨", ui.hourlyDescription)
@@ -101,16 +111,16 @@ class WeatherLogicTest {
         assertTrue(now.isNow)
         assertEquals("", now.hourLabel)
         assertEquals("今天", now.dayLabel)
-        assertEquals("☀️", now.icon)
+        assertEquals("CLEAR_DAY", now.skyconCode)
         assertEquals("5°", now.temperature)
         assertNull(now.rain)
 
         val next = ui.hourly[1]
         assertFalse(next.isNow)
         assertEquals("15:00", next.hourLabel)
-        assertEquals("⛅", next.icon)
+        assertEquals("PARTLY_CLOUDY_DAY", next.skyconCode)
         assertEquals("7°", next.temperature)
-        assertEquals("💧0.2mm", next.rain)
+        assertEquals("0.2mm", next.rain)
 
         assertNull(ui.hourly[2].rain)
 
@@ -127,6 +137,13 @@ class WeatherLogicTest {
         assertEquals("周三", ui.daily[2].dayLabel)
         assertEquals("12/21", ui.daily.last().dateLabel)
         assertTrue(ui.daily.all { it.rangeLeft >= 0f && it.rangeLeft + it.rangeWidth <= 100f + 1e-3f })
+        assertEquals("CLEAR_DAY", first.skyconCode)
+        assertEquals("07:38", first.sunrise)
+        assertEquals("17:36", first.sunset)
+        assertEquals("07:39", ui.daily[1].sunrise)
+        assertEquals("17:37", ui.daily[1].sunset)
+        assertEquals("", ui.daily[2].sunrise, "没有 astro 的日期留空，由 UI 隐藏日出日落")
+        assertEquals("", ui.daily[2].sunset)
 
         // 生活指数：只有 SportIndex 有数据，其余跳过
         assertEquals("2024-12-16", ui.life.dateLabel)
@@ -134,7 +151,6 @@ class WeatherLogicTest {
         val sport = ui.life.items[0]
         assertEquals("SportIndex", sport.field)
         assertEquals("运动", sport.label)
-        assertEquals("🏃", sport.icon)
         assertEquals(2, sport.level)
         assertEquals("适宜", sport.desc)
         assertEquals("天气不错", sport.detail)
@@ -155,14 +171,144 @@ class WeatherLogicTest {
         )
         val ui = WeatherLogic.mapReport(WeatherReport(weather, CaiyunLifeIndexResponse(result = LifeIndexResult())))
         assertEquals("未知天气", ui.current.condition)
-        assertEquals("🌡️", ui.current.icon)
         assertEquals(0, ui.current.temperature)
         assertEquals(0, ui.current.feelsLike, "-0.4 归零，不显示 -0°")
         assertEquals("", ui.current.keypoint)
+        assertEquals("", ui.current.sunrise)
+        assertEquals("", ui.current.sunset)
         assertTrue(ui.alerts.isEmpty())
         assertTrue(ui.hourly.isEmpty())
         assertTrue(ui.daily.isEmpty())
         assertTrue(ui.life.items.isEmpty())
+    }
+
+
+    @Test
+    fun mapReportKeeps120Hours16Days_andBuildsMinutelyAndThreeDayComparison() {
+        // 120 个小时点：2024-12-16 14:00 (+08) 起逐小时
+        val hourStrings = (0 until 120).map { i ->
+            val total = 14 + i
+            val day = 16 + total / 24
+            val hour = total % 24
+            "2024-12-${day.toString().padStart(2, '0')}T${hour.toString().padStart(2, '0')}:00+08:00"
+        }
+        // 16 天日预报：2024-12-15（昨天）~ 2024-12-30
+        val dateKeys = (0 until 16).map { i -> "2024-12-${(15 + i).toString().padStart(2, '0')}" }
+        val minutelySeries = List(120) { i -> if (i in 10..20) 1.5 else 0.0 }
+        val weather = CaiyunWeatherResponse(
+            status = "ok",
+            tzshift = tzshift,
+            timezone = "Asia/Shanghai",
+            serverTime = serverTime,
+            result = WeatherResult(
+                realtime = RealtimeWeather(
+                    temperature = 5.4,
+                    apparentTemperature = 3.2,
+                    humidity = 0.42,
+                    skycon = "PARTLY_CLOUDY_NIGHT",
+                    visibility = 15.0,
+                    wind = Wind(speed = 2.3, direction = 90.0),
+                ),
+                minutely = MinutelyWeather(
+                    datasource = "radar",
+                    description = "未来两小时有小雨",
+                    precipitation2h = minutelySeries,
+                    interval = 1,
+                ),
+                hourly = HourlyWeather(
+                    description = "未来两小时有小雨",
+                    temperature = hourStrings.map { TimePoint(it, 5.0) },
+                    precipitation = hourStrings.map { TimePoint(it, 0.0) },
+                    skycon = hourStrings.map { TimePoint(it, "PARTLY_CLOUDY_NIGHT") },
+                    probability = hourStrings.mapIndexed { index, it -> TimePoint(it, if (index == 1) 0.4 else 0.0) },
+                    wind = hourStrings.map { HourlyWind(datetime = it, speed = 2.3, direction = 90.0) },
+                ),
+                daily = DailyWeather(
+                    temperature = dateKeys.mapIndexed { index, key ->
+                        DailyRange(key, max = 8.0 + index, min = 1.0 + index, avg = 4.0)
+                    },
+                    skycon = dateKeys.map { DailySkycon(it, "CLEAR_DAY") },
+                ),
+            ),
+        )
+        val ui = WeatherLogic.mapReport(WeatherReport(weather, CaiyunLifeIndexResponse(result = LifeIndexResult())))
+
+        // 逐小时不再截断到 12 小时：保留 120 小时，并带温度数值 / 降水概率 / 风力
+        assertEquals(120, ui.hourly.size)
+        assertTrue(ui.hourly[0].isNow)
+        assertEquals("15:00", ui.hourly[1].hourLabel)
+        assertEquals(5.0, ui.hourly[0].temperatureValue)
+        assertEquals(40, ui.hourly[1].rainChance)
+        assertEquals(0, ui.hourly[0].rainChance)
+        assertEquals("2.3 m/s", ui.hourly[0].windSpeed)
+        assertEquals("东风", ui.hourly[0].windDirection)
+
+        // 逐日从今天起 15 天（12-16 ~ 12-30），不再只有 7 天
+        assertEquals(15, ui.daily.size)
+        assertEquals("今天", ui.daily.first().dayLabel)
+        assertEquals("12/16", ui.daily.first().dateLabel)
+        assertEquals("12/30", ui.daily.last().dateLabel)
+        assertEquals(9.0, ui.daily.first().highValue, "12-16 最高 9°，12-15 昨天已被排除出逐日列表")
+
+        // 三日对比：昨天 / 今天 / 明天，今天与明天带相对昨日温差
+        assertEquals(3, ui.threeDay.size)
+        assertEquals(listOf(ThreeDayRole.YESTERDAY, ThreeDayRole.TODAY, ThreeDayRole.TOMORROW), ui.threeDay.map { it.role })
+        assertEquals(listOf("昨天", "今天", "明天"), ui.threeDay.map { it.dayLabel })
+        assertEquals("12/15", ui.threeDay[0].dateLabel)
+        assertNull(ui.threeDay[0].highDelta)
+        assertEquals("+1°", ui.threeDay[1].highDelta, "今天最高 9° 比昨天 8° 高 1°")
+        assertEquals("+1°", ui.threeDay[1].lowDelta)
+        assertEquals("+2°", ui.threeDay[2].highDelta)
+        assertTrue(ui.threeDay.all { it.rangeLeft >= 0f && it.rangeLeft + it.rangeWidth <= 100f + 1e-3f })
+        // 昨天温度区间最低 → 左端在 0
+        assertEquals(0f, ui.threeDay[0].rangeLeft)
+
+        // 分钟级降水：摘要 + 2 小时趋势条（24 个桶归一化到峰值 1.0）
+        val minutely = ui.minutely
+        assertTrue(minutely != null)
+        assertEquals("未来两小时有小雨", minutely.description)
+        assertTrue(minutely.hasPrecipitation)
+        assertEquals(1.5, minutely.peakIntensity)
+        assertEquals(24, minutely.bars.size)
+        assertEquals(1f, minutely.bars.max())
+        assertEquals(1f, minutely.bars[2], "第 10~20 分钟落在第 3 个桶")
+        assertEquals(0f, minutely.bars[0])
+    }
+
+    @Test
+    fun minutelyWithoutPrecipitation_andMissingDayDataDegradeGracefully() {
+        val weather = sampleWeather().let { w ->
+            w.copy(result = w.result.copy(minutely = MinutelyWeather(description = "未来两小时不会下雨")))
+        }
+        val ui = WeatherLogic.mapReport(WeatherReport(weather, CaiyunLifeIndexResponse(result = LifeIndexResult())))
+        assertTrue(ui.minutely != null)
+        assertFalse(ui.minutely.hasPrecipitation)
+        assertTrue(ui.minutely.bars.isEmpty())
+
+        // 上游完全没有 minutely 块：不生成卡片数据
+        val noMinutely = WeatherLogic.mapReport(sampleReport())
+        assertNull(noMinutely.minutely, "未返回 minutely 时卡片整体隐藏")
+
+        // daily 没有昨天：三日对比只含今天与明天，且没有「较昨日」温差
+        val withoutYesterday = sampleWeather().let { w ->
+            w.copy(
+                result = w.result.copy(
+                    daily = w.result.daily.copy(
+                        temperature = w.result.daily.temperature.filter { it.date.take(10) >= "2024-12-16" },
+                        skycon = w.result.daily.skycon.filter { it.date.take(10) >= "2024-12-16" },
+                    )
+                )
+            )
+        }
+        val three = WeatherLogic.mapReport(
+            WeatherReport(withoutYesterday, CaiyunLifeIndexResponse(result = LifeIndexResult())),
+        ).threeDay
+        assertEquals(listOf("今天", "明天"), three.map { it.dayLabel })
+        assertTrue(three.all { it.highDelta == null && it.lowDelta == null })
+        assertEquals("+2°", WeatherLogic.formatDelta(1.6))
+        assertEquals("-1°", WeatherLogic.formatDelta(-1.2))
+        assertEquals("持平", WeatherLogic.formatDelta(0.2))
+        assertNull(WeatherLogic.formatDelta(Double.NaN))
     }
 
     // ---------- 今日限行 ----------
@@ -280,11 +426,12 @@ class WeatherLogicTest {
     )
 
     private fun sampleWeather(serverTime: Long = this.serverTime): CaiyunWeatherResponse {
+        // 与真实彩云响应一致：不带秒的本地时间偏移（此前会被过滤掉导致逐小时整卡消失）
         val hours = listOf(
-            "2024-12-16T13:00:00+08:00",
-            "2024-12-16T14:00:00+08:00",
-            "2024-12-16T15:00:00+08:00",
-            "2024-12-16T16:00:00+08:00",
+            "2024-12-16T13:00+08:00",
+            "2024-12-16T14:00+08:00",
+            "2024-12-16T15:00+08:00",
+            "2024-12-16T16:00+08:00",
         )
         return CaiyunWeatherResponse(
             status = "ok",
@@ -341,6 +488,18 @@ class WeatherLogicTest {
                         DailySkycon("2024-12-19", "CLEAR_DAY"),
                         DailySkycon("2024-12-20", "CLEAR_DAY"),
                         DailySkycon("2024-12-21", "LIGHT_RAIN"),
+                    ),
+                    astro = listOf(
+                        DailyAstro(
+                            date = "2024-12-16",
+                            sunrise = AstroTime("07:38"),
+                            sunset = AstroTime("17:36"),
+                        ),
+                        DailyAstro(
+                            date = "2024-12-17",
+                            sunrise = AstroTime("07:39"),
+                            sunset = AstroTime("17:37"),
+                        ),
                     ),
                 ),
                 forecastKeypoint = "今天晴，适合出行",
