@@ -7,6 +7,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -26,9 +27,11 @@ import com.trackr.core.data.route.FavoriteGroupSelection
 import com.trackr.core.data.route.RouteAlignmentService
 import com.trackr.core.data.route.RouteGroupSaver
 import com.trackr.core.domain.platform.AppSigningInfo
+import com.trackr.core.domain.route.DepartureTimeFormat
 import com.trackr.core.model.AmapTipItem
 import com.trackr.core.model.AmapTransitSchemeResult
 import com.trackr.core.model.CandidateLine
+import com.trackr.core.model.DepartureTimeOption
 import com.trackr.core.model.FavoriteGroup
 import com.trackr.core.model.GroupTrackingSessionState
 import com.trackr.core.model.LegPhase
@@ -61,6 +64,7 @@ import org.koin.core.context.startKoin
 import org.koin.core.context.stopKoin
 import org.koin.dsl.module
 import org.robolectric.annotation.Config
+import kotlin.time.Clock
 
 /** 第 24 步：测无状态 [RoutePlanScreen]（假状态 + 记事件），外加一条 [RoutePlanRoute] 的「已收藏 · 去看看」 */
 @RunWith(AndroidJUnit4::class)
@@ -337,8 +341,86 @@ class RoutePlanScreenTest {
         assertEquals("s0", savedName)
     }
 
-    // ---------------- Route：收藏后留在本页，Snackbar「去看看」 ----------------
+    @Test
+    fun departureTimePill_showsLabel_andEmitsOpenPicker() {
+        setScreen(RoutePlanUiState(departureLabel = "现在出发"))
 
+        composeTestRule.onNodeWithTag("btn_departure_time").assertIsDisplayed()
+        composeTestRule.onNodeWithText("现在出发").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("btn_departure_time").tap()
+        assertEquals(RoutePlanEvent.OpenDeparturePicker, lastAction())
+    }
+
+    @Test
+    fun departureTimePicker_tomorrow_showsNativeTimePicker_default0830() {
+        setScreen(
+            RoutePlanUiState(
+                departureLabel = "明天 08:30 出发",
+                showDeparturePicker = true,
+                departureTime = DepartureTimeOption.Now
+            )
+        )
+        composeTestRule.onNodeWithTag("btn_departure_time").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("departure_time_sheet").assertExists()
+
+        composeTestRule.onNodeWithTag("departure_quick_tomorrow").tap()
+        composeTestRule.onNodeWithTag("departure_time_dial").assertExists()
+        composeTestRule.onNodeWithTag("departure_time_summary").assertTextEquals("明天 08:30 出发")
+        composeTestRule.onNodeWithTag("btn_confirm_departure_time").tap()
+
+        val confirmed = lastAction()
+        assertTrue(confirmed is RoutePlanEvent.ConfirmDepartureTime)
+        val option = (confirmed as RoutePlanEvent.ConfirmDepartureTime).option
+        assertTrue(option is DepartureTimeOption.Scheduled)
+        val epoch = (option as DepartureTimeOption.Scheduled).epochMillis
+        assertEquals("08:30", DepartureTimeFormat.formatTime(epoch))
+        assertEquals(
+            1,
+            DepartureTimeFormat.quickDayOffset(epoch, Clock.System.now().toEpochMilliseconds())
+        )
+    }
+
+    @Test
+    fun departureTimePicker_quickNow_showsHint_emitsNowOption() {
+        setScreen(RoutePlanUiState(showDeparturePicker = true))
+        composeTestRule.onNodeWithTag("departure_time_sheet").assertExists()
+        composeTestRule.onNodeWithTag("departure_now_hint").assertExists()
+        composeTestRule.onNodeWithTag("departure_time_dial").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("departure_quick_now").tap()
+        composeTestRule.onNodeWithTag("btn_confirm_departure_time").tap()
+        assertEquals(
+            RoutePlanEvent.ConfirmDepartureTime(DepartureTimeOption.Now),
+            lastAction()
+        )
+    }
+
+    @Test
+    fun departureTimePicker_toggleSwitchesBetweenDialAndKeyboardInput() {
+        setScreen(RoutePlanUiState(showDeparturePicker = true))
+        composeTestRule.onNodeWithTag("departure_quick_tomorrow").tap()
+        composeTestRule.onNodeWithTag("departure_time_dial").assertExists()
+
+        composeTestRule.onNodeWithTag("btn_toggle_time_input").tap()
+        composeTestRule.onNodeWithTag("departure_time_input").assertExists()
+
+        composeTestRule.onNodeWithTag("btn_toggle_time_input").tap()
+        composeTestRule.onNodeWithTag("departure_time_dial").assertExists()
+    }
+
+    @Test
+    fun departureTimePicker_pickDate_opensDatePicker_andChipShowsPickedDate() {
+        setScreen(RoutePlanUiState(showDeparturePicker = true))
+        composeTestRule.onNodeWithTag("departure_quick_pick_date").tap()
+        composeTestRule.onNodeWithTag("btn_confirm_date_picker").assertExists()
+        composeTestRule.onNodeWithTag("btn_confirm_date_picker").tap()
+
+        val today = DepartureTimeFormat.localDate(Clock.System.now().toEpochMilliseconds())
+        composeTestRule.onNodeWithTag("departure_quick_pick_date")
+            .assertTextContains(DepartureTimeFormat.dateLabel(today))
+        composeTestRule.onNodeWithTag("departure_time_summary").assertExists()
+    }
+
+    // ---------------- Route：收藏后留在本页，Snackbar「去看看」 ----------------
     @Test
     fun route_saveFavorite_staysOnPage_snackbarGoToFavorites() {
         val shenzhen = TransitCity(cityId = "0755", cityName = "深圳")

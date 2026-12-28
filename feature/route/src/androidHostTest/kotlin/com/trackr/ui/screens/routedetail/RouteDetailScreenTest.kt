@@ -1,19 +1,26 @@
 package com.trackr.ui.screens.routedetail
 
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import com.trackr.core.designsystem.theme.TrackrTheme
 import com.trackr.core.model.BusStop
 import com.trackr.core.model.CandidateLine
 import com.trackr.core.model.DataSourceType
 import com.trackr.core.model.GroupCategory
+import com.trackr.core.model.TransitArrivalState
 import com.trackr.core.model.TransitGroup
 import com.trackr.core.model.TransitLeg
+import com.trackr.core.model.TransitSegmentRealtime
+import com.trackr.ui.animation.LocalAnimationEnabled
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -67,7 +74,8 @@ class RouteDetailScreenTest {
     private fun setContent(
         target: TransitGroup = group,
         selected: Map<String, String> = emptyMap(),
-        alightStopPicker: AlightStopPickerState? = null
+        alightStopPicker: AlightStopPickerState? = null,
+        segmentRealtime: Map<String, TransitSegmentRealtime> = emptyMap()
     ) {
         composeTestRule.setContent {
             TrackrTheme {
@@ -81,7 +89,8 @@ class RouteDetailScreenTest {
                     message = null,
                     onMessageShown = {},
                     onEvent = { events += it },
-                    alightStopPicker = alightStopPicker
+                    alightStopPicker = alightStopPicker,
+                    segmentRealtimeMap = segmentRealtime
                 )
             }
         }
@@ -197,5 +206,93 @@ class RouteDetailScreenTest {
 
         val saved = events.filterIsInstance<RouteDetailEvent.SaveReminder>().single()
         assertEquals(setOf(1, 2, 3, 4, 5), saved.daysOfWeek)
+    }
+
+    @Test
+    fun segmentRealtimeBadge_showsArrivalText_andRefreshSendsEvent() {
+        val segment = TransitSegmentRealtime(
+            lineId = "L325",
+            lineName = "325",
+            stationId = "st1",
+            stationName = "深大北门",
+            state = TransitArrivalState.OnTheWay,
+            text = "1 站 · 约 2 分钟",
+            shortText = "1 站",
+            stopsAway = 1,
+            etaMinutes = 2,
+            vehiclePlate = "沪A·12345"
+        )
+        setContent(segmentRealtime = mapOf("g1_0_L325" to segment))
+
+        composeTestRule.onNodeWithTag("segment_realtime_0_L325", useUnmergedTree = true).assertExists()
+        composeTestRule.onNodeWithText("1 站 · 约 2 分钟", useUnmergedTree = true).assertExists()
+        composeTestRule.onNodeWithTag("btn_refresh_realtime_0")
+            .performSemanticsAction(SemanticsActions.OnClick)
+        assertTrue(events.contains(RouteDetailEvent.RefreshRealtime))
+    }
+
+    @Test
+    fun segmentRealtimeText_withAnimationDisabled_swapsImmediately() {
+        val initial = TransitSegmentRealtime(
+            lineId = "L325",
+            lineName = "325",
+            stationId = "st1",
+            stationName = "深大北门",
+            state = TransitArrivalState.OnTheWay,
+            text = "1 站 · 约 2 分钟",
+            shortText = "1 站",
+            stopsAway = 1,
+            etaMinutes = 2,
+            vehiclePlate = "沪A·12345"
+        )
+        val updated = initial.copy(
+            state = TransitArrivalState.Approaching,
+            text = "即将到站",
+            shortText = "到站了",
+            stopsAway = 0,
+            etaMinutes = 0
+        )
+        val realtime = mutableStateOf(mapOf("g1_0_L325" to initial))
+        composeTestRule.setContent {
+            TrackrTheme {
+                CompositionLocalProvider(LocalAnimationEnabled provides false) {
+                    RouteDetailScreen(
+                        group = group,
+                        activeSession = null,
+                        realtimeSummaries = emptyMap(),
+                        candidateRealtimeMap = emptyMap(),
+                        selectedLineKeys = emptyMap(),
+                        favoriteGroups = emptyList(),
+                        message = null,
+                        onMessageShown = {},
+                        onEvent = {},
+                        alightStopPicker = null,
+                        segmentRealtimeMap = realtime.value
+                    )
+                }
+            }
+        }
+
+        composeTestRule.onNodeWithText("1 站 · 约 2 分钟", useUnmergedTree = true).assertExists()
+
+        composeTestRule.runOnIdle { realtime.value = mapOf("g1_0_L325" to updated) }
+
+        composeTestRule.onNodeWithText("即将到站", useUnmergedTree = true).assertExists()
+        composeTestRule.onNodeWithText("1 站 · 约 2 分钟", useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun segmentRealtimeOffline_showsOfflineText_withoutSegmentRefreshIcon() {
+        val offline = TransitSegmentRealtime.offline(
+            lineId = "L325",
+            lineName = "325",
+            stationId = "st1",
+            stationName = "深大北门"
+        )
+        setContent(segmentRealtime = mapOf("g1_0_L325" to offline))
+
+        composeTestRule.onNodeWithTag("segment_realtime_0_L325", useUnmergedTree = true).assertExists()
+        composeTestRule.onNodeWithText("离线未知", useUnmergedTree = true).assertExists()
+        composeTestRule.onNodeWithTag("btn_refresh_segment_L325", useUnmergedTree = true).assertDoesNotExist()
     }
 }

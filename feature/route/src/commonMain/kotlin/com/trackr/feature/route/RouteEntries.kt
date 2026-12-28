@@ -30,7 +30,8 @@ val routeModule = module {
             groupRepository = get(),
             groupSaver = get(),
             amapKeys = get(),
-            locationRepository = get()
+            locationRepository = get(),
+            locationPrivacyRepository = get()
         )
     }
     viewModel {

@@ -40,7 +40,7 @@ import androidx.compose.ui.unit.sp
 import com.trackr.core.designsystem.resources.Res
 import com.trackr.core.designsystem.resources.action_back
 import com.trackr.core.designsystem.resources.ic_back
-import com.trackr.core.designsystem.resources.ic_bus
+import com.trackr.core.designsystem.resources.ic_directions_bus
 import com.trackr.core.designsystem.resources.ic_chevron_right
 import com.trackr.core.designsystem.theme.busColors
 import com.trackr.core.domain.math.RouteProjectionMath
@@ -284,7 +284,7 @@ fun BusFollowContent(
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
-                                        imageVector = vectorResource(Res.drawable.ic_bus),
+                                        imageVector = vectorResource(Res.drawable.ic_directions_bus),
                                         contentDescription = null,
                                         tint = Color.White,
                                         modifier = Modifier.size(12.dp)

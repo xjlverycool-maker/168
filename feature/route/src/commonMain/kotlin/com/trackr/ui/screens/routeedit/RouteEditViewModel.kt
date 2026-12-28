@@ -533,7 +533,7 @@ class RouteEditViewModel(
                     toStopOrder = 0,
                     startStopName = status.line.startStop,
                     endStopName = status.line.endStop,
-                    mygolbsCityCode = status.line.mygolbsCityCode.ifBlank { city.mygolbsCityCode }
+                    cityCode = status.line.cityCode.ifBlank { city.cityCode }
                 )
             }
         if (picked.isEmpty()) {
@@ -679,7 +679,7 @@ class RouteEditViewModel(
                             toStopOrder = 0,
                             startStopName = rev.startStop.ifBlank { c.endStopName },
                             endStopName = rev.endStop.ifBlank { c.startStopName },
-                            mygolbsCityCode = rev.mygolbsCityCode.ifBlank { c.mygolbsCityCode }
+                            cityCode = rev.cityCode.ifBlank { c.cityCode }
                         )
                     } else {
                         c.copy(toStopOrder = 0)

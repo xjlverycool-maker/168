@@ -108,7 +108,7 @@ class AmapMapSession(private val activity: Activity) {
         runCatching {
             if (isResumed) mapView?.onPause()
             mapView?.onDestroy()
-        }
+        }.let { }
         isResumed = false
         container.removeAllViews()
         mapView = null
@@ -166,7 +166,7 @@ class AmapMapSession(private val activity: Activity) {
                     .interval(4000L)
                     .showMyLocation(true)
                 map.isMyLocationEnabled = isResumed && !isHostPaused
-            }
+            }.let { }
         }
 
         aMapState.value = map
@@ -185,23 +185,23 @@ class AmapMapSession(private val activity: Activity) {
         val map = aMapState.value ?: return
         runCatching {
             map.mapType = if (darkMode) AMap.MAP_TYPE_NIGHT else AMap.MAP_TYPE_NORMAL
-        }
+        }.let { }
     }
 
     private fun resume() {
         if (isDestroyed || !isCreated || isResumed || isHostPaused) return
         isResumed = true
-        runCatching { mapView?.onResume() }
+        runCatching { mapView?.onResume() }.let { }
         if (isLoadedState.value) {
-            runCatching { aMapState.value?.isMyLocationEnabled = true }
+            runCatching { aMapState.value?.isMyLocationEnabled = true }.let { }
         }
     }
 
     private fun pause() {
         if (!isCreated || !isResumed) return
         isResumed = false
-        runCatching { aMapState.value?.isMyLocationEnabled = false }
-        runCatching { mapView?.onPause() }
+        runCatching { aMapState.value?.isMyLocationEnabled = false }.let { }
+        runCatching { mapView?.onPause() }.let { }
     }
 
     private fun recreate() {
@@ -209,7 +209,7 @@ class AmapMapSession(private val activity: Activity) {
         runCatching {
             if (isResumed) view.onPause()
             view.onDestroy()
-        }
+        }.let { }
         isResumed = false
         container.removeAllViews()
         mapView = null

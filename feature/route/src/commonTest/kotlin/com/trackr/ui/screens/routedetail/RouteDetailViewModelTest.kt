@@ -13,6 +13,7 @@ import com.trackr.core.model.BusStop
 import com.trackr.core.model.CandidateLine
 import com.trackr.core.model.DataSourceType
 import com.trackr.core.model.LiveBus
+import com.trackr.core.model.TransitArrivalState
 import com.trackr.core.model.TrackingTarget
 import com.trackr.core.model.TransitCity
 import com.trackr.core.model.TransitGroup
@@ -84,7 +85,7 @@ class RouteDetailViewModelTest {
         main.reset()
     }
 
-    private fun createViewModel(): RouteDetailViewModel = RouteDetailViewModel(
+    private fun createViewModel(enableAutoRefresh: Boolean = false): RouteDetailViewModel = RouteDetailViewModel(
         groupRepository = groupRepository,
         settings = settings,
         realtime = realtime,
@@ -93,7 +94,7 @@ class RouteDetailViewModelTest {
         trackingController = trackingController,
         reminderRepository = reminderRepository,
         ioDispatcher = main.dispatcher,
-        enableAutoRefresh = false
+        enableAutoRefresh = enableAutoRefresh
     )
 
     private fun createPlanViewModel(): RoutePlanViewModel = RoutePlanViewModel(
@@ -443,5 +444,144 @@ class RouteDetailViewModelTest {
         assertEquals(18, saved.hour)
         assertEquals(10, saved.minute)
         assertTrue(saved.autoStartLiveTracking)
+    }
+
+    @Test
+    fun polling_onlyWhenPageActiveAndNowDeparture_pausesForScheduledAndHiddenPage() = runTest(main.dispatcher) {
+        val line = CandidateLine(
+            cityId = "033",
+            lineId = "b320",
+            lineName = "320路",
+            fromStopOrder = 5,
+            toStopOrder = 9
+        )
+        val group = TransitGroup(
+            id = "g_polling",
+            name = "轮询测试",
+            legs = listOf(
+                TransitLeg(
+                    legIndex = 0,
+                    fromStopName = "深大北门",
+                    toStopName = "高新园",
+                    fromStopId = "st1",
+                    candidateLines = listOf(line)
+                )
+            )
+        )
+        groupRepository.addGroup(group)
+        realtime.lineDetailsMap["b320"] = BusLineDetail(
+            line = BusLineDirection(lineId = "b320", name = "320路", startStop = "甲", endStop = "乙"),
+            stops = emptyList(),
+            buses = listOf(LiveBus(busId = "b1", plateOrFleetNo = "粤B·1", order = 4, segmentProgress = 0.5f, etaSeconds = 120))
+        )
+        val viewModel = createViewModel(enableAutoRefresh = true)
+        try {
+            // 等 init 里 500ms 防抖的首次刷新完成（含批量到站）
+            testScheduler.runCurrent()
+            testScheduler.advanceTimeBy(RouteDetailViewModel.ETA_REFRESH_DEBOUNCE_MS + 1)
+            testScheduler.runCurrent()
+            val baseLineCalls = realtime.lineDetailCalls.size
+            val baseBatchCalls = realtime.batchRealtimeCalls.size
+            assertTrue(baseLineCalls >= 1, "首次加载应刷新一次实时 ETA")
+
+            // 页面未激活：不轮询
+            testScheduler.advanceTimeBy(RouteDetailViewModel.POLLING_INTERVAL_MS * 2)
+            testScheduler.runCurrent()
+            assertEquals(baseLineCalls, realtime.lineDetailCalls.size)
+            assertEquals(baseBatchCalls, realtime.batchRealtimeCalls.size)
+
+            // 页面激活 + 现在出发：8 秒后轮询一次
+            viewModel.setPollingActive(true)
+            testScheduler.runCurrent()
+            assertTrue(viewModel.isPollingActive)
+            testScheduler.advanceTimeBy(RouteDetailViewModel.POLLING_INTERVAL_MS)
+            testScheduler.runCurrent()
+            assertEquals(baseLineCalls + 1, realtime.lineDetailCalls.size)
+            assertTrue(realtime.batchRealtimeCalls.size > baseBatchCalls)
+
+            // 查看「预约未来出发」方案：暂停轮询
+            viewModel.setScheduledViewing(true)
+            testScheduler.runCurrent()
+            assertFalse(viewModel.isPollingActive)
+            val beforeScheduled = realtime.lineDetailCalls.size
+            testScheduler.advanceTimeBy(RouteDetailViewModel.POLLING_INTERVAL_MS * 3)
+            testScheduler.runCurrent()
+            assertEquals(beforeScheduled, realtime.lineDetailCalls.size)
+
+            // 切回「现在出发」：恢复轮询
+            viewModel.setScheduledViewing(false)
+            testScheduler.runCurrent()
+            assertTrue(viewModel.isPollingActive)
+            testScheduler.advanceTimeBy(RouteDetailViewModel.POLLING_INTERVAL_MS)
+            testScheduler.runCurrent()
+            assertEquals(beforeScheduled + 1, realtime.lineDetailCalls.size)
+
+            // 页面不可见：停止轮询
+            viewModel.setPollingActive(false)
+            testScheduler.runCurrent()
+            assertFalse(viewModel.isPollingActive)
+            val hiddenCalls = realtime.lineDetailCalls.size
+            testScheduler.advanceTimeBy(RouteDetailViewModel.POLLING_INTERVAL_MS * 3)
+            testScheduler.runCurrent()
+            assertEquals(hiddenCalls, realtime.lineDetailCalls.size)
+        } finally {
+            viewModel.pausePolling()
+        }
+    }
+
+    @Test
+    fun refreshSegmentRealtime_buildsPairsWithoutLocation_andMapsOfflineOnMissingLine() = runTest(main.dispatcher) {
+        val near = CandidateLine(
+            cityId = "033",
+            lineId = "b320",
+            lineName = "320路",
+            fromStopOrder = 5,
+            toStopOrder = 9
+        )
+        val missing = CandidateLine(
+            cityId = "033",
+            lineId = "m194",
+            lineName = "M194路",
+            fromStopOrder = 5,
+            toStopOrder = 10
+        )
+        val group = TransitGroup(
+            id = "g_seg",
+            name = "批量到站",
+            legs = listOf(
+                TransitLeg(
+                    legIndex = 0,
+                    fromStopName = "深大北门",
+                    toStopName = "高新园",
+                    fromStopId = "st1",
+                    candidateLines = listOf(near, missing)
+                )
+            )
+        )
+        realtime.lineDetailsMap["b320"] = BusLineDetail(
+            line = BusLineDirection(lineId = "b320", name = "320路", startStop = "甲", endStop = "乙"),
+            stops = emptyList(),
+            buses = listOf(LiveBus(busId = "b1", plateOrFleetNo = "粤B·1", order = 4, segmentProgress = 0.5f, etaSeconds = 120))
+        )
+        val viewModel = createViewModel()
+        testScheduler.runCurrent()
+
+        viewModel.refreshSegmentRealtime(listOf(group)).join()
+        testScheduler.advanceUntilIdle()
+
+        val map = viewModel.segmentRealtimeMap.value
+        assertEquals(setOf("g_seg_0_b320", "g_seg_0_m194"), map.keys)
+        val ok = map.getValue("g_seg_0_b320")
+        assertEquals(TransitArrivalState.OnTheWay, ok.state)
+        assertEquals("1 站 · 约 2 分钟", ok.text)
+        assertEquals("st1", ok.stationId)
+        val offline = map.getValue("g_seg_0_m194")
+        assertEquals(TransitArrivalState.Offline, offline.state)
+        assertEquals("离线未知", offline.text)
+
+        // 批量请求只带线路/站点/站序，没有任何定位字段
+        val sentPairs = realtime.batchRealtimeCalls.flatten()
+        assertEquals(2, sentPairs.size)
+        assertTrue(sentPairs.all { it.lineId.isNotBlank() && it.stationId == "st1" && it.targetOrder == 5 })
     }
 }

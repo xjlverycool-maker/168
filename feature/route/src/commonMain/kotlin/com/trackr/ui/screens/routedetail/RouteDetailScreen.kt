@@ -2,6 +2,16 @@
 
 package com.trackr.ui.screens.routedetail
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -24,6 +34,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -43,10 +56,15 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -54,10 +72,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.dropUnlessResumed
 import com.trackr.core.designsystem.component.TrackrBottomActionBar
+import com.trackr.core.designsystem.icon.TrackrIcons
 import com.trackr.core.designsystem.resources.Res
 import com.trackr.ui.components.message.HostMessage
 import com.trackr.ui.components.message.UserMessageHost
@@ -73,7 +93,7 @@ import com.trackr.core.designsystem.resources.action_save
 import com.trackr.core.designsystem.resources.action_start_tracking
 import com.trackr.core.designsystem.resources.group_none
 import com.trackr.core.designsystem.resources.ic_back
-import com.trackr.core.designsystem.resources.ic_bus
+import com.trackr.core.designsystem.resources.ic_directions_bus
 import com.trackr.core.designsystem.resources.ic_check
 import com.trackr.core.designsystem.resources.ic_chevron_right
 import com.trackr.core.designsystem.resources.ic_clock
@@ -83,17 +103,24 @@ import com.trackr.core.designsystem.resources.ic_walk
 import com.trackr.core.designsystem.resources.ic_warning
 import com.trackr.core.designsystem.resources.more_actions
 import com.trackr.core.domain.tracking.WatchTogetherRoute
+import com.trackr.core.domain.arrival.ArrivalTone
 import com.trackr.core.model.BusStop
 import com.trackr.core.model.CandidateLine
 import com.trackr.core.model.CandidateLineRealtimeInfo
 import com.trackr.core.model.FavoriteGroup
 import com.trackr.core.model.GroupTrackingSessionState
 import com.trackr.core.model.LegPhase
+import com.trackr.core.model.TransitArrivalState
 import com.trackr.core.model.TransitGroup
 import com.trackr.core.model.TransitLeg
+import com.trackr.core.model.TransitSegmentRealtime
 import com.trackr.core.navigation.ScreenKey
 import com.trackr.core.navigation.TrackrNavigator
 import com.trackr.feature.route.toLineDetailKey
+import com.trackr.ui.animation.LocalAnimationEnabled
+import com.trackr.ui.components.common.BusArrivalBadge
+import com.trackr.ui.components.common.BusArrivalStatusInfo
+import com.trackr.ui.components.common.arrivalToneColor
 import com.trackr.feature.route.resources.Res as RouteRes
 import com.trackr.feature.route.resources.route_detail_add_line_hint
 import com.trackr.feature.route.resources.route_detail_add_line_title
@@ -157,6 +184,8 @@ sealed interface RouteDetailEvent {
     data class Rename(val name: String) : RouteDetailEvent
     data class MoveToGroup(val favoriteGroupId: String?) : RouteDetailEvent
     data object EditRoute : RouteDetailEvent
+    /** 手动刷新当前方案的实时到站（ETA + 各乘车段批量到站） */
+    data object RefreshRealtime : RouteDetailEvent
     data class OpenChooseBoardedBus(val sessionId: String) : RouteDetailEvent
     data class SaveReminder(
         val hour: Int,
@@ -187,7 +216,9 @@ fun RouteDetailScreen(
     alightStopPicker: AlightStopPickerState? = null,
     supportsAutoStartReminders: Boolean = true,
     selectedLineIdsByLeg: Map<String, Set<String>> = emptyMap(),
-    boardChoiceSessionId: String? = null
+    boardChoiceSessionId: String? = null,
+    segmentRealtimeMap: Map<String, TransitSegmentRealtime> = emptyMap(),
+    isScheduledPlan: Boolean = false
 ) {
     var showMore by remember { mutableStateOf(false) }
     var showAddLineForLeg by remember { mutableStateOf<Int?>(null) }
@@ -352,7 +383,12 @@ fun RouteDetailScreen(
                         onSelect = { lineId -> onEvent(RouteDetailEvent.SelectLine(leg.legIndex, lineId)) },
                         onAdd = { showAddLineForLeg = leg.legIndex },
                         onChangeAlightStop = { onEvent(RouteDetailEvent.OpenAlightStopPicker(leg.legIndex)) },
-                        onOpenLine = { onEvent(RouteDetailEvent.OpenLine(it)) }
+                        onOpenLine = { onEvent(RouteDetailEvent.OpenLine(it)) },
+                        segmentRealtimeOf = { candidate ->
+                            segmentRealtimeMap["${group.id}_${leg.legIndex}_${candidate.lineId}"]
+                        },
+                        isScheduledPlan = isScheduledPlan,
+                        onRefreshRealtime = { onEvent(RouteDetailEvent.RefreshRealtime) }
                     )
                 }
                 if (index < group.legs.lastIndex) {
@@ -409,15 +445,14 @@ fun RouteDetailScreen(
     }
 
     if (showRename && group != null) {
-        var name by remember(group.name) { mutableStateOf(group.name) }
+        val nameState = rememberTextFieldState(initialText = group.name)
         AlertDialog(
             onDismissRequest = { showRename = false },
             title = { Text(stringResource(RouteRes.string.route_detail_name)) },
             text = {
                 OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    singleLine = true,
+                    state = nameState,
+                    lineLimits = TextFieldLineLimits.SingleLine,
                     modifier = Modifier.fillMaxWidth()
                 )
             },
@@ -425,9 +460,9 @@ fun RouteDetailScreen(
                 TextButton(
                     onClick = {
                         showRename = false
-                        onEvent(RouteDetailEvent.Rename(name))
+                        onEvent(RouteDetailEvent.Rename(nameState.text.toString()))
                     },
-                    enabled = name.isNotBlank()
+                    enabled = nameState.text.isNotBlank()
                 ) { Text(stringResource(Res.string.action_save)) }
             },
             dismissButton = {
@@ -583,16 +618,37 @@ private fun TrackingCard(
             Spacer(modifier = Modifier.height(8.dp))
             val state = session.trackingSessionState
             val etaMinutes = state?.etaSeconds?.takeIf { it > 0 }?.let { (it + 59) / 60 }
-            Text(
-                text = if (etaMinutes != null) stringResource(RouteRes.string.route_minutes, etaMinutes) else stringResource(RouteRes.string.route_detail_waiting),
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onPrimaryContainer
-            )
+            val etaText = if (etaMinutes != null) {
+                stringResource(RouteRes.string.route_minutes, etaMinutes)
+            } else {
+                stringResource(RouteRes.string.route_detail_waiting)
+            }
+            val animationsEnabled = LocalAnimationEnabled.current
+            AnimatedContent(
+                targetState = etaText,
+                transitionSpec = {
+                    if (animationsEnabled) {
+                        (fadeIn(tween(180, easing = FastOutSlowInEasing)) +
+                            slideInVertically(tween(180, easing = FastOutSlowInEasing)) { it / 3 }) togetherWith
+                            (fadeOut(tween(120, easing = FastOutSlowInEasing)) +
+                                slideOutVertically(tween(120, easing = FastOutSlowInEasing)) { -it / 3 })
+                    } else {
+                        EnterTransition.None togetherWith ExitTransition.None
+                    }
+                },
+                label = "route_detail_eta"
+            ) { text ->
+                Text(
+                    text = text,
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+            }
             Text(
                 text = state?.statusSummary ?: stringResource(RouteRes.string.route_detail_connecting),
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                color = MaterialTheme.colorScheme.onPrimaryContainer
             )
             if (state != null && state.stopsRemaining >= 0) {
                 Text(
@@ -627,10 +683,15 @@ private fun LegBlock(
     onSelect: (String) -> Unit,
     onAdd: () -> Unit,
     onChangeAlightStop: () -> Unit,
-    onOpenLine: (CandidateLine) -> Unit
+    onOpenLine: (CandidateLine) -> Unit,
+    segmentRealtimeOf: (CandidateLine) -> TransitSegmentRealtime? = { null },
+    isScheduledPlan: Boolean = false,
+    onRefreshRealtime: () -> Unit = {}
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
+        // 外圆角 24dp - 内边距 14dp = 内层 CandidateRow 的 10dp（同心圆角，红线 8）
+        shape = RoundedCornerShape(24.dp),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow
         )
@@ -639,12 +700,33 @@ private fun LegBlock(
             LegMarker(index = index, last = index == group.legs.lastIndex)
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = stringResource(RouteRes.string.route_detail_board_at, leg.fromStopName),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = stringResource(RouteRes.string.route_detail_board_at, leg.fromStopName),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (isScheduledPlan) {
+                        Text(
+                            text = "预约方案",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.testTag("segment_scheduled_hint_${leg.legIndex}")
+                        )
+                    } else {
+                        Icon(
+                            imageVector = TrackrIcons.Refresh,
+                            contentDescription = "刷新实时到站",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier
+                                .size(18.dp)
+                                .clickable(onClick = onRefreshRealtime)
+                                .testTag("btn_refresh_realtime_${leg.legIndex}")
+                        )
+                    }
+                }
                 Spacer(modifier = Modifier.height(8.dp))
 
                 if (leg.candidateLines.isEmpty()) {
@@ -668,7 +750,11 @@ private fun LegBlock(
                         fallbackEta = fallbackEtaOf(candidate),
                         selected = selected,
                         onClick = { if (isWatchLeg) onOpenLine(candidate) else onSelect(candidate.lineId) },
-                        onOpenLine = { onOpenLine(candidate) }
+                        onOpenLine = { onOpenLine(candidate) },
+                        segment = segmentRealtimeOf(candidate),
+                        legIndex = leg.legIndex,
+                        isScheduledPlan = isScheduledPlan,
+                        onRefreshRealtime = onRefreshRealtime
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                 }
@@ -732,7 +818,11 @@ private fun CandidateRow(
     fallbackEta: String?,
     selected: Boolean,
     onClick: () -> Unit,
-    onOpenLine: () -> Unit
+    onOpenLine: () -> Unit,
+    segment: TransitSegmentRealtime? = null,
+    legIndex: Int = 0,
+    isScheduledPlan: Boolean = false,
+    onRefreshRealtime: () -> Unit = {}
 ) {
     val eta = info?.shortChipEta?.takeIf { it.isNotBlank() }
         ?: info?.etaText?.takeIf { it.isNotBlank() }
@@ -749,49 +839,161 @@ private fun CandidateRow(
             .fillMaxWidth()
             .clickable(onClick = onClick)
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                imageVector = vectorResource(Res.drawable.ic_check),
-                contentDescription = if (selected) stringResource(RouteRes.string.route_selected) else stringResource(RouteRes.string.route_unselected),
-                tint = if (selected) {
-                    MaterialTheme.colorScheme.onPrimaryContainer
+        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = vectorResource(Res.drawable.ic_check),
+                    contentDescription = if (selected) stringResource(RouteRes.string.route_selected) else stringResource(RouteRes.string.route_unselected),
+                    tint = if (selected) {
+                        MaterialTheme.colorScheme.onPrimaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.outlineVariant
+                    },
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = candidate.lineName,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = if (selected) {
+                        MaterialTheme.colorScheme.onPrimaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    }
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                val animationsEnabled = LocalAnimationEnabled.current
+                AnimatedContent(
+                    targetState = eta,
+                    transitionSpec = {
+                        if (animationsEnabled) {
+                            (fadeIn(tween(180, easing = FastOutSlowInEasing)) +
+                                slideInVertically(tween(180, easing = FastOutSlowInEasing)) { it / 3 }) togetherWith
+                                (fadeOut(tween(120, easing = FastOutSlowInEasing)) +
+                                    slideOutVertically(tween(120, easing = FastOutSlowInEasing)) { -it / 3 })
+                        } else {
+                            EnterTransition.None togetherWith ExitTransition.None
+                        }
+                    },
+                    label = "candidate_eta",
+                    modifier = Modifier.weight(1f)
+                ) { etaText ->
+                    Text(
+                        text = etaText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (selected) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        maxLines = 1
+                    )
+                }
+                Icon(
+                    imageVector = vectorResource(Res.drawable.ic_chevron_right),
+                    contentDescription = stringResource(RouteRes.string.route_detail_line_detail),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .size(18.dp)
+                        .clickable(onClick = onOpenLine)
+                )
+            }
+            if (segment != null && !isScheduledPlan) {
+                Spacer(modifier = Modifier.height(6.dp))
+                SegmentRealtimeRow(
+                    segment = segment,
+                    lineName = candidate.lineName,
+                    onRefresh = onRefreshRealtime,
+                    modifier = Modifier.testTag("segment_realtime_${legIndex}_${candidate.lineId}")
+                )
+            }
+        }
+    }
+}
+
+/**
+ * 乘车段实时到站徽章：到站文案走 `:core:ui` 的 [BusArrivalBadge] 与到站色调，
+ * 图标用 [TrackrIcons] 矢量（不用 emoji），文案数值变化用 [AnimatedContent] 平滑过渡。
+ */
+@Composable
+private fun SegmentRealtimeRow(
+    segment: TransitSegmentRealtime,
+    lineName: String,
+    onRefresh: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val statusInfo = remember(segment.state, segment.text) {
+        BusArrivalStatusInfo(
+            text = segment.text.ifBlank { segment.shortText },
+            isHighlighted = segment.state == TransitArrivalState.Approaching,
+            tone = when (segment.state) {
+                TransitArrivalState.Approaching -> ArrivalTone.Go
+                TransitArrivalState.OnTheWay -> ArrivalTone.Normal
+                TransitArrivalState.NoVehicle -> ArrivalTone.Mute
+                TransitArrivalState.Offline -> ArrivalTone.Mute
+            }
+        )
+    }
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = TrackrIcons.DirectionsBus,
+            contentDescription = lineName,
+            tint = if (segment.isOffline || segment.state == TransitArrivalState.NoVehicle) {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            } else {
+                MaterialTheme.colorScheme.primary
+            },
+            modifier = Modifier.size(14.dp)
+        )
+        Spacer(modifier = Modifier.width(6.dp))
+        val animationsEnabled = LocalAnimationEnabled.current
+        AnimatedContent(
+            targetState = statusInfo.text,
+            transitionSpec = {
+                if (animationsEnabled) {
+                    (fadeIn(tween(180, easing = FastOutSlowInEasing)) +
+                        slideInVertically(tween(180, easing = FastOutSlowInEasing)) { it / 3 }) togetherWith
+                        (fadeOut(tween(120, easing = FastOutSlowInEasing)) +
+                            slideOutVertically(tween(120, easing = FastOutSlowInEasing)) { -it / 3 })
                 } else {
-                    MaterialTheme.colorScheme.outlineVariant
-                },
-                modifier = Modifier.size(16.dp)
-            )
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(
-                text = candidate.lineName,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                color = if (selected) {
-                    MaterialTheme.colorScheme.onPrimaryContainer
+                    EnterTransition.None togetherWith ExitTransition.None
+                }
+            },
+            label = "segment_realtime_text"
+        ) { text ->
+            BusArrivalBadge(
+                statusInfo = statusInfo.copy(text = text),
+                contentColor = if (statusInfo.isHighlighted) {
+                    null
                 } else {
-                    MaterialTheme.colorScheme.onSurface
+                    arrivalToneColor(statusInfo.tone ?: ArrivalTone.Normal)
                 }
             )
-            Spacer(modifier = Modifier.width(8.dp))
+        }
+        if (segment.vehiclePlate.isNotBlank()) {
+            Spacer(modifier = Modifier.width(6.dp))
             Text(
-                text = eta,
-                style = MaterialTheme.typography.bodySmall,
-                color = if (selected) {
-                    MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
-                modifier = Modifier.weight(1f)
+                text = segment.vehiclePlate,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+        }
+        Spacer(modifier = Modifier.weight(1f))
+        if (!segment.isOffline) {
             Icon(
-                imageVector = vectorResource(Res.drawable.ic_chevron_right),
-                contentDescription = stringResource(RouteRes.string.route_detail_line_detail),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                imageVector = TrackrIcons.Refresh,
+                contentDescription = "刷新到站",
+                tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier
-                    .size(18.dp)
-                    .clickable(onClick = onOpenLine)
+                    .size(16.dp)
+                    .clickable(onClick = onRefresh)
+                    .testTag("btn_refresh_segment_${segment.lineId}")
             )
         }
     }
@@ -808,7 +1010,7 @@ private fun LegMarker(index: Int, last: Boolean) {
         ) {
             if (index == 0) {
                 Icon(
-                    imageVector = vectorResource(Res.drawable.ic_bus),
+                    imageVector = vectorResource(Res.drawable.ic_directions_bus),
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onPrimary,
                     modifier = Modifier.size(16.dp)
@@ -881,7 +1083,7 @@ private fun AddLineDialog(
     onDismiss: () -> Unit,
     onConfirm: (String) -> Unit
 ) {
-    var name by remember { mutableStateOf("") }
+    val nameState = rememberTextFieldState()
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(RouteRes.string.route_detail_add_line_title, legIndex + 1)) },
@@ -894,9 +1096,8 @@ private fun AddLineDialog(
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    singleLine = true,
+                    state = nameState,
+                    lineLimits = TextFieldLineLimits.SingleLine,
                     placeholder = { Text(stringResource(RouteRes.string.route_detail_line_name)) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
                     modifier = Modifier
@@ -906,7 +1107,7 @@ private fun AddLineDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = { onConfirm(name.trim()) }, enabled = name.isNotBlank()) {
+            TextButton(onClick = { onConfirm(nameState.text.toString().trim()) }, enabled = nameState.text.isNotBlank()) {
                 Text(stringResource(Res.string.action_add))
             }
         },
@@ -973,7 +1174,7 @@ private fun SaveRouteDialog(
     onDismiss: () -> Unit,
     onConfirm: (String, String?) -> Unit
 ) {
-    var name by remember(group.name) { mutableStateOf(group.name) }
+    val nameState = rememberTextFieldState(initialText = group.name)
     var favoriteGroupId by remember { mutableStateOf(group.customGroupId) }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -981,10 +1182,9 @@ private fun SaveRouteDialog(
         text = {
             Column {
                 OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
+                    state = nameState,
                     label = { Text(stringResource(RouteRes.string.route_detail_save_name)) },
-                    singleLine = true,
+                    lineLimits = TextFieldLineLimits.SingleLine,
                     modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(modifier = Modifier.height(12.dp))
@@ -1006,8 +1206,8 @@ private fun SaveRouteDialog(
         },
         confirmButton = {
             Button(
-                onClick = { onConfirm(name.trim(), favoriteGroupId) },
-                enabled = name.isNotBlank(),
+                onClick = { onConfirm(nameState.text.toString().trim(), favoriteGroupId) },
+                enabled = nameState.text.isNotBlank(),
                 modifier = Modifier.testTag("btn_confirm_save_route")
             ) {
                 Text(stringResource(Res.string.action_favorite))
@@ -1138,17 +1338,34 @@ fun RouteDetailRoute(
     groupId: String,
     viewModel: RouteDetailViewModel,
     navigator: TrackrNavigator,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** 是否正在查看「预约未来出发」方案：是则暂停实时轮询（仅手动刷新） */
+    scheduledDeparture: Boolean = false
 ) {
+    // 页面可见性 → 轮询开关：只有详情页在组合里且处于 STARTED 时才轮询
+    LifecycleStartEffect(viewModel) {
+        viewModel.setPollingActive(true)
+        onStopOrDispose { viewModel.setPollingActive(false) }
+    }
+    LaunchedEffect(viewModel, scheduledDeparture) {
+        viewModel.setScheduledViewing(scheduledDeparture)
+    }
+
     val groups by viewModel.groups.collectAsStateWithLifecycle()
     val sessions by viewModel.trackingSessions.collectAsStateWithLifecycle()
     val summaries by viewModel.legRealtimeSummary.collectAsStateWithLifecycle()
     val candidateRealtime by viewModel.candidateRealtimeMap.collectAsStateWithLifecycle()
+    val segmentRealtime by viewModel.segmentRealtimeMap.collectAsStateWithLifecycle()
     val selectedLines by viewModel.selectedLineKeys.collectAsStateWithLifecycle()
     val selectedLinesMulti by viewModel.selectedLineIdsByLeg.collectAsStateWithLifecycle()
     val favoriteGroups by viewModel.favoriteGroups.collectAsStateWithLifecycle()
     val message by viewModel.trackingMessage.collectAsStateWithLifecycle()
     val alightStopPicker by viewModel.alightStopPicker.collectAsStateWithLifecycle()
+
+    // 首次开启追踪的独立明示告知（与附近站点自动定位无关）
+    val privacyRepository: com.trackr.core.data.repository.LocationPrivacyRepository = org.koin.compose.koinInject()
+    val trackingScope = rememberCoroutineScope()
+    var pendingTrackingAction by remember { mutableStateOf<(() -> Unit)?>(null) }
 
     val group = groups.firstOrNull { it.id == groupId }
     val session = remember(group, sessions) { viewModel.activeSessionForGroup(group, sessions) }
@@ -1174,7 +1391,13 @@ fun RouteDetailRoute(
         onEvent = { event ->
             when (event) {
                 RouteDetailEvent.Back -> back()
-                RouteDetailEvent.StartTracking -> group?.let { viewModel.startGroupTracking(it) }
+                RouteDetailEvent.StartTracking -> group?.let { g ->
+                    if (privacyRepository.state.value.isTrackingConsentGranted) {
+                        viewModel.startGroupTracking(g)
+                    } else {
+                        pendingTrackingAction = { viewModel.startGroupTracking(g) }
+                    }
+                }
                 RouteDetailEvent.ConfirmBoarded -> viewModel.confirmBoarded(group)
                 RouteDetailEvent.NextLeg -> viewModel.switchToNextLeg(group)
                 RouteDetailEvent.StopTracking -> viewModel.stopGroupTracking(group)
@@ -1186,6 +1409,7 @@ fun RouteDetailRoute(
                         navigator.open(ScreenKey.RouteEdit(it.id))
                     }
                 }
+                RouteDetailEvent.RefreshRealtime -> viewModel.refreshRealtimeNow()
                 is RouteDetailEvent.OpenChooseBoardedBus -> {
                     if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
                         navigator.open(ScreenKey.ChooseBoardedBus(event.sessionId))
@@ -1248,6 +1472,25 @@ fun RouteDetailRoute(
         alightStopPicker = alightStopPicker,
         supportsAutoStartReminders = viewModel.supportsAutoStartReminders,
         selectedLineIdsByLeg = selectedLinesMulti,
-        boardChoiceSessionId = boardChoiceSessionId
+        boardChoiceSessionId = boardChoiceSessionId,
+        segmentRealtimeMap = segmentRealtime,
+        isScheduledPlan = scheduledDeparture
     )
+
+    if (pendingTrackingAction != null) {
+        com.trackr.ui.components.TrackingConsentDialog(
+            onAgree = {
+                val action = pendingTrackingAction
+                pendingTrackingAction = null
+                trackingScope.launch {
+                    privacyRepository.setTrackingConsent(true)
+                    action?.invoke()
+                }
+            },
+            onDecline = {
+                pendingTrackingAction = null
+                trackingScope.launch { privacyRepository.setTrackingConsent(false) }
+            },
+        )
+    }
 }

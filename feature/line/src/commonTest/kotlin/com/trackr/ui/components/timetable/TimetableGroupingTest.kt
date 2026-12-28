@@ -62,4 +62,46 @@ class TimetableGroupingTest {
 
         assertTrue(groupDeparturesBySegment(timetable).isEmpty())
     }
+
+    @Test
+    fun groupDayDepartures_withoutSegments_keepsSingleUngroupedBlock() {
+        val groups = groupDayDepartures(listOf("12:35", "13:04"), emptyList())
+        assertEquals(1, groups.size)
+        assertNull(groups[0].segment)
+        assertEquals(listOf("12:35", "13:04"), groups[0].departures)
+    }
+
+    @Test
+    fun groupDayDepartures_splitsByRushSegmentsAndCollectsLeftovers() {
+        val segments = listOf(
+            TimetableSegment(fromTime = "06:00", toTime = "16:00", departures = listOf("12:35"), rushType = 0),
+            TimetableSegment(fromTime = "16:00", toTime = "20:00", departures = listOf("16:10", "17:10"), rushType = 2)
+        )
+        val groups = groupDayDepartures(listOf("12:35", "16:10", "17:10", "21:00"), segments)
+        assertEquals(3, groups.size)
+        assertEquals(2, groups[1].segment?.rushType)
+        assertEquals(listOf("16:10", "17:10"), groups[1].departures)
+        assertNull(groups[2].segment)
+        assertEquals(listOf("21:00"), groups[2].departures)
+    }
+
+    @Test
+    fun highlightedTodayDeparture_prefersCurrSegmentDepartureOverNextDeparture() {
+        val withCurr = LineTimetable(
+            lineId = "l1",
+            lineName = "740",
+            nextDeparture = "08:15",
+            todayDepartures = listOf("08:15", "16:10"),
+            segments = listOf(
+                TimetableSegment(fromTime = "06:00", toTime = "10:00", departures = listOf("08:15")),
+                TimetableSegment(fromTime = "16:00", toTime = "20:00", departures = listOf("16:10"))
+            ),
+            currentSegmentIndex = 1,
+            currentDepartureIndex = 0
+        )
+        assertEquals("16:10", withCurr.highlightedTodayDeparture())
+
+        val withoutCurr = withCurr.copy(currentSegmentIndex = -1, currentDepartureIndex = -1)
+        assertEquals("08:15", withoutCurr.highlightedTodayDeparture())
+    }
 }

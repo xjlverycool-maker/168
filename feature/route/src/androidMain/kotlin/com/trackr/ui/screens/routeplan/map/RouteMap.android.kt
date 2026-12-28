@@ -1,16 +1,16 @@
 package com.trackr.ui.screens.routeplan.map
 
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.MyLocation
-import androidx.compose.material3.FloatingActionButton
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -22,12 +22,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.trackr.data.remote.amap.AmapSdkManager
+import com.trackr.core.designsystem.icon.TrackrIcons
 import com.trackr.core.designsystem.theme.TrackrTheme
 import com.trackr.feature.route.resources.Res as RouteRes
 import com.trackr.feature.route.resources.route_map_recenter
+import com.trackr.ui.animation.LocalAnimationEnabled
 import com.trackr.ui.screens.routeplan.LocalAmapMapSession
 import org.jetbrains.compose.resources.stringResource
 
@@ -59,8 +60,16 @@ actual fun RouteMap(state: RouteMapState, modifier: Modifier, bottomInset: () ->
     val canDrawMap = session != null && mapUnavailableReason == null
     val showMap = canDrawMap && mapRuntimeError == null
 
+    // 回到定位按钮：贴着方案面板上沿；底部弹层高度变化时用动画平滑跟随（红线 1/2/9）
+    val animationsEnabled = LocalAnimationEnabled.current
+    val recenterBottomInset by animateDpAsState(
+        targetValue = bottomInset() + 12.dp,
+        animationSpec = if (animationsEnabled) MaterialTheme.motionScheme.defaultSpatialSpec() else snap(),
+        label = "recenter_bottom_inset"
+    )
+
     Box(modifier = modifier.fillMaxSize()) {
-        if (showMap && session != null) {
+        if (showMap) {
             AmapRealVectorMapView(
                 session = session,
                 schemes = state.schemes,
@@ -102,24 +111,29 @@ actual fun RouteMap(state: RouteMapState, modifier: Modifier, bottomInset: () ->
         }
 
         // 回到定位按钮：贴着底部方案面板的上沿，面板变高变矮时跟着一起上下
+        // 轻量辅助悬浮控件（红线 1）：44dp、16dp 圆角、20dp 图标、surfaceContainerHigh 0.94 + 0.5dp 描边
         if (showMap) {
-            FloatingActionButton(
+            Surface(
                 onClick = { recenterTrigger++ },
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(end = 16.dp)
-                    .offset { IntOffset(0, -(bottomInset().roundToPx() + 12.dp.roundToPx())) }
-                    .size(42.dp)
+                    .padding(end = 16.dp, bottom = recenterBottomInset)
+                    .size(44.dp)
                     .testTag("btn_recenter"),
-                shape = CircleShape,
-                containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
-                contentColor = MaterialTheme.colorScheme.primary
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f),
+                contentColor = MaterialTheme.colorScheme.primary,
+                tonalElevation = 2.dp,
+                shadowElevation = 3.dp,
+                border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant)
             ) {
-                Icon(
-                    imageVector = Icons.Default.MyLocation,
-                    contentDescription = stringResource(RouteRes.string.route_map_recenter),
-                    modifier = Modifier.size(20.dp)
-                )
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = TrackrIcons.MyLocation,
+                        contentDescription = stringResource(RouteRes.string.route_map_recenter),
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
             }
         }
     }

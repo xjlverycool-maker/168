@@ -1,6 +1,8 @@
 package com.trackr.ui.screens.routeplan
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
@@ -23,23 +25,28 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -50,14 +57,16 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.trackr.core.designsystem.icon.TrackrIcons
 import com.trackr.core.designsystem.resources.Res
-import com.trackr.core.designsystem.resources.ic_bus
+import com.trackr.core.designsystem.resources.ic_directions_bus
 import com.trackr.core.designsystem.resources.ic_close
 import com.trackr.core.designsystem.resources.ic_my_location
 import com.trackr.core.designsystem.resources.ic_search
 import com.trackr.core.designsystem.resources.ic_swap_vertical
-import com.trackr.core.designsystem.theme.extendedColors
+import com.trackr.core.designsystem.theme.TrackrTheme
 import com.trackr.core.model.AmapTipItem
+import com.trackr.ui.animation.LocalAnimationEnabled
 import com.trackr.feature.route.resources.Res as RouteRes
 import com.trackr.feature.route.resources.route_plan_clear_from
 import com.trackr.feature.route.resources.route_plan_clear_to
@@ -79,7 +88,8 @@ internal fun SearchConsole(
     tipsField: TipsField?,
     tips: List<AmapTipItem>,
     onEvent: (RoutePlanEvent) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    departureLabel: String = "现在出发"
 ) {
     // 光标落在哪个框。空着的时候弹一条「我的位置」选项，两个框一样
     var originFocused by remember { mutableStateOf(false) }
@@ -102,12 +112,12 @@ internal fun SearchConsole(
         Card(
             modifier = Modifier
                 .fillMaxWidth()
-                .shadow(elevation = 8.dp, shape = RoundedCornerShape(24.dp))
                 .testTag("top_search_console"),
             shape = RoundedCornerShape(24.dp),
             colors = CardDefaults.cardColors(
                 containerColor = MaterialTheme.colorScheme.surface
             ),
+            // 悬浮搜索岛只用 1dp 描边表达层级（better-ui：边框表结构、阴影表高程，不叠加）
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
         ) {
             Row(
@@ -123,7 +133,7 @@ internal fun SearchConsole(
                     PlaceInputRow(
                         value = originText,
                         placeholder = stringResource(RouteRes.string.route_plan_from_hint),
-                        dotColor = MaterialTheme.extendedColors.success,
+                        dotColor = TrackrTheme.colors.go,
                         inputTag = "input_origin",
                         clearDescription = stringResource(RouteRes.string.route_plan_clear_from),
                         imeAction = ImeAction.Default,
@@ -146,7 +156,8 @@ internal fun SearchConsole(
                     PlaceInputRow(
                         value = destText,
                         placeholder = stringResource(RouteRes.string.route_plan_to_hint),
-                        dotColor = MaterialTheme.colorScheme.error,
+                        // 终点用「警示橙」而不是 error 红：error 只表出错，起终点是行程语义
+                        dotColor = TrackrTheme.colors.warn,
                         inputTag = "input_dest",
                         clearDescription = stringResource(RouteRes.string.route_plan_clear_to),
                         imeAction = ImeAction.Search,
@@ -198,12 +209,61 @@ internal fun SearchConsole(
                     }
                 }
             }
+
+            // 出发时间胶囊（M3 Expressive）：默认「现在出发」，预约后显示「明天 08:30 出发」
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                val isScheduled = departureLabel != "现在出发"
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = if (isScheduled) {
+                        MaterialTheme.colorScheme.primaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                    },
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .clickable { onEvent(RoutePlanEvent.OpenDeparturePicker) }
+                        .testTag("btn_departure_time")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = TrackrIcons.Clock,
+                            contentDescription = null,
+                            tint = if (isScheduled) {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.primary
+                            },
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = departureLabel,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (isScheduled) {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                        )
+                    }
+                }
+            }
         }
 
+        val animationsEnabled = LocalAnimationEnabled.current
         AnimatedVisibility(
             visible = myLocationField != null || visibleTips.isNotEmpty(),
-            enter = fadeIn(),
-            exit = fadeOut()
+            enter = if (animationsEnabled) fadeIn() else EnterTransition.None,
+            exit = if (animationsEnabled) fadeOut() else ExitTransition.None
         ) {
             TipsCard(
                 myLocationField = myLocationField,
@@ -231,6 +291,18 @@ private fun PlaceInputRow(
     highlightValue: String? = null
 ) {
     val primary = MaterialTheme.colorScheme.primary
+    val fieldState = rememberTextFieldState(initialText = value)
+    val latestValue by rememberUpdatedState(value)
+    LaunchedEffect(value) {
+        if (fieldState.text.toString() != value) {
+            fieldState.setTextAndPlaceCursorAtEnd(value)
+        }
+    }
+    LaunchedEffect(fieldState) {
+        snapshotFlow { fieldState.text.toString() }.collect { current ->
+            if (current != latestValue) onValueChange(current)
+        }
+    }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.fillMaxWidth()
@@ -241,45 +313,44 @@ private fun PlaceInputRow(
                 .background(dotColor, CircleShape)
         )
         Spacer(modifier = Modifier.width(10.dp))
-        BasicTextField(
-            value = value,
-            onValueChange = onValueChange,
-            modifier = Modifier
-                .weight(1f)
-                .onFocusChanged { onFocusChanged(it.isFocused) }
-                .testTag(inputTag),
-            keyboardOptions = KeyboardOptions(imeAction = imeAction),
-            keyboardActions = KeyboardActions(onSearch = { onSearch() }),
-            textStyle = TextStyle(
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = if (highlightValue != null && value == highlightValue) {
-                    primary
-                } else {
-                    MaterialTheme.colorScheme.onSurface
-                }
-            ),
-            singleLine = true,
-            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-            decorationBox = { innerTextField ->
-                if (value.isEmpty()) {
-                    Text(
-                        text = placeholder,
-                        style = MaterialTheme.typography.bodyMedium.copy(
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    )
-                }
-                innerTextField()
+        Box(modifier = Modifier.weight(1f)) {
+            if (value.isEmpty()) {
+                Text(
+                    text = placeholder,
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    ),
+                    modifier = Modifier.align(Alignment.CenterStart)
+                )
             }
-        )
+            BasicTextField(
+                state = fieldState,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onFocusChanged { onFocusChanged(it.isFocused) }
+                    .testTag(inputTag),
+                keyboardOptions = KeyboardOptions(imeAction = imeAction),
+                onKeyboardAction = { onSearch() },
+                lineLimits = TextFieldLineLimits.SingleLine,
+                textStyle = TextStyle(
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (highlightValue != null && value == highlightValue) {
+                        primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    }
+                ),
+                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+            )
+        }
         if (value.isNotEmpty()) {
-            IconButton(onClick = onClear, modifier = Modifier.size(24.dp)) {
+            IconButton(onClick = onClear, modifier = Modifier.size(40.dp)) {
                 Icon(
                     imageVector = vectorResource(Res.drawable.ic_close),
                     contentDescription = clearDescription,
-                    tint = MaterialTheme.colorScheme.outline,
-                    modifier = Modifier.size(16.dp)
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp)
                 )
             }
         }
@@ -325,7 +396,7 @@ private fun MyLocationRow(field: TipsField, onClick: () -> Unit) {
                     }
                 ),
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.outline
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
     }
@@ -344,10 +415,11 @@ private fun TipsCard(
             .fillMaxWidth()
             .padding(top = 6.dp)
             .heightIn(max = 280.dp)
-            .shadow(elevation = 6.dp, shape = MaterialTheme.shapes.medium)
             .testTag("route_plan_tips"),
         shape = MaterialTheme.shapes.medium,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        // 下拉提示用一层 Card elevation 表高程，不与 .shadow 叠加
+        elevation = CardDefaults.cardElevation(defaultElevation = 6.dp)
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             if (myLocationField != null) {
@@ -383,7 +455,7 @@ private fun TipRow(tip: AmapTipItem, onClick: () -> Unit) {
     ) {
         val isStation = tip.address.contains("地铁") || tip.name.contains("地铁") || tip.name.contains("站")
         Icon(
-            imageVector = vectorResource(if (isStation) Res.drawable.ic_bus else Res.drawable.ic_search),
+            imageVector = vectorResource(if (isStation) Res.drawable.ic_directions_bus else Res.drawable.ic_search),
             contentDescription = null,
             tint = MaterialTheme.colorScheme.primary,
             modifier = Modifier.size(18.dp)
@@ -405,7 +477,7 @@ private fun TipRow(tip: AmapTipItem, onClick: () -> Unit) {
                 Text(
                     text = detail,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.outline,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )

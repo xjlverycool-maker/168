@@ -21,15 +21,21 @@ import com.trackr.core.model.FavoriteGroup
 import com.trackr.core.model.GroupCategory
 import com.trackr.core.model.GroupTrackingSessionState
 import com.trackr.core.model.LineOperatingState
+import com.trackr.core.model.LineStationPair
 import com.trackr.core.model.ScheduledReminder
 import com.trackr.core.model.TrackingSession
 import com.trackr.core.model.TrackingTarget
+import com.trackr.core.model.TransitArrivalState
 import com.trackr.core.model.TransitCity
 import com.trackr.core.model.TransitGroup
+import com.trackr.core.model.TransitSegmentRealtime
+import com.trackr.ui.util.FixedDelayPollingStrategy
+import com.trackr.ui.util.PollingCoordinator
 import com.trackr.data.repository.IRouteGroupRepository
 import com.trackr.data.repository.IScheduledReminderRepository
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
@@ -84,7 +90,7 @@ class RouteDetailViewModel(
     /** 定时提醒仓库（issue #79：收藏的一起等与路线定时提醒） */
     private val reminderRepository: IScheduledReminderRepository? = null,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
-    enableAutoRefresh: Boolean = true
+    private val enableAutoRefresh: Boolean = true
 ) : ViewModel() {
 
     val supportsAutoStartReminders: Boolean
@@ -97,6 +103,8 @@ class RouteDetailViewModel(
         const val ETA_REFRESH_DEBOUNCE_MS = 500L
         /** 路线详情 ETA 与对齐请求的最大并发数 */
         const val ETA_REFRESH_CONCURRENCY = 4
+        /** 方案详情页实时轮询间隔（仅「现在出发」且页面激活时轮询） */
+        const val POLLING_INTERVAL_MS = 8_000L
     }
 
     val groups: StateFlow<List<TransitGroup>> = groupRepository.groups
@@ -174,6 +182,56 @@ class RouteDetailViewModel(
 
     private val _candidateRealtimeMap = MutableStateFlow<Map<String, CandidateLineRealtimeInfo>>(emptyMap())
     val candidateRealtimeMap: StateFlow<Map<String, CandidateLineRealtimeInfo>> = _candidateRealtimeMap.asStateFlow()
+
+    /** 各乘车段（线路 × 上车站，key = "${groupId}_${legIndex}_${lineId}"）的批量实时到站状态 */
+    private val _segmentRealtimeMap = MutableStateFlow<Map<String, TransitSegmentRealtime>>(emptyMap())
+    val segmentRealtimeMap: StateFlow<Map<String, TransitSegmentRealtime>> = _segmentRealtimeMap.asStateFlow()
+
+    /** 页面是否处于 STARTED（由 Route 的 LifecycleStartEffect 控制） */
+    private var pagePollingActive: Boolean = false
+    /** 是否正在查看「预约未来出发」方案：是则暂停实时轮询 */
+    private var scheduledViewing: Boolean = false
+
+    private val pollingCoordinator = PollingCoordinator(
+        scope = viewModelScope,
+        strategy = FixedDelayPollingStrategy(POLLING_INTERVAL_MS),
+        initialEnabled = false,
+        onAction = {
+            refreshRealtimeEta(groups.value).join()
+            refreshSegmentRealtime(groups.value).join()
+        }
+    )
+
+    /** 轮询是否正在运行（只读，供测试与调试观察） */
+    val isPollingActive: Boolean
+        get() = pollingCoordinator.isPollingActive
+
+    /** 页面可见性变化：仅页面激活、非预约方案且允许自动刷新时才轮询 */
+    fun setPollingActive(active: Boolean) {
+        pagePollingActive = active
+        syncPollingState()
+    }
+
+    /** 查看「预约未来出发」方案时暂停轮询，切回「现在出发」后恢复 */
+    fun setScheduledViewing(scheduled: Boolean) {
+        scheduledViewing = scheduled
+        syncPollingState()
+    }
+
+    /** 供测试在 `finally` 里强制停止轮询，避免 `runTest` 虚拟时间死循环 */
+    fun pausePolling() {
+        pagePollingActive = false
+        pollingCoordinator.setActive(false)
+    }
+
+    private fun syncPollingState() {
+        val shouldPoll = enableAutoRefresh && pagePollingActive && !scheduledViewing
+        if (shouldPoll) {
+            if (!pollingCoordinator.isPollingActive) pollingCoordinator.setActive(true)
+        } else if (pollingCoordinator.isPollingActive || pollingCoordinator.autoPollingEnabled) {
+            pollingCoordinator.setActive(false)
+        }
+    }
 
     private val _userSelectedLines = MutableStateFlow<Map<String, String>>(emptyMap())
 
@@ -256,6 +314,7 @@ class RouteDetailViewModel(
                 // 防抖合并连续变更；新一轮开始时取消旧一轮（refreshRealtimeEta 内部也会取消上一个任务）
                 groups.debounce(ETA_REFRESH_DEBOUNCE_MS).collectLatest { groupList ->
                     refreshRealtimeEta(groupList).join()
+                    refreshSegmentRealtime(groupList).join()
                 }
             }
             // 换乘引擎的下车站定位辅助判定需要精度与定位时刻，由拿到 Location 的地方直接调用
@@ -534,7 +593,7 @@ class RouteDetailViewModel(
             targetOrder = primary?.fromStopOrder ?: 0,
             totalStops = primary?.toStopOrder?.takeIf { it > 0 } ?: (primary?.fromStopOrder ?: 0),
             dataSourceType = primary?.source ?: DataSourceType.CUSTOM,
-            mygolbsCityCode = primary?.mygolbsCityCode ?: city.mygolbsCityCode,
+            cityCode = primary?.cityCode ?: city.cityCode,
             autoStartLiveTracking = autoStartTracking,
             routeGroupId = group.id,
             endHour = if (autoStartTracking) endHour else null,
@@ -575,7 +634,7 @@ class RouteDetailViewModel(
         val aligned = alignment.alignTransitGroupWithRealtimeSource(group)
         val isSaved = groupRepository.groups.value.any { it.id == group.id }
         if (aligned != group && isSaved) {
-            runCatching { groupRepository.updateGroup(aligned) }
+            runCatching { groupRepository.updateGroup(aligned) }.let { }
         }
         return aligned
     }
@@ -687,6 +746,86 @@ class RouteDetailViewModel(
         }
         etaRefreshJob = job
         return job
+    }
+
+    /** 批量到站刷新任务：取消上一轮，避免旧结果覆盖新结果 */
+    private var segmentRefreshJob: Job? = null
+
+    /**
+     * 方案详情页批量实时到站：按 `(lineId, stationId)` 去重后一次查询，
+     * 不携带任何设备 GPS 坐标，也不写磁盘缓存（由 [RealtimeRepository] 保证）。
+     */
+    fun refreshSegmentRealtime(groupList: List<TransitGroup> = groups.value): Job {
+        segmentRefreshJob?.cancel()
+        val job = viewModelScope.launch(ioDispatcher) {
+            refreshSegmentRealtimeInternal(groupList)
+        }
+        segmentRefreshJob = job
+        return job
+    }
+
+    /** 手动点击刷新：立即刷新 ETA 与批量到站，并把轮询计时重新从头算 */
+    fun refreshRealtimeNow(): Job {
+        pollingCoordinator.restart()
+        return viewModelScope.launch(ioDispatcher) {
+            refreshRealtimeEta(groups.value).join()
+            refreshSegmentRealtime(groups.value).join()
+        }
+    }
+
+    private suspend fun refreshSegmentRealtimeInternal(groupList: List<TransitGroup>) {
+        val entries = buildList {
+            for (group in groupList) {
+                for (leg in group.legs) {
+                    for (candidate in leg.candidateLines) {
+                        // 合成线路（未对齐真实线路站序）不参与批量到站
+                        if (candidate.lineId.isBlank() || candidate.lineId.startsWith("line_")) continue
+                        val uiKey = "${group.id}_${leg.legIndex}_${candidate.lineId}"
+                        val targetOrder = candidate.fromStopOrder.takeIf { it > 0 }
+                            ?: candidate.toStopOrder.takeIf { it > 0 }
+                        add(
+                            uiKey to LineStationPair(
+                                cityId = candidate.cityId.ifBlank { settings.selectedCity.value.cityId },
+                                cityName = candidate.cityName.ifBlank { settings.selectedCity.value.cityName },
+                                cityCode = candidate.cityCode,
+                                lineId = candidate.lineId,
+                                stationId = leg.fromStopId,
+                                lineName = candidate.lineName,
+                                stationName = leg.fromStopName,
+                                source = candidate.source,
+                                direction = candidate.direction,
+                                targetOrder = targetOrder
+                            )
+                        )
+                    }
+                }
+            }
+        }
+        if (entries.isEmpty()) {
+            if (groupList.size >= groups.value.size) {
+                _segmentRealtimeMap.value = emptyMap()
+            }
+            return
+        }
+        val pairs = entries.map { it.second }.distinctBy { it.key }
+        val fetched = try {
+            realtime.batchFetchLineStationRealtime(pairs).getOrElse { emptyMap() }
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (_: Exception) {
+            emptyMap()
+        }
+        val fullRefresh = groupList.size >= groups.value.size
+        val updated = if (fullRefresh) mutableMapOf() else _segmentRealtimeMap.value.toMutableMap()
+        for ((uiKey, pair) in entries) {
+            updated[uiKey] = fetched[pair.key] ?: TransitSegmentRealtime.offline(
+                lineId = pair.lineId,
+                lineName = pair.lineName,
+                stationId = pair.stationId,
+                stationName = pair.stationName
+            )
+        }
+        _segmentRealtimeMap.value = updated
     }
 
     private suspend fun refreshRealtimeEtaInternal(groupList: List<TransitGroup>): Unit = coroutineScope {

@@ -260,8 +260,8 @@ private fun SchemeDetail(
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                             color = when {
                                 !isMain -> MaterialTheme.colorScheme.onSurfaceVariant
-                                legIndex == 0 -> MaterialTheme.colorScheme.onPrimary
-                                else -> MaterialTheme.colorScheme.surface
+                                // legLineColor 只有 primary / legSecondary(=primary) 两种底色，文字统一用 onPrimary
+                                else -> MaterialTheme.colorScheme.onPrimary
                             },
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                         )

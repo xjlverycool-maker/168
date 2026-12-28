@@ -6,13 +6,19 @@ import com.amap.api.services.core.LatLonPoint
 import com.amap.api.services.help.Inputtips
 import com.amap.api.services.help.InputtipsQuery
 import com.amap.api.services.route.BusPath
+import com.amap.api.services.route.BusPathV2
 import com.amap.api.services.route.BusRouteResult
+import com.amap.api.services.route.BusRouteResultV2
+import com.amap.api.services.route.BusStep
 import com.amap.api.services.route.RouteBusWalkItem
 import com.amap.api.services.route.RouteSearch
+import com.amap.api.services.route.RouteSearchV2
+import com.trackr.core.domain.route.DepartureTimeFormat
 import com.trackr.core.model.AmapTipItem
 import com.trackr.core.model.AmapTransitSchemeResult
 import com.trackr.core.model.CandidateLine
 import com.trackr.core.model.DataSourceType
+import com.trackr.core.model.DepartureTimeOption
 import com.trackr.core.model.GeoPoint
 import com.trackr.core.model.GroupCategory
 import com.trackr.core.model.TransitGroup
@@ -90,6 +96,9 @@ class AmapSdkTransitService(
      * @param destinationLngLat 终点坐标 "lng,lat"
      * @param cityd 跨城时的终点城市（adcode / 名称），同城传 null
      * @param nightFlag 是否计算夜班车（1 计算，0 不计算）
+     * @param departureTime 现在出发走 [RouteSearch.BusRouteQuery]；预约出发走
+     *   [RouteSearchV2.BusRouteQuery] 注入目标城市本地 `date`（`yyyy-MM-dd`）与 `time`（`HH:mm`）
+     *   （高德搜索 SDK 11.3.100 的 V1 `BusRouteQuery` 没有 date/time 接口，V2 才有）。
      */
     suspend fun planTransit(
         originLngLat: String,
@@ -99,7 +108,8 @@ class AmapSdkTransitService(
         city: String,
         customApiKey: String? = null,
         cityd: String? = null,
-        nightFlag: Int = AmapTransitApiClient.currentNightFlag()
+        nightFlag: Int = AmapTransitApiClient.currentNightFlag(),
+        departureTime: DepartureTimeOption = DepartureTimeOption.Now
     ): Result<List<AmapTransitSchemeResult>> = withContext(Dispatchers.IO) {
         runCatching {
             val hasKey = AmapSdkManager.applyApiKey(context, customApiKey)
@@ -121,24 +131,64 @@ class AmapSdkTransitService(
             val fromPoint = LatLonPoint(originLat, originLng)
             val toPoint = LatLonPoint(destLat, destLng)
 
-            val fromAndTo = RouteSearch.FromAndTo(fromPoint, toPoint)
-            val busRouteQuery = RouteSearch.BusRouteQuery(
-                fromAndTo,
-                RouteSearch.BUS_DEFAULT,
-                city.trim(),
-                if (nightFlag == 1) 1 else 0
-            )
-            cityd?.trim()?.ifBlank { null }?.let { busRouteQuery.cityd = it }
+            when (departureTime) {
+                DepartureTimeOption.Now -> {
+                    val fromAndTo = RouteSearch.FromAndTo(fromPoint, toPoint)
+                    val busRouteQuery = RouteSearch.BusRouteQuery(
+                        fromAndTo,
+                        RouteSearch.BUS_DEFAULT,
+                        city.trim(),
+                        if (nightFlag == 1) 1 else 0
+                    )
+                    cityd?.trim()?.ifBlank { null }?.let { busRouteQuery.cityd = it }
 
-            val routeSearch = RouteSearch(context)
-            val busRouteResult = routeSearch.calculateBusRoute(busRouteQuery)
-                ?: throw IllegalStateException("未能规划出公交路径")
-
-            parseBusRouteResult(busRouteResult, originName, destName, city)
+                    val routeSearch = RouteSearch(context)
+                    val busRouteResult = routeSearch.calculateBusRoute(busRouteQuery)
+                        ?: throw IllegalStateException("未能规划出公交路径")
+                    parseBusRouteResult(busRouteResult, originName, destName, city)
+                }
+                is DepartureTimeOption.Scheduled -> {
+                    val query = buildScheduledBusRouteQuery(
+                        fromPoint = fromPoint,
+                        toPoint = toPoint,
+                        city = city,
+                        cityd = cityd,
+                        departureTime = departureTime
+                    )
+                    val routeSearchV2 = RouteSearchV2(context)
+                    val result = routeSearchV2.calculateBusRoute(query)
+                        ?: throw IllegalStateException("未能规划出公交路径")
+                    parseBusRouteResultV2(result, originName, destName, city)
+                }
+            }
         }
     }
 
     companion object {
+        /**
+         * 预约出发的 V2 查询构造：`date` 与 `time` 按目标城市本地时间（`Asia/Shanghai`）格式化，
+         * `nightflag` 按预约时刻的小时判断（22:00~次日 05:00 为夜班车）。
+         */
+        internal fun buildScheduledBusRouteQuery(
+            fromPoint: LatLonPoint,
+            toPoint: LatLonPoint,
+            city: String,
+            cityd: String?,
+            departureTime: DepartureTimeOption.Scheduled
+        ): RouteSearchV2.BusRouteQuery {
+            val parts = DepartureTimeFormat.toDateParts(departureTime.epochMillis)
+            return RouteSearchV2.BusRouteQuery(
+                RouteSearchV2.FromAndTo(fromPoint, toPoint),
+                RouteSearch.BUS_DEFAULT,
+                city.trim(),
+                if (AmapTransitApiClient.nightFlagFor(parts.hour) == 1) 1 else 0
+            ).apply {
+                cityd?.trim()?.ifBlank { null }?.let { setCityd(it) }
+                setDate(parts.date)
+                setTime(parts.time)
+            }
+        }
+
         /** 解析 "lng,lat" 为 SDK 坐标；格式非法时返回 null */
         internal fun parseLatLonPoint(lngLat: String?): LatLonPoint? {
             val parts = lngLat?.split(",") ?: return null
@@ -167,6 +217,36 @@ class AmapSdkTransitService(
                 }
             }
             return schemeResults
+        }
+
+        /** 预约算路 V2 结果转成应用内统一结构（V2 的 BusPathV2/BusStepV2 复用同一套解析） */
+        fun parseBusRouteResultV2(
+            busRouteResult: BusRouteResultV2,
+            originName: String,
+            destName: String,
+            cityName: String
+        ): List<AmapTransitSchemeResult> {
+            val paths = busRouteResult.paths ?: return emptyList()
+            return paths.mapNotNull { path ->
+                convertBusPathToScheme(path.toBusPath(), originName, destName, cityName)
+            }
+        }
+
+        /** 把 V2 的路径结构转换为 V1 [BusPath]，复用同一套方案解析与站名/轨迹提取 */
+        internal fun BusPathV2.toBusPath(): BusPath = BusPath().apply {
+            duration = this@toBusPath.duration
+            distance = this@toBusPath.distance
+            polyline = this@toBusPath.polyline
+            cost = this@toBusPath.cost
+            setNightBus(this@toBusPath.isNightBus)
+            walkDistance = this@toBusPath.walkDistance
+            busDistance = this@toBusPath.busDistance
+            steps = this@toBusPath.steps.orEmpty().map { step ->
+                BusStep().apply {
+                    walk = step.walk
+                    busLines = step.busLines
+                }
+            }
         }
 
         fun convertBusPathToScheme(

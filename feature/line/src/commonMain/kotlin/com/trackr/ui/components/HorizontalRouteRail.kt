@@ -52,7 +52,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.trackr.core.designsystem.rail.drawHorizontalTrackSegment
 import com.trackr.core.designsystem.resources.Res
-import com.trackr.core.designsystem.resources.ic_bus
+import com.trackr.core.designsystem.resources.ic_directions_bus
 import com.trackr.core.designsystem.theme.busChipSpringSpec
 import com.trackr.core.designsystem.theme.busColors
 import com.trackr.core.model.BusStop
@@ -513,7 +513,7 @@ private fun RailBusChip(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
-                imageVector = vectorResource(Res.drawable.ic_bus),
+                imageVector = vectorResource(Res.drawable.ic_directions_bus),
                 contentDescription = null,
                 modifier = Modifier.size(11.dp)
             )

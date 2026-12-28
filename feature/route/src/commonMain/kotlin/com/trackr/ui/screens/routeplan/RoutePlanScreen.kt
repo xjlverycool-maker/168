@@ -45,7 +45,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -58,6 +57,7 @@ import com.trackr.feature.route.resources.Res as RouteRes
 import com.trackr.feature.route.resources.route_plan_empty
 import com.trackr.feature.route.resources.route_plan_loading
 import com.trackr.feature.route.resources.route_plan_retry
+import com.trackr.ui.animation.LocalAnimationEnabled
 import com.trackr.ui.screens.routeplan.dialog.SaveFavoriteDialog
 import com.trackr.ui.screens.routeplan.map.NoMapBackground
 import com.trackr.ui.screens.routeplan.map.RouteMap
@@ -119,6 +119,7 @@ fun RoutePlanScreen(
             tipsField = state.tipsField,
             tips = state.tips,
             onEvent = onEvent,
+            departureLabel = state.departureLabel,
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
@@ -153,6 +154,14 @@ fun RoutePlanScreen(
             onCreateNewGroup = { onEvent(RoutePlanEvent.CreateGroup(it)) }
         )
     }
+
+    if (state.showDeparturePicker) {
+        DepartureTimePickerSheet(
+            initialOption = state.departureTime,
+            onDismiss = { onEvent(RoutePlanEvent.DismissDeparturePicker) },
+            onConfirm = { option -> onEvent(RoutePlanEvent.ConfirmDepartureTime(option)) }
+        )
+    }
 }
 
 /** 底部方案面板：规划中 / 出错 / 方案 / 引导 四种 */
@@ -166,16 +175,24 @@ private fun BottomSheetCard(
 ) {
     val navBarPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val density = LocalDensity.current
+    val animationsEnabled = LocalAnimationEnabled.current
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .shadow(elevation = 16.dp, shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
             // 在 animateContentSize 外面：拿到的是动画中的高度，「回到定位」按钮才能跟着一起滑
             .onSizeChanged { onHeightChanged(with(density) { it.height.toDp() }) }
-            .animateContentSize()
+            .then(
+                if (animationsEnabled) {
+                    Modifier.animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec())
+                } else {
+                    Modifier
+                }
+            )
             .testTag("bottom_route_sheet"),
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        // 只保留一层系统阴影（Card 自带 elevation），不再叠 .shadow()
+        elevation = CardDefaults.cardElevation(defaultElevation = 8.dp)
     ) {
         Column(
             modifier = Modifier

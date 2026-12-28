@@ -8,6 +8,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
@@ -57,10 +61,11 @@ internal fun SaveFavoriteDialog(
     onConfirmSave: (groupId: String?, name: String) -> Unit,
     onCreateNewGroup: (String) -> Unit
 ) {
-    var groupName by remember(scheme) { mutableStateOf(scheme.group.name) }
+    // M3 1.5+ 现代输入 API（TextFieldState），按方案重置初始名字
+    val nameState = remember(scheme) { TextFieldState(scheme.group.name) }
+    val newGroupState = rememberTextFieldState()
     var selectedGroupId by remember { mutableStateOf<String?>(null) }
     var showNewGroupInput by remember { mutableStateOf(false) }
-    var newGroupName by remember { mutableStateOf("") }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -82,10 +87,9 @@ internal fun SaveFavoriteDialog(
                 )
 
                 OutlinedTextField(
-                    value = groupName,
-                    onValueChange = { groupName = it },
+                    state = nameState,
                     label = { Text(stringResource(RouteRes.string.route_detail_name)) },
-                    singleLine = true,
+                    lineLimits = TextFieldLineLimits.SingleLine,
                     modifier = Modifier.fillMaxWidth().testTag("input_favorite_name")
                 )
 
@@ -134,17 +138,17 @@ internal fun SaveFavoriteDialog(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         OutlinedTextField(
-                            value = newGroupName,
-                            onValueChange = { newGroupName = it },
+                            state = newGroupState,
                             placeholder = { Text(stringResource(RouteRes.string.route_save_new_group_hint)) },
-                            singleLine = true,
+                            lineLimits = TextFieldLineLimits.SingleLine,
                             modifier = Modifier.weight(1f)
                         )
                         Button(
                             onClick = {
+                                val newGroupName = newGroupState.text.toString()
                                 if (newGroupName.isNotBlank()) {
                                     onCreateNewGroup(newGroupName.trim())
-                                    newGroupName = ""
+                                    newGroupState.clearText()
                                     showNewGroupInput = false
                                 }
                             }
@@ -157,7 +161,7 @@ internal fun SaveFavoriteDialog(
         },
         confirmButton = {
             Button(
-                onClick = { onConfirmSave(selectedGroupId, groupName.trim()) },
+                onClick = { onConfirmSave(selectedGroupId, nameState.text.toString().trim()) },
                 modifier = Modifier.testTag("btn_confirm_save_favorite")
             ) {
                 Text(stringResource(RouteRes.string.route_save_confirm))

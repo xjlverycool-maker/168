@@ -9,7 +9,11 @@ import com.amap.api.services.route.BusStep
 import com.amap.api.services.route.RouteBusLineItem
 import com.amap.api.services.route.RouteBusWalkItem
 import com.amap.api.services.route.WalkStep
+import com.trackr.core.model.DepartureTimeOption
 import kotlinx.coroutines.runBlocking
+import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toInstant
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -200,6 +204,42 @@ class AmapSdkTransitServiceTest {
         assertEquals("主线下车站", leg?.toStopName)
         assertEquals(30.0, leg?.fromStopLat ?: 0.0, 1e-6)
         assertEquals(2, leg?.candidateLines?.size)
+    }
+
+    @Test
+    fun buildScheduledBusRouteQuery_setsLocalDateAndTime_andNightFlag() {
+        val zone = TimeZone.of("Asia/Shanghai")
+        val morningEpoch = LocalDateTime(2026, 12, 25, 8, 30)
+            .toInstant(zone)
+            .toEpochMilliseconds()
+        val morning = AmapSdkTransitService.buildScheduledBusRouteQuery(
+            fromPoint = LatLonPoint(30.1, 120.1),
+            toPoint = LatLonPoint(30.2, 120.2),
+            city = " 杭州 ",
+            cityd = "310100",
+            departureTime = DepartureTimeOption.Scheduled(morningEpoch)
+        )
+        assertEquals("杭州", morning.city)
+        assertEquals("310100", morning.cityd)
+        assertEquals("2026-12-25", morning.date)
+        assertEquals("08:30", morning.time)
+        assertEquals(0, morning.nightFlag)
+
+        // 23:30 属夜班时段：日期仍按本地日期，nightflag = 1
+        val nightEpoch = LocalDateTime(2026, 12, 25, 23, 30)
+            .toInstant(zone)
+            .toEpochMilliseconds()
+        val night = AmapSdkTransitService.buildScheduledBusRouteQuery(
+            fromPoint = LatLonPoint(30.1, 120.1),
+            toPoint = LatLonPoint(30.2, 120.2),
+            city = "杭州",
+            cityd = null,
+            departureTime = DepartureTimeOption.Scheduled(nightEpoch)
+        )
+        assertEquals("2026-12-25", night.date)
+        assertEquals("23:30", night.time)
+        assertEquals(1, night.nightFlag)
+        assertEquals(null, night.cityd)
     }
 
     @Test

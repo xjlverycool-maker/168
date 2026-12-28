@@ -28,7 +28,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.trackr.core.designsystem.resources.Res
 import com.trackr.core.designsystem.resources.ic_back
-import com.trackr.core.designsystem.resources.ic_bus
+import com.trackr.core.designsystem.resources.ic_directions_bus
 import com.trackr.core.designsystem.resources.ic_chevron_right
 import com.trackr.core.designsystem.theme.busColors
 import com.trackr.core.domain.math.RouteProjectionMath
@@ -156,7 +156,7 @@ fun BusListContent(
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
-                                        imageVector = vectorResource(Res.drawable.ic_bus),
+                                        imageVector = vectorResource(Res.drawable.ic_directions_bus),
                                         contentDescription = null,
                                         tint = if (isPassed) busColors.busPassedGray else busColors.busChipContent,
                                         modifier = Modifier.size(20.dp)

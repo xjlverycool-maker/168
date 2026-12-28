@@ -54,7 +54,7 @@ import com.trackr.core.designsystem.rail.RouteRailArrowStrokeWidth
 import com.trackr.core.designsystem.rail.RouteRailStrokeWidth
 import com.trackr.core.designsystem.rail.drawVerticalTrackSegment
 import com.trackr.core.designsystem.resources.Res
-import com.trackr.core.designsystem.resources.ic_bus
+import com.trackr.core.designsystem.resources.ic_directions_bus
 import com.trackr.core.designsystem.theme.BusSemanticColors
 import com.trackr.core.designsystem.theme.busColors
 import com.trackr.core.model.BusStop
@@ -524,7 +524,7 @@ private fun VerticalTimelineRow(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
-                        imageVector = vectorResource(Res.drawable.ic_bus),
+                        imageVector = vectorResource(Res.drawable.ic_directions_bus),
                         contentDescription = stringResource(LineRes.string.line_rail_bus),
                         tint = if (bus.isArrived) Color.White else busColors.busChipContent,
                         modifier = Modifier.size(13.dp)

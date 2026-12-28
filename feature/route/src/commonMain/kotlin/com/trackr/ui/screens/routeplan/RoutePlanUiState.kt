@@ -3,6 +3,7 @@ package com.trackr.ui.screens.routeplan
 import com.trackr.core.model.AmapTipItem
 import com.trackr.core.model.AmapTransitSchemeResult
 import com.trackr.core.model.CandidateLine
+import com.trackr.core.model.DepartureTimeOption
 import com.trackr.core.model.FavoriteGroup
 import com.trackr.core.model.GroupTrackingSessionState
 import com.trackr.ui.screens.routeplan.map.RouteMapState
@@ -27,6 +28,12 @@ data class RoutePlanUiState(
     val map: RouteMapState = RouteMapState(),
     val favoriteGroups: List<FavoriteGroup> = emptyList(),
     val showSaveDialog: Boolean = false,
+    /** 出发时间选项（现在出发 / 预约出发） */
+    val departureTime: DepartureTimeOption = DepartureTimeOption.Now,
+    /** 胶囊展示文案：现在出发 / 明天 08:30 出发 … */
+    val departureLabel: String = "现在出发",
+    /** 是否显示出发时间选择弹层 */
+    val showDeparturePicker: Boolean = false,
     /** 正在追踪的路线（`RouteDetailViewModel` 给的，由 Route 填进来） */
     val trackingSession: GroupTrackingSessionState? = null
 ) {
@@ -68,6 +75,11 @@ sealed interface RoutePlanEvent {
     data object DismissSaveDialog : RoutePlanEvent
     data class ConfirmSave(val groupId: String?, val name: String) : RoutePlanEvent
     data class CreateGroup(val name: String) : RoutePlanEvent
+    /** 打开出发时间选择弹层 */
+    data object OpenDeparturePicker : RoutePlanEvent
+    data object DismissDeparturePicker : RoutePlanEvent
+    /** 确认出发时间并自动重新算路 */
+    data class ConfirmDepartureTime(val option: DepartureTimeOption) : RoutePlanEvent
     /** 只追踪这一次，不收藏（不做「收藏并开始追踪」） */
     data class StartTracking(val scheme: AmapTransitSchemeResult) : RoutePlanEvent
     data object ConfirmBoarded : RoutePlanEvent

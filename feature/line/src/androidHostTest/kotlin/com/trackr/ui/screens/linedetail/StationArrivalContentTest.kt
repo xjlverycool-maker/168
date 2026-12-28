@@ -397,7 +397,7 @@ class StationArrivalContentTest {
             .fetchSemanticsNode()
             .config.getOrNull(SemanticsActions.GetTextLayoutResult)
             ?.action
-            ?.invoke(results)
+            ?.let { it(results).let { } }
 
         val layout = results.single()
         assertEquals(1, layout.lineCount)

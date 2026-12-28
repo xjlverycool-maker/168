@@ -2,8 +2,10 @@ package com.trackr.data.remote.amap
 
 import com.trackr.core.data.repository.AmapKeyRepository
 import com.trackr.core.data.repository.AmapRouteGateway
+import com.trackr.core.domain.route.DepartureTimeFormat
 import com.trackr.core.model.AmapTipItem
 import com.trackr.core.model.AmapTransitSchemeResult
+import com.trackr.core.model.DepartureTimeOption
 import com.trackr.core.network.remote.amap.AmapTransitApiClient
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -11,6 +13,10 @@ import kotlinx.coroutines.ensureActive
 /**
  * Android 的高德通道：SDK 优先；只有 SDK 调用失败（未配置 Key / 网络 / 鉴权等）才回落 Web 服务。
  * SDK 成功但结果为空时直接返回空结果，不再用 Web 重复请求。
+ *
+ * 预约出发时间：
+ * - SDK 通道使用 `RouteSearchV2.BusRouteQuery` 的 `date` / `time`（`yyyy-MM-dd` / `HH:mm`，按目标城市时区）；
+ * - 回落 Web 时同样带上 `date` / `time`，并且只使用 Web 服务 Key，与 Android 平台 Key 严格分槽。
  *
  * 第 17 步从 `FavoritesGroupViewModel` 的内部类原样搬来；Key 每次现读 [amapKeys]（「我的 → 高德 Key」改了马上生效）。
  * iOS 用 `:core:data` 里只走 Web 的 `WebAmapRouteGateway`。
@@ -60,7 +66,8 @@ class AndroidAmapRouteGateway(
         originName: String,
         destName: String,
         cityName: String,
-        cityd: String?
+        cityd: String?,
+        departureTime: DepartureTimeOption
     ): Result<List<AmapTransitSchemeResult>> {
         if (amapKeys?.privacyConsent?.value != true) return Result.failure(IllegalStateException("未同意高德隐私说明"))
         var sdkFailure: Throwable? = null
@@ -73,7 +80,8 @@ class AndroidAmapRouteGateway(
                 destName = destName,
                 city = cityName,
                 customApiKey = customAmapApiKey,
-                cityd = cityd
+                cityd = cityd,
+                departureTime = departureTime
             )
             currentCoroutineContext().ensureActive()
             if (result.isSuccess) return result
@@ -82,6 +90,8 @@ class AndroidAmapRouteGateway(
         val webKey = effectiveWebServiceKey()
         val web = amapApiClient
         if (webKey.isNotEmpty() && web != null) {
+            val scheduledParts = (departureTime as? DepartureTimeOption.Scheduled)
+                ?.let { DepartureTimeFormat.toDateParts(it.epochMillis) }
             return web.planTransit(
                 originLngLat = originLngLat,
                 destinationLngLat = destinationLngLat,
@@ -89,7 +99,11 @@ class AndroidAmapRouteGateway(
                 destName = destName,
                 city = cityName,
                 apiKey = webKey,
-                cityd = cityd
+                cityd = cityd,
+                nightFlag = scheduledParts?.let { AmapTransitApiClient.nightFlagFor(it.hour) }
+                    ?: AmapTransitApiClient.currentNightFlag(),
+                date = scheduledParts?.date,
+                time = scheduledParts?.time
             )
         }
         return Result.failure(sdkFailure ?: IllegalStateException("未配置高德 Key"))

@@ -5,13 +5,19 @@ import com.trackr.core.data.local.SerialWriter
 import com.trackr.core.data.repository.AmapKeyRepository
 import com.trackr.core.data.repository.AmapRouteGateway
 import com.trackr.core.data.repository.DefaultAmapKeyRepository
+import com.trackr.core.data.repository.InMemoryLocationPrivacyRepository
+import com.trackr.core.data.repository.LocationPrivacyRepository
+import com.trackr.core.data.repository.grantedLocationPrivacyRepository
 import com.trackr.core.data.route.DefaultRoutePlanRepository
 import com.trackr.core.data.route.FavoriteGroupSelection
 import com.trackr.core.data.route.RouteAlignmentService
 import com.trackr.core.data.route.RouteGroupSaver
+import com.trackr.core.domain.privacy.LocationPrivacyState
+import com.trackr.core.domain.privacy.NearbyLocateMode
 import com.trackr.core.model.AmapTipItem
 import com.trackr.core.model.AmapTransitSchemeResult
 import com.trackr.core.model.CandidateLine
+import com.trackr.core.model.DepartureTimeOption
 import com.trackr.core.model.GroupCategory
 import com.trackr.core.model.TransitCity
 import com.trackr.core.model.TransitGroup
@@ -87,7 +93,8 @@ class RoutePlanViewModelTest {
     private fun createViewModelWithGateway(
         gateway: AmapRouteGateway,
         amapKeys: AmapKeyRepository? = null,
-        userLocationStore: FakeUserLocationStore = FakeUserLocationStore()
+        userLocationStore: FakeUserLocationStore = FakeUserLocationStore(),
+        locationPrivacyRepository: LocationPrivacyRepository? = null
     ): RoutePlanViewModel = RoutePlanViewModel(
         routePlan = DefaultRoutePlanRepository(
             gateway = gateway,
@@ -102,7 +109,8 @@ class RoutePlanViewModelTest {
         groupRepository = groupRepository,
         groupSaver = groupSaver,
         amapKeys = amapKeys,
-        locationRepository = FakeLocationRepository(lastKnownResult = null)
+        locationRepository = FakeLocationRepository(lastKnownResult = null),
+        locationPrivacyRepository = locationPrivacyRepository
     )
 
     private fun sampleScheme(title: String): AmapTransitSchemeResult = AmapTransitSchemeResult(
@@ -238,6 +246,104 @@ class RoutePlanViewModelTest {
         assertTrue(gateway.planCalls.isEmpty())
         assertTrue(viewModel.planErrorMessage.value.orEmpty().contains("定位不可用"))
         assertFalse(viewModel.isPlanningRoute.value)
+    }
+
+    @Test
+    fun planTransitRoute_myLocation_privacyBlocked_asksManualSelection_andNeverReadsLocation() = runTest(main.dispatcher) {
+        val gateway = FakeAmapRouteGateway()
+        val blockedPrivacy = InMemoryLocationPrivacyRepository(
+            LocationPrivacyState(consent = false, mode = NearbyLocateMode.OFF, isLoaded = true)
+        )
+        // 即使 store 里还残留着上次定位，隐私门控拒绝/关闭时也绝不能用
+        val viewModel = createViewModelWithGateway(
+            gateway = gateway,
+            userLocationStore = FakeUserLocationStore(initial = 30.25 to 120.15),
+            locationPrivacyRepository = blockedPrivacy
+        )
+        testScheduler.runCurrent()
+
+        var completed: Boolean? = null
+        viewModel.planTransitRoute(
+            origin = AmapTipItem(name = RoutePlanViewModel.MY_LOCATION_NAME),
+            destination = AmapTipItem(name = "B", location = "120.2,30.2"),
+            onComplete = { completed = it }
+        )
+        testScheduler.advanceUntilIdle()
+
+        assertEquals(false, completed)
+        assertTrue(realtime.nearbyStopsCalls.isEmpty(), "隐私门控关闭时不得请求附近站点/定位")
+        assertTrue(gateway.planCalls.isEmpty())
+        val error = viewModel.planErrorMessage.value.orEmpty()
+        assertTrue(error.contains("手动选择城市内任意站点或地点"), "应提示可手动选择城市内任意站点或地点：$error")
+        assertFalse(viewModel.isPlanningRoute.value)
+    }
+
+    @Test
+    fun planTransitRoute_myLocation_privacyGranted_resolvesAndPlans() = runTest(main.dispatcher) {
+        val gateway = FakeAmapRouteGateway().apply { planResult = { listOf(sampleScheme("我的位置方案")) } }
+        val viewModel = createViewModelWithGateway(
+            gateway = gateway,
+            userLocationStore = FakeUserLocationStore(initial = 30.25 to 120.15),
+            locationPrivacyRepository = grantedLocationPrivacyRepository()
+        )
+        testScheduler.runCurrent()
+
+        viewModel.planTransitRoute(
+            origin = AmapTipItem(name = RoutePlanViewModel.MY_LOCATION_NAME),
+            destination = AmapTipItem(name = "B", location = "120.2,30.2")
+        )
+        testScheduler.advanceUntilIdle()
+
+        assertEquals(1, gateway.planCalls.size)
+        assertTrue(gateway.planCalls.single().originLngLat.contains(","))
+        assertEquals(listOf("我的位置方案"), viewModel.plannedSchemes.value.map { it.title })
+    }
+
+    @Test
+    fun confirmDepartureTime_scheduled_replansWithEpoch_andUpdatesLabel() = runTest(main.dispatcher) {
+        val gateway = FakeAmapRouteGateway().apply { planResult = { listOf(sampleScheme("预约方案")) } }
+        val viewModel = createViewModelWithGateway(gateway)
+        testScheduler.runCurrent()
+
+        // 先填好起终点并算一次默认「现在出发」
+        viewModel.onEvent(RoutePlanEvent.PickTip(TipsField.Origin, AmapTipItem(name = "甲", location = "120.1,30.1")))
+        testScheduler.runCurrent()
+        viewModel.onEvent(RoutePlanEvent.PickTip(TipsField.Dest, AmapTipItem(name = "乙", location = "120.2,30.2")))
+        testScheduler.advanceUntilIdle()
+        assertEquals(1, gateway.planCalls.size)
+        assertEquals(DepartureTimeOption.Now, gateway.planCalls.single().departureTime)
+        assertEquals("现在出发", viewModel.uiState.value.departureLabel)
+
+        // 打开弹层 → 确认预约时间 → 自动重新算路
+        viewModel.onEvent(RoutePlanEvent.OpenDeparturePicker)
+        testScheduler.runCurrent()
+        assertTrue(viewModel.uiState.value.showDeparturePicker)
+
+        val scheduled = DepartureTimeOption.Scheduled(1_800_000_000_000L)
+        viewModel.onEvent(RoutePlanEvent.ConfirmDepartureTime(scheduled))
+        testScheduler.advanceUntilIdle()
+
+        assertFalse(viewModel.uiState.value.showDeparturePicker)
+        assertEquals(scheduled, viewModel.departureTime.value)
+        assertEquals(scheduled, viewModel.uiState.value.departureTime)
+        assertEquals(2, gateway.planCalls.size)
+        assertEquals(scheduled, gateway.planCalls.last().departureTime)
+        assertTrue(viewModel.uiState.value.departureLabel != "现在出发")
+        assertTrue(viewModel.uiState.value.departureLabel.contains("出发"))
+    }
+
+    @Test
+    fun confirmDepartureTime_withoutDestination_onlyStoresOption() = runTest(main.dispatcher) {
+        val gateway = FakeAmapRouteGateway().apply { planResult = { listOf(sampleScheme("预约方案")) } }
+        val viewModel = createViewModelWithGateway(gateway)
+        testScheduler.runCurrent()
+
+        val scheduled = DepartureTimeOption.Scheduled(1_800_000_000_000L)
+        viewModel.onEvent(RoutePlanEvent.ConfirmDepartureTime(scheduled))
+        testScheduler.advanceUntilIdle()
+
+        assertEquals(scheduled, viewModel.departureTime.value)
+        assertTrue(gateway.planCalls.isEmpty(), "终点未填时不触发算路")
     }
 
     @Test

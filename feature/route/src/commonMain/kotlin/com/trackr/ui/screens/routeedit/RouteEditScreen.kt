@@ -28,6 +28,9 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -45,14 +48,17 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -66,12 +72,12 @@ import com.trackr.core.designsystem.resources.action_back
 import com.trackr.core.designsystem.resources.action_save
 import com.trackr.core.designsystem.resources.group_none
 import com.trackr.core.designsystem.resources.ic_back
-import com.trackr.core.designsystem.resources.ic_bus
+import com.trackr.core.designsystem.resources.ic_directions_bus
 import com.trackr.core.designsystem.resources.ic_check
 import com.trackr.core.designsystem.resources.ic_close
 import com.trackr.core.designsystem.resources.ic_delete
 import com.trackr.core.designsystem.resources.ic_my_location
-import com.trackr.core.designsystem.resources.ic_place
+import com.trackr.core.designsystem.resources.ic_location_on
 import com.trackr.core.designsystem.resources.ic_plus
 import com.trackr.core.designsystem.resources.ic_search
 import com.trackr.core.designsystem.resources.ic_star
@@ -194,13 +200,25 @@ fun RouteEditScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item(key = "header") {
+                // M3 1.5+ 现代输入 API：内部 TextFieldState，外部 state.routeName 变化时回溯同步
+                val nameState = rememberTextFieldState(initialText = state.routeName)
+                val latestName by rememberUpdatedState(state.routeName)
+                LaunchedEffect(state.routeName) {
+                    if (nameState.text.toString() != state.routeName) {
+                        nameState.setTextAndPlaceCursorAtEnd(state.routeName)
+                    }
+                }
+                LaunchedEffect(nameState) {
+                    snapshotFlow { nameState.text.toString() }.collect { current ->
+                        if (current != latestName) onEvent(RouteEditEvent.UpdateName(current))
+                    }
+                }
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedTextField(
-                        value = state.routeName,
-                        onValueChange = { onEvent(RouteEditEvent.UpdateName(it)) },
+                        state = nameState,
                         label = { Text("路线名称（可选）") },
                         placeholder = { Text("留空自动命名") },
-                        singleLine = true,
+                        lineLimits = TextFieldLineLimits.SingleLine,
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("input_route_name")
@@ -297,6 +315,8 @@ private fun DraftLegCard(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("draft_leg_$index"),
+        // 外圆角 24dp - 内边距 14dp = 内层 StepRow 的 10dp（同心圆角，红线 8）
+        shape = RoundedCornerShape(24.dp),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow
         )
@@ -522,7 +542,10 @@ private fun StopPickerSheet(
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        sheetState = rememberBottomSheetState(
+            initialValue = SheetValue.Hidden,
+            enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+        )
     ) {
         Column(
             modifier = Modifier
@@ -536,9 +559,20 @@ private fun StopPickerSheet(
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold
             )
+            val queryState = rememberTextFieldState(initialText = sheet.query)
+            val latestQuery by rememberUpdatedState(sheet.query)
+            LaunchedEffect(sheet.query) {
+                if (queryState.text.toString() != sheet.query) {
+                    queryState.setTextAndPlaceCursorAtEnd(sheet.query)
+                }
+            }
+            LaunchedEffect(queryState) {
+                snapshotFlow { queryState.text.toString() }.collect { current ->
+                    if (current != latestQuery) onQueryChange(current)
+                }
+            }
             OutlinedTextField(
-                value = sheet.query,
-                onValueChange = onQueryChange,
+                state = queryState,
                 placeholder = { Text("搜索公交站名") },
                 leadingIcon = {
                     Icon(
@@ -547,7 +581,7 @@ private fun StopPickerSheet(
                         modifier = Modifier.size(20.dp)
                     )
                 },
-                singleLine = true,
+                lineLimits = TextFieldLineLimits.SingleLine,
                 modifier = Modifier.fillMaxWidth()
             )
 
@@ -584,7 +618,7 @@ private fun StopPickerSheet(
                                     .filter { it.isNotBlank() }
                                     .joinToString(" · ")
                                     .ifBlank { "公交站" },
-                                icon = Res.drawable.ic_place,
+                                icon = Res.drawable.ic_location_on,
                                 onClick = { onPick(stop.toDraftStop()) }
                             )
                         }
@@ -704,7 +738,10 @@ private fun LinePickerSheet(
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        sheetState = rememberBottomSheetState(
+            initialValue = SheetValue.Hidden,
+            enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+        )
     ) {
         Column(
             modifier = Modifier
@@ -813,7 +850,7 @@ private fun LinePickerSheet(
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Icon(
-                                    imageVector = vectorResource(Res.drawable.ic_bus),
+                                    imageVector = vectorResource(Res.drawable.ic_directions_bus),
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(18.dp)
@@ -853,7 +890,10 @@ private fun AlightPickerSheet(
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        sheetState = rememberBottomSheetState(
+            initialValue = SheetValue.Hidden,
+            enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+        )
     ) {
         Column(
             modifier = Modifier

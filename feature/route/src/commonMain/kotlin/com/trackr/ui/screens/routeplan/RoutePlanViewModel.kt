@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.trackr.core.data.repository.AmapKeyRepository
 import com.trackr.core.data.repository.DefaultLocationRepository
+import com.trackr.core.data.repository.LocationPrivacyRepository
 import com.trackr.core.data.repository.LocationRepository
 import com.trackr.core.data.repository.RealtimeRepository
 import com.trackr.core.data.repository.RoutePlanRepository
@@ -14,8 +15,10 @@ import com.trackr.core.data.repository.SettingsRepository
 import com.trackr.core.data.repository.UserLocationStore
 import com.trackr.core.data.route.RouteGroupSaver
 import com.trackr.core.domain.math.CoordTransform
+import com.trackr.core.domain.route.DepartureTimeFormat
 import com.trackr.core.model.AmapTipItem
 import com.trackr.core.model.AmapTransitSchemeResult
+import com.trackr.core.model.DepartureTimeOption
 import com.trackr.core.model.FavoriteGroup
 import com.trackr.core.model.GroupCategory
 import com.trackr.core.model.TransitCity
@@ -39,6 +42,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlin.time.Clock
 
 /**
  * 路线规划 ViewModel（第 17 步从 `FavoritesGroupViewModel` 拆出）：
@@ -65,7 +69,9 @@ class RoutePlanViewModel(
      */
     private val amapKeys: AmapKeyRepository? = null,
     /** 「我的位置」兜底用的系统 lastKnown 定位；为 null 时没有兜底 */
-    private val locationRepository: LocationRepository? = null
+    private val locationRepository: LocationRepository? = null,
+    /** 定位隐私门控：为 null（测试默认）时不拦截，非 null 时必须已同意且未关闭定位才允许用「我的位置」 */
+    private val locationPrivacyRepository: LocationPrivacyRepository? = null
 ) : ViewModel() {
 
     companion object {
@@ -150,6 +156,11 @@ class RoutePlanViewModel(
     private val selectedTab = MutableStateFlow(0)
     private val showSaveDialog = MutableStateFlow(false)
 
+    /** 出发时间：默认现在出发；预约时保存 epoch 毫秒（目标城市本地时间） */
+    private val _departureTime = MutableStateFlow<DepartureTimeOption>(DepartureTimeOption.Now)
+    val departureTime: StateFlow<DepartureTimeOption> = _departureTime.asStateFlow()
+    private val showDeparturePicker = MutableStateFlow(false)
+
     /** 方案标签和它们的方案（地图画这几个）；一次算好，列表实例只在方案变了时换 */
     private data class TabsPart(
         val tabs: List<SchemeTabUi> = emptyList(),
@@ -177,6 +188,15 @@ class RoutePlanViewModel(
         val planError: String?,
         val showSaveDialog: Boolean
     )
+
+    private data class DeparturePart(
+        val option: DepartureTimeOption,
+        val showPicker: Boolean
+    )
+
+    private val departurePart = combine(_departureTime, showDeparturePicker) { option, picker ->
+        DeparturePart(option, picker)
+    }
 
     private data class MapPart(
         val canShowMap: Boolean,
@@ -216,8 +236,9 @@ class RoutePlanViewModel(
         tipsPart,
         planPart,
         mapPart,
-        favoriteGroups
-    ) { (inputState, tipsField, tips), plan, mapState, groups ->
+        favoriteGroups,
+        departurePart
+    ) { (inputState, tipsField, tips), plan, mapState, groups, departure ->
         RoutePlanUiState(
             tipsField = tipsField,
             tips = tips,
@@ -234,7 +255,13 @@ class RoutePlanViewModel(
                 androidKey = mapState.androidKey
             ),
             favoriteGroups = groups,
-            showSaveDialog = plan.showSaveDialog
+            showSaveDialog = plan.showSaveDialog,
+            departureTime = departure.option,
+            departureLabel = DepartureTimeFormat.displayLabel(
+                option = departure.option,
+                nowMillis = Clock.System.now().toEpochMilliseconds()
+            ),
+            showDeparturePicker = departure.showPicker
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, RoutePlanUiState())
 
@@ -307,6 +334,14 @@ class RoutePlanViewModel(
             RoutePlanEvent.DismissSaveDialog -> showSaveDialog.value = false
             is RoutePlanEvent.ConfirmSave -> saveCurrentScheme(event.groupId, event.name)
             is RoutePlanEvent.CreateGroup -> createFavoriteGroup(event.name)
+            RoutePlanEvent.OpenDeparturePicker -> showDeparturePicker.value = true
+            RoutePlanEvent.DismissDeparturePicker -> showDeparturePicker.value = false
+            is RoutePlanEvent.ConfirmDepartureTime -> {
+                showDeparturePicker.value = false
+                _departureTime.value = event.option
+                // 确认后自动触发重新算路（起终点够齐才重算，否则只记住选择）
+                replanIfPossible()
+            }
             is RoutePlanEvent.MessageShown -> _userMessages.update { list -> list.filterNot { it.id == event.id } }
             is RoutePlanEvent.OpenLine,
             is RoutePlanEvent.StartTracking,
@@ -324,6 +359,18 @@ class RoutePlanViewModel(
 
     /** 键盘「搜索」/ 规划按钮 / 互换后：终点填了才算；起点空着就从「我的位置」出发 */
     private fun submitPlan() {
+        if (destText.isBlank()) return
+        val state = input.value
+        val origin = if (originText.isBlank()) {
+            myLocationTip()
+        } else {
+            state.selectedOrigin ?: AmapTipItem(name = originText)
+        }
+        planTransitRoute(origin, state.selectedDest ?: AmapTipItem(name = destText))
+    }
+
+    /** 起终点已填时用当前出发时间重新算路（预约时间确认后自动调用） */
+    private fun replanIfPossible() {
         if (destText.isBlank()) return
         val state = input.value
         val origin = if (originText.isBlank()) {
@@ -488,15 +535,20 @@ class RoutePlanViewModel(
 
             var effectiveOrigin = origin
             var effectiveDest = destination
+            val departureOption = _departureTime.value
 
-            // 1. 解析"我的位置"：定位不到就直接提示，不再拿"我的位置"四个字去搜 POI
+            // 1. 解析"我的位置"：定位不到时提示手动选择城市内任意站点/地点；隐私门控关闭或拒绝时不读取任何定位
             val originIsMyLocation = isMyLocationTip(effectiveOrigin)
             val destIsMyLocation = isMyLocationTip(effectiveDest)
             if (originIsMyLocation || destIsMyLocation) {
                 val resolved = resolveMyLocationTip(city)
                 if (resolved == null) {
                     val role = if (originIsMyLocation) "出发地" else "目的地"
-                    _planErrorMessage.value = "定位不可用，无法以【$MY_LOCATION_NAME】作为$role。请开启定位后重试，或手动输入$role。"
+                    _planErrorMessage.value = if (isLocationPrivacyBlocked()) {
+                        "定位不可用：未授权定位或已关闭定位，无法以【$MY_LOCATION_NAME】作为$role。请手动选择城市内任意站点或地点，算路功能仍可正常使用。"
+                    } else {
+                        "定位不可用，无法以【$MY_LOCATION_NAME】作为$role。请开启定位后重试，或手动选择城市内任意站点或地点。"
+                    }
                     _isPlanningRoute.value = false
                     onComplete?.invoke(false)
                     return@launch
@@ -509,8 +561,14 @@ class RoutePlanViewModel(
             effectiveOrigin = routePlan.resolveLocation(effectiveOrigin, city, currentGcjLngLat(), useAmap = hasAmap)
             effectiveDest = routePlan.resolveLocation(effectiveDest, city, currentGcjLngLat(), useAmap = hasAmap)
 
-            // 3. 缓存 → 高德算路 + 对齐 → 本地兜底（在仓库里）
-            val schemes = routePlan.planTransit(effectiveOrigin, effectiveDest, city, useAmap = hasAmap)
+            // 3. 缓存 → 高德算路 + 对齐 → 本地兜底（在仓库里）；预约出发时间一并透传
+            val schemes = routePlan.planTransit(
+                effectiveOrigin,
+                effectiveDest,
+                city,
+                useAmap = hasAmap,
+                departureTime = departureOption
+            )
 
             if (schemes.isNotEmpty()) {
                 // 新的规划结果回到第一个标签
@@ -533,11 +591,22 @@ class RoutePlanViewModel(
     private fun isMyLocationTip(tip: AmapTipItem): Boolean =
         tip.name == MY_LOCATION_NAME || tip.name.isBlank()
 
+    /** 定位隐私门控：非 null 时必须已同意且未关闭定位；null（测试默认）放行 */
+    private fun isLocationPrivacyBlocked(): Boolean {
+        val privacy = locationPrivacyRepository ?: return false
+        return !privacy.state.value.isLocationEnabled
+    }
+
     /**
      * 把"我的位置"解析为带 GCJ-02 坐标的起点；定位不可用时返回 null。
+     * 严格走 [LocationPrivacyRepository] 门控（未同意 / 已拒绝 / OFF 时绝不读取任何定位）；
      * 优先用首页定位链路写入的坐标，其次是系统 lastKnown（需有权限且不超过 10 分钟）。
      */
     private suspend fun resolveMyLocationTip(city: TransitCity): AmapTipItem? {
+        if (isLocationPrivacyBlocked()) return null
+        locationRepository?.let { repo ->
+            if (!repo.hasPermission() || !repo.isSystemLocationEnabled()) return null
+        }
         val (lat, lng) = userLocationStore.userLocation.value
             ?: locationRepository?.lastKnown(MAX_LAST_KNOWN_AGE_MS)?.let { it.lat to it.lng }
             ?: return null
@@ -605,5 +674,7 @@ class RoutePlanViewModel(
         input.value = InputState()
         selectedTab.value = 0
         showSaveDialog.value = false
+        _departureTime.value = DepartureTimeOption.Now
+        showDeparturePicker.value = false
     }
 }

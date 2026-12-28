@@ -977,6 +977,37 @@ fun LineTrackCanvas(
             }
         }
 
+        // 气泡先于右下角浮动按钮绘制：气泡展开时不会被遮挡，双态按钮始终可见可点
+        if (selectedBus != null && selectedAnchorOffset != null && canvasSize != IntSize.Zero) {
+            val marginPx = with(density) { 12.dp.roundToPx() }
+            val markerGapPx = with(density) { 18.dp.roundToPx() }
+            val fallbackWidthPx = with(density) { 248.dp.roundToPx() }
+            val fallbackHeightPx = with(density) { 144.dp.roundToPx() }
+            val bubbleWidthPx = if (bubbleMeasuredSize.width > 0) bubbleMeasuredSize.width else fallbackWidthPx
+            val bubbleHeightPx = if (bubbleMeasuredSize.height > 0) bubbleMeasuredSize.height else fallbackHeightPx
+            val bubbleOffset = computeBusCalloutOffset(
+                anchor = selectedAnchorOffset,
+                bubbleWidthPx = bubbleWidthPx,
+                bubbleHeightPx = bubbleHeightPx,
+                canvasWidthPx = canvasSize.width,
+                canvasHeightPx = canvasSize.height,
+                marginPx = marginPx,
+                markerGapPx = markerGapPx
+            )
+            BusTrackCalloutBubble(
+                bus = selectedBus,
+                targetStopName = selectedStop?.name.orEmpty(),
+                targetOrder = selectedStop?.order,
+                isHeadingToTarget = isBusHeadingToTarget(selectedBus, selectedStop?.order),
+                isTrackingThisBus = trackedBusId == selectedBus.busId,
+                onTrackBusClick = onTrackBus,
+                onDismiss = { selectedBusId = null },
+                modifier = Modifier
+                    .offset { IntOffset(bubbleOffset.x, bubbleOffset.y) }
+                    .onSizeChanged { bubbleMeasuredSize = it }
+            )
+        }
+
         // 双态聚焦按钮：选中车辆时「聚焦车辆」（缩放 + 居中到车辆），否则沿用「居中当前候车站」
         FilledTonalButton(
             onClick = {
@@ -1008,36 +1039,6 @@ fun LineTrackCanvas(
                 .testTag("line_track_center_button")
         ) {
             Text(text = if (selectedBus != null) focusBusLabel else centerLabel, fontSize = 12.sp)
-        }
-
-        if (selectedBus != null && selectedAnchorOffset != null && canvasSize != IntSize.Zero) {
-            val marginPx = with(density) { 12.dp.roundToPx() }
-            val markerGapPx = with(density) { 18.dp.roundToPx() }
-            val fallbackWidthPx = with(density) { 248.dp.roundToPx() }
-            val fallbackHeightPx = with(density) { 144.dp.roundToPx() }
-            val bubbleWidthPx = if (bubbleMeasuredSize.width > 0) bubbleMeasuredSize.width else fallbackWidthPx
-            val bubbleHeightPx = if (bubbleMeasuredSize.height > 0) bubbleMeasuredSize.height else fallbackHeightPx
-            val bubbleOffset = computeBusCalloutOffset(
-                anchor = selectedAnchorOffset,
-                bubbleWidthPx = bubbleWidthPx,
-                bubbleHeightPx = bubbleHeightPx,
-                canvasWidthPx = canvasSize.width,
-                canvasHeightPx = canvasSize.height,
-                marginPx = marginPx,
-                markerGapPx = markerGapPx
-            )
-            BusTrackCalloutBubble(
-                bus = selectedBus,
-                targetStopName = selectedStop?.name.orEmpty(),
-                targetOrder = selectedStop?.order,
-                isHeadingToTarget = isBusHeadingToTarget(selectedBus, selectedStop?.order),
-                isTrackingThisBus = trackedBusId == selectedBus.busId,
-                onTrackBusClick = onTrackBus,
-                onDismiss = { selectedBusId = null },
-                modifier = Modifier
-                    .offset { IntOffset(bubbleOffset.x, bubbleOffset.y) }
-                    .onSizeChanged { bubbleMeasuredSize = it }
-            )
         }
     }
 }
