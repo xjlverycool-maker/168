@@ -224,6 +224,49 @@ class WeatherLogicTest {
     }
 
     @Test
+    fun keypointFallsBackFromForecastKeypointToHourlyThenMinutely() {
+        val life = CaiyunLifeIndexResponse(result = LifeIndexResult())
+        fun keypointOf(forecast: String, hourly: String, minutely: String): String {
+            val weather = CaiyunWeatherResponse(
+                status = "ok",
+                tzshift = tzshift,
+                timezone = "Asia/Shanghai",
+                serverTime = serverTime,
+                result = WeatherResult(
+                    realtime = RealtimeWeather(),
+                    minutely = MinutelyWeather(description = minutely),
+                    hourly = HourlyWeather(description = hourly),
+                    daily = DailyWeather(),
+                    forecastKeypoint = forecast,
+                ),
+            )
+            return WeatherLogic.mapReport(WeatherReport(weather, life)).current.keypoint
+        }
+
+        assertEquals(
+            "多云，明天上午9点钟后转小雪，其后多云",
+            keypointOf("  多云，明天上午9点钟后转小雪，其后多云 \n", "小时描述", "分钟描述"),
+            "优先顶层 forecast_keypoint 并裁剪首尾空白",
+        )
+        assertEquals(
+            "昨夜至今晨有雾",
+            keypointOf("   ", "  昨夜至今晨有雾 ", "分钟描述"),
+            "顶层为空白时回退小时级描述",
+        )
+        assertEquals(
+            "未来两小时不会下雨",
+            keypointOf("", "", "未来两小时不会下雨"),
+            "小时级也缺失时回退分钟级描述",
+        )
+        assertEquals(
+            "",
+            keypointOf("", "  ", "\n"),
+            "全部为空白时返回空串，Hero 胶囊自动折叠",
+        )
+    }
+
+
+    @Test
     fun mapReportKeeps120Hours16Days_andBuildsMinutelyAndThreeDayComparison() {
         // 120 个小时点：2024-12-16 14:00 (+08) 起逐小时
         val hourStrings = (0 until 120).map { i ->

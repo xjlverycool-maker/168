@@ -51,6 +51,7 @@ import org.jetbrains.compose.resources.ExperimentalResourceApi
  * - `MaterialShapes`（graphics-shapes）气象徽章底托，内嵌 [AnimatedWeatherHeroIcon] 动态主视觉
  *   （Meteocons Lottie，减弱动画 / 测试 / 解析异常时自动回退 `TrackrIcons` 静态矢量）；
  * - 按天空状况映射的 M3 语义色动态渐变容器；
+ * - 关键天气提醒白色胶囊 [WeatherKeypointPill]（`forecast_keypoint` 三级回退，切换文案受 `LocalAnimationEnabled` 门控）；
  * - 旧缓存 / 离线兜底时展示「缓存数据 · 更新于…」/「离线缓存 · 更新于…」角标（[cacheBadgeText] + [isOfflineCache]）。
  */
 @Composable
@@ -100,12 +101,14 @@ fun WeatherTopHeroSection(
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    // 不额外放占位 Spacer，避免城市名胶囊与 Spacer 平分剩余宽度导致两字城市名被挤压成省略号
+                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Surface(
                         onClick = onOpenCitySheet,
                         modifier = Modifier
                             .weight(1f, fill = false)
+                            .padding(end = 8.dp)
                             .testTag("weather_city_trigger"),
                         shape = RoundedCornerShape(50),
                         color = MaterialTheme.colorScheme.surface.copy(alpha = 0.62f),
@@ -138,8 +141,6 @@ fun WeatherTopHeroSection(
                             )
                         }
                     }
-
-                    Spacer(modifier = Modifier.weight(1f))
 
                     // 隐私定位状态标签：点击快速切换 自动 / 手动 / 关闭
                     Surface(
@@ -237,22 +238,8 @@ fun WeatherTopHeroSection(
                     }
                 }
 
-                if (current.keypoint.isNotBlank()) {
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.68f),
-                    ) {
-                        Text(
-                            text = current.keypoint,
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                        )
-                    }
-                }
+                // 关键天气提醒胶囊：forecast_keypoint → hourly.description → minutely.description，空文案自动折叠
+                WeatherKeypointPill(keypointText = current.keypoint)
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),

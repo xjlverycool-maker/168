@@ -210,7 +210,7 @@ object WeatherLogic {
         val realtime = weather.result.realtime
         val meta = WeatherTexts.skycon(realtime.skycon)
         val quality = realtime.airQuality
-        val keypoint = weather.result.forecastKeypoint.ifBlank { weather.result.hourly.description }
+        val keypoint = resolveKeypoint(weather)
         val todayAstro = astroByDate[todayKeyOf(weather)]
         return CurrentWeatherUi(
             skyconCode = realtime.skycon,
@@ -230,6 +230,16 @@ object WeatherLogic {
             sunset = todayAstro?.sunset?.time.orEmpty(),
         )
     }
+
+    /**
+     * 关键天气提醒文案：顶层 `forecast_keypoint` → 小时级 `hourly.description` → 分钟级 `minutely.description` → 空串，
+     * 首尾空白自动裁剪；全部缺失或为空白时返回空串，Hero 区胶囊自动折叠不留占位。
+     */
+    private fun resolveKeypoint(weather: CaiyunWeatherResponse): String = listOf(
+        weather.result.forecastKeypoint,
+        weather.result.hourly.description,
+        weather.result.minutely.description,
+    ).firstOrNull { it.isNotBlank() }?.trim().orEmpty()
 
     /** 分钟级降水：摘要 + 未来 2 小时趋势条；上游完全缺失时返回 null（卡片隐藏）。 */
     private fun mapMinutely(weather: CaiyunWeatherResponse): MinutelyRainUi? {

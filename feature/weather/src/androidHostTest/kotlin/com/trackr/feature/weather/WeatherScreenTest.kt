@@ -355,6 +355,7 @@ class WeatherScreenTest {
         rule.onNodeWithText("-1").assertIsDisplayed()
         rule.onNodeWithText("轻度雾霾").assertIsDisplayed()
         rule.onNodeWithText("体感 -3°").assertIsDisplayed()
+        rule.onNodeWithTag("weather_forecast_keypoint_pill").assertIsDisplayed()
         rule.onNodeWithText("空气不太好，在室内休息休息吧").assertIsDisplayed()
         rule.onNodeWithText("AQI 102 · 轻度污染").assertIsDisplayed()
         scrollToText("日出 07:38")
@@ -406,6 +407,20 @@ class WeatherScreenTest {
         // 页脚缓存说明
         scrollToText("数据来自彩云天气")
         rule.onNodeWithText("数据来自彩云天气 · 已做 30 分钟本地缓存").assertIsDisplayed()
+    }
+
+    @Test
+    fun blankKeypoint_hidesForecastKeypointPillWithoutPlaceholder() {
+        val base = xianState()
+        val report = base.report ?: error("夹具缺少 report")
+        render(
+            base.copy(
+                report = report.copy(current = report.current.copy(keypoint = "   ")),
+            )
+        )
+
+        rule.onNodeWithText("西安 · 长安区").assertIsDisplayed()
+        rule.onNodeWithTag("weather_forecast_keypoint_pill").assertDoesNotExist()
     }
 
     // ---------- 交互事件 ----------
