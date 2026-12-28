@@ -2,8 +2,13 @@
 
 package com.trackr.ui.screens.me
 
+import com.trackr.core.domain.math.NearbyLocationPolicy
+import com.trackr.core.domain.privacy.NearbyLocateMode
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -20,11 +25,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -35,10 +42,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SheetValue
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -48,6 +52,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberBottomSheetState
 import com.trackr.ui.bottombar.LocalBottomBarHeight
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -60,8 +65,11 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.trackr.core.designsystem.component.TrackrBottomSheet
 import com.trackr.core.designsystem.resources.Res
 import com.trackr.core.designsystem.resources.action_cancel
 import com.trackr.core.designsystem.resources.ic_chevron_right
@@ -78,6 +86,8 @@ import com.trackr.core.model.ScheduledReminder
 import com.trackr.core.model.TransitCodeProvider
 import com.trackr.feature.me.resources.Res as MeRes
 import com.trackr.feature.me.resources.me_about_app
+import com.trackr.feature.me.resources.me_about_device_desc
+import com.trackr.feature.me.resources.me_about_device_title
 import com.trackr.feature.me.resources.me_about_title
 import com.trackr.feature.me.resources.me_amap_title
 import com.trackr.feature.me.resources.me_arrival_alert
@@ -89,20 +99,33 @@ import com.trackr.feature.me.resources.me_background_location_desc_off
 import com.trackr.feature.me.resources.me_background_location_desc_on
 import com.trackr.feature.me.resources.me_export_boarding_trace
 import com.trackr.feature.me.resources.me_export_boarding_trace_desc
+import com.trackr.feature.me.resources.me_location_mode_title
+import com.trackr.feature.me.resources.me_location_mode_desc
+import com.trackr.feature.me.resources.me_location_policy_title
+import com.trackr.feature.me.resources.me_location_policy_desc
 import com.trackr.feature.me.resources.me_voice_alerts
 import com.trackr.feature.me.resources.me_voice_alerts_desc
 import com.trackr.feature.me.resources.me_data_source
+import com.trackr.feature.me.resources.me_data_source_desc
+import com.trackr.feature.me.resources.me_data_source_manage
+import com.trackr.feature.me.resources.me_data_source_sheet_hint
 import com.trackr.feature.me.resources.me_elder_mode
 import com.trackr.feature.me.resources.me_elder_mode_desc
 import com.trackr.feature.me.resources.me_group_display
 import com.trackr.feature.me.resources.me_group_interaction
 import com.trackr.feature.me.resources.me_predictive_back_gesture
 import com.trackr.feature.me.resources.me_predictive_back_gesture_desc
+import com.trackr.feature.me.resources.me_predictive_back_preview
+import com.trackr.feature.me.resources.me_predictive_back_preview_desc
 import com.trackr.feature.me.resources.me_rail_mode
 import com.trackr.feature.me.resources.me_rail_mode_desc
 import com.trackr.feature.me.resources.me_group_map
 import com.trackr.feature.me.resources.me_group_notify
 import com.trackr.feature.me.resources.me_group_travel
+import com.trackr.feature.me.resources.me_city_update_desc
+import com.trackr.feature.me.resources.me_city_update_title
+import com.trackr.feature.me.resources.me_metro_cities_desc
+import com.trackr.feature.me.resources.me_metro_cities_title
 import com.trackr.feature.me.resources.me_weather_desc
 import com.trackr.feature.me.resources.me_weather_title
 import com.trackr.feature.me.resources.me_live_notify
@@ -146,7 +169,10 @@ fun MeScreen(
     var showTransitCodeDialog by rememberSaveable { mutableStateOf(false) }
     var showAlertThresholdDialog by rememberSaveable { mutableStateOf(false) }
     var showRailModeDialog by rememberSaveable { mutableStateOf(false) }
+    var showLocationPolicyDialog by rememberSaveable { mutableStateOf(false) }
+    var showLocateModeDialog by rememberSaveable { mutableStateOf(false) }
     var showRemindersSheet by rememberSaveable { mutableStateOf(false) }
+    var showDataSourceSheet by rememberSaveable { mutableStateOf(false) }
     // 状态栏胶囊「去开启」的说明弹窗：只有用户自己点进来时才出现，开始追踪时不弹（issue #29）
     var showLiveUpdateGuide by rememberSaveable { mutableStateOf(false) }
 
@@ -222,6 +248,13 @@ fun MeScreen(
                             onCheckedChange = { onEvent(MeEvent.SetPredictiveBackGesture(it)) },
                             modifier = Modifier.testTag("row_predictive_back_gesture")
                         )
+                        GroupDivider()
+                        SettingRow(
+                            title = stringResource(MeRes.string.me_predictive_back_preview),
+                            subtitle = stringResource(MeRes.string.me_predictive_back_preview_desc),
+                            onClick = { onEvent(MeEvent.OpenPredictiveBackPreview) },
+                            modifier = Modifier.testTag("row_predictive_back_preview")
+                        )
                     }
                 }
             }
@@ -229,30 +262,57 @@ fun MeScreen(
             item(key = "group_trip", contentType = "settings_group") {
                 SettingsGroup(title = stringResource(MeRes.string.me_group_travel)) {
                     SettingRow(
+                        title = stringResource(MeRes.string.me_location_mode_title),
+                        subtitle = stringResource(MeRes.string.me_location_mode_desc),
+                        value = locateModeLabel(state.locateMode),
+                        onClick = { showLocateModeDialog = true },
+                        modifier = Modifier.testTag("row_location_mode")
+                    )
+                    GroupDivider()
+                    SettingRow(
+                        title = stringResource(MeRes.string.me_location_policy_title),
+                        subtitle = stringResource(MeRes.string.me_location_policy_desc),
+                        value = locationPolicyLabel(state.locationPolicy),
+                        onClick = { showLocationPolicyDialog = true },
+                        modifier = Modifier.testTag("row_location_policy")
+                    )
+                    GroupDivider()
+                    SettingRow(
                         title = stringResource(MeRes.string.me_weather_title),
                         subtitle = stringResource(MeRes.string.me_weather_desc),
                         onClick = { onEvent(MeEvent.OpenWeather) },
                         modifier = Modifier.testTag("row_weather")
                     )
                     GroupDivider()
-                    val choices = sourceChoices(state.customSource)
-                    if (choices.isEmpty()) {
-                        SettingRow(
-                            title = stringResource(MeRes.string.me_data_source),
-                            value = customSourceLabel(state.customSource),
-                            valueColor = if (state.customSource.isConfigured) null else TrackrTheme.colors.warn,
-                            onClick = { onEvent(MeEvent.OpenDataSource) },
-                            modifier = Modifier.testTag("row_data_source")
-                        )
-                    } else {
-                        DataSourceSwitchRow(
-                            title = stringResource(MeRes.string.me_data_source),
-                            choices = choices,
-                            onSelect = { onEvent(MeEvent.UseDataSourceRule(it)) },
-                            onOpen = { onEvent(MeEvent.OpenDataSource) },
-                            modifier = Modifier.testTag("row_data_source")
-                        )
-                    }
+                    SettingRow(
+                        title = stringResource(MeRes.string.me_metro_cities_title),
+                        subtitle = stringResource(MeRes.string.me_metro_cities_desc),
+                        onClick = { onEvent(MeEvent.OpenMetroCities) },
+                        modifier = Modifier.testTag("row_metro_cities")
+                    )
+                    GroupDivider()
+                    SettingRow(
+                        title = stringResource(MeRes.string.me_city_update_title),
+                        subtitle = stringResource(MeRes.string.me_city_update_desc),
+                        onClick = { onEvent(MeEvent.OpenCityDataUpdate) },
+                        modifier = Modifier.testTag("row_city_update")
+                    )
+                    GroupDivider()
+                    // 数据来源与其他设置项一致：标准列表导航行，右侧只显示当前数据源名称（单行截断）
+                    SettingRow(
+                        title = stringResource(MeRes.string.me_data_source),
+                        subtitle = stringResource(MeRes.string.me_data_source_desc),
+                        value = activeSourceDisplayName(state.customSource),
+                        valueColor = if (state.customSource.isConfigured) null else TrackrTheme.colors.warn,
+                        onClick = {
+                            if (sourceChoices(state.customSource).isEmpty()) {
+                                onEvent(MeEvent.OpenDataSource)
+                            } else {
+                                showDataSourceSheet = true
+                            }
+                        },
+                        modifier = Modifier.testTag("row_data_source")
+                    )
                     GroupDivider()
                     SwitchRow(
                         title = stringResource(MeRes.string.me_transit_code_button),
@@ -402,6 +462,15 @@ fun MeScreen(
 
             item(key = "group_about", contentType = "settings_group") {
                 SettingsGroup(title = stringResource(MeRes.string.me_about_title)) {
+                    if (state.canShowAboutDevice) {
+                        SettingRow(
+                            title = stringResource(MeRes.string.me_about_device_title),
+                            subtitle = stringResource(MeRes.string.me_about_device_desc),
+                            onClick = { onEvent(MeEvent.OpenAboutDevice) },
+                            modifier = Modifier.testTag("row_about_device")
+                        )
+                        GroupDivider()
+                    }
                     SettingRow(
                         title = stringResource(MeRes.string.me_about_app),
                         value = state.versionName?.let { stringResource(MeRes.string.me_version, it) },
@@ -465,6 +534,34 @@ fun MeScreen(
         )
     }
 
+    if (showLocateModeDialog) {
+        ChoiceDialog(
+            title = stringResource(MeRes.string.me_location_mode_title),
+            options = NearbyLocateMode.entries,
+            selected = state.locateMode,
+            label = ::locateModeLabel,
+            onSelect = {
+                onEvent(MeEvent.SetLocateMode(it))
+                showLocateModeDialog = false
+            },
+            onDismiss = { showLocateModeDialog = false }
+        )
+    }
+
+    if (showLocationPolicyDialog) {
+        ChoiceDialog(
+            title = stringResource(MeRes.string.me_location_policy_title),
+            options = NearbyLocationPolicy.entries,
+            selected = state.locationPolicy,
+            label = ::locationPolicyLabel,
+            onSelect = {
+                onEvent(MeEvent.SetLocationPolicy(it))
+                showLocationPolicyDialog = false
+            },
+            onDismiss = { showLocationPolicyDialog = false }
+        )
+    }
+
     if (showRemindersSheet) {
         RemindersSheet(
             reminders = state.reminders,
@@ -475,6 +572,30 @@ fun MeScreen(
                 onEvent(MeEvent.OpenReminder(id))
             }
         )
+    }
+
+    if (showDataSourceSheet) {
+        val choices = sourceChoices(state.customSource)
+        if (choices.isEmpty()) {
+            // 规则在弹窗打开期间被清空（例如外部修改）：退回管理页
+            LaunchedEffect(Unit) {
+                showDataSourceSheet = false
+                onEvent(MeEvent.OpenDataSource)
+            }
+        } else {
+            DataSourceSheet(
+                choices = choices,
+                onSelect = { digest ->
+                    showDataSourceSheet = false
+                    onEvent(MeEvent.UseDataSourceRule(digest))
+                },
+                onManage = {
+                    showDataSourceSheet = false
+                    onEvent(MeEvent.OpenDataSource)
+                },
+                onDismiss = { showDataSourceSheet = false }
+            )
+        }
     }
 }
 
@@ -491,6 +612,24 @@ private fun railModeLabel(mode: RailMode): String = when (mode) {
     RailMode.Vertical -> "竖排"
 }
 
+private fun locateModeLabel(mode: NearbyLocateMode): String = when (mode) {
+    NearbyLocateMode.AUTO -> "自动定位"
+    NearbyLocateMode.MANUAL -> "仅手动刷新"
+    NearbyLocateMode.OFF -> "关闭定位"
+}
+
+private fun locationPolicyLabel(policy: NearbyLocationPolicy): String = when (policy) {
+    NearbyLocationPolicy.PRECISE -> "精准定位"
+    NearbyLocationPolicy.NEIGHBORHOOD -> "街区模糊（推荐）"
+    NearbyLocationPolicy.CITY_CENTER -> "仅城市中心"
+}
+
+
+/** 设置分组卡片统一 24dp 圆角（红线 8 的外层半径） */
+private val MeSettingsGroupShape = RoundedCornerShape(24.dp)
+
+/** 设置行右侧值最大宽度：保证左侧标题始终留出足够空间，不被右侧长值挤压 */
+private val SettingValueMaxWidth = 144.dp
 
 /** 一组设置：小号主色组标题 + 圆角卡片；行之间由调用方放 [GroupDivider] */
 @Composable
@@ -507,7 +646,7 @@ private fun SettingsGroup(
         )
         Card(
             modifier = Modifier.fillMaxWidth(),
-            shape = MaterialTheme.shapes.large,
+            shape = MeSettingsGroupShape,
             colors = CardDefaults.cardColors(
                 containerColor = MaterialTheme.colorScheme.surfaceContainerLow
             ),
@@ -565,7 +704,7 @@ private fun SettingRow(
             .fillMaxWidth()
             .clickable(onClick = onClick)
             .heightIn(min = 56.dp)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         RowTexts(
@@ -579,7 +718,10 @@ private fun SettingRow(
             Text(
                 text = value,
                 style = MaterialTheme.typography.bodyMedium,
-                color = valueColor ?: MaterialTheme.colorScheme.onSurfaceVariant
+                color = valueColor ?: MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = SettingValueMaxWidth)
             )
         }
         Spacer(Modifier.width(4.dp))
@@ -592,39 +734,139 @@ private fun SettingRow(
     }
 }
 
-/** 「数据来源」：车来了 / 掌上公交 两段（照搬 ReTrackr 作者的 EngineModeRow，样式不改） */
+/**
+ * 「数据来源」底部弹窗：每份已导入的规则独占一行，完整显示规则名称、schema 徽标、
+ * 域名与「使用中」状态；底部「管理数据来源」进入已有的数据源管理页。
+ */
 @Composable
-private fun DataSourceSwitchRow(
-    title: String,
+private fun DataSourceSheet(
     choices: List<SourceChoice>,
     onSelect: (String) -> Unit,
-    onOpen: () -> Unit,
-    modifier: Modifier = Modifier
+    onManage: () -> Unit,
+    onDismiss: () -> Unit
 ) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .clickable(onClick = onOpen)
-            .heightIn(min = 56.dp)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        RowTexts(title = title, subtitle = null, modifier = Modifier.weight(1f))
-        Spacer(Modifier.width(12.dp))
-        SingleChoiceSegmentedButtonRow {
-            choices.forEachIndexed { index, choice ->
-                SegmentedButton(
-                    selected = choice.active,
-                    onClick = { onSelect(choice.digest) },
-                    shape = SegmentedButtonDefaults.itemShape(index = index, count = choices.size),
-                    icon = {},
-                    label = { Text(text = choice.label, style = MaterialTheme.typography.labelMedium) }
-                )
+    TrackrBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp)
+                .padding(bottom = 12.dp)
+        ) {
+            Text(
+                text = stringResource(MeRes.string.me_data_source),
+                style = MaterialTheme.typography.titleLarge
+            )
+            Text(
+                text = stringResource(MeRes.string.me_data_source_sheet_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 4.dp)
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp)
+                    .heightIn(max = 380.dp)
+                    .verticalScroll(rememberScrollState())
+                    .selectableGroup()
+                    .testTag("data_source_sheet_list")
+            ) {
+                choices.forEach { choice ->
+                    SourceSheetRow(choice = choice, onSelect = { onSelect(choice.digest) })
+                }
+            }
+            HorizontalDivider(
+                modifier = Modifier.padding(top = 4.dp),
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+            )
+            TextButton(
+                onClick = onManage,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp)
+                    .testTag("data_source_sheet_manage")
+            ) {
+                Text(text = stringResource(MeRes.string.me_data_source_manage))
             }
         }
     }
 }
 
+/** 弹窗中的一份规则：单选圆点 + 规则名（最多两行）+ schema 徽标 + 域名 + 使用中 */
+@Composable
+private fun SourceSheetRow(
+    choice: SourceChoice,
+    onSelect: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("data_source_sheet_${choice.digest}")
+            .selectable(selected = choice.active, role = Role.RadioButton, onClick = onSelect)
+            .heightIn(min = 56.dp)
+            .padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        RadioButton(selected = choice.active, onClick = null)
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = choice.label,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = if (choice.active) FontWeight.SemiBold else null,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                choice.badge?.let { badge ->
+                    Spacer(Modifier.width(8.dp))
+                    SourceTag(
+                        text = badge,
+                        container = MaterialTheme.colorScheme.secondaryContainer,
+                        content = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
+                }
+            }
+            if (choice.hosts.isNotBlank()) {
+                Text(
+                    text = choice.hosts,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontFamily = FontFamily.Monospace,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 2.dp)
+                )
+            }
+        }
+        if (choice.active) {
+            Spacer(Modifier.width(8.dp))
+            SourceTag(
+                text = "使用中",
+                container = MaterialTheme.colorScheme.primary,
+                content = MaterialTheme.colorScheme.onPrimary
+            )
+        }
+    }
+}
+
+/** 小标签：schema 版本徽标与「使用中」共用 */
+@Composable
+private fun SourceTag(
+    text: String,
+    container: Color,
+    content: Color
+) {
+    Surface(shape = MaterialTheme.shapes.small, color = container) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall,
+            color = content,
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+        )
+    }
+}
 /** 开关行：整行可点 */
 @Composable
 private fun SwitchRow(
@@ -639,7 +881,7 @@ private fun SwitchRow(
             .fillMaxWidth()
             .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange)
             .heightIn(min = 56.dp)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         RowTexts(title = title, subtitle = subtitle, modifier = Modifier.weight(1f))

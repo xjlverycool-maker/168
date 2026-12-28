@@ -4,6 +4,7 @@ package com.trackr.ui.screens.me
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -474,6 +476,7 @@ private fun TimeCard(
             .fillMaxWidth()
             .clickable(onClick = onClick)
             .testTag("card_reminder_time"),
+        shape = RoundedCornerShape(24.dp),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow
         )
@@ -531,7 +534,7 @@ private fun RepeatPresetRow(
             }
         }
         Spacer(modifier = Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             (1..7).forEach { day ->
                 DayToggle(
                     label = DAY_NAMES.getValue(day),
@@ -552,24 +555,25 @@ private fun Pill(
     onClick: () -> Unit
 ) {
     Surface(
+        onClick = onClick,
         shape = CircleShape,
         color = if (selected) {
             MaterialTheme.colorScheme.primary
         } else {
             MaterialTheme.colorScheme.surfaceContainerHigh
         },
-        modifier = Modifier.clickable(onClick = onClick)
+        contentColor = if (selected) {
+            MaterialTheme.colorScheme.onPrimary
+        } else {
+            MaterialTheme.colorScheme.onSurfaceVariant
+        }
     ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelLarge,
-            color = if (selected) {
-                MaterialTheme.colorScheme.onPrimary
-            } else {
-                MaterialTheme.colorScheme.onSurfaceVariant
-            },
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
-        )
+        Box(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(text = label, style = MaterialTheme.typography.labelLarge)
+        }
     }
 }
 
@@ -587,7 +591,7 @@ private fun DayToggle(
             MaterialTheme.colorScheme.surfaceContainerHigh
         },
         modifier = Modifier
-            .size(38.dp)
+            .size(40.dp)
             .clickable(onClick = onClick)
     ) {
         Column(
@@ -622,6 +626,7 @@ private fun SettingsCard(
         )
         Card(
             modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(24.dp),
             colors = CardDefaults.cardColors(
                 containerColor = MaterialTheme.colorScheme.surfaceContainerLow
             )

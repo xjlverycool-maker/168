@@ -6,9 +6,13 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -27,8 +31,12 @@ import com.trackr.core.designsystem.theme.TrackrTheme
 import com.trackr.core.designsystem.theme.toColorScheme
 import com.trackr.core.model.ThemeRole
 import com.trackr.core.model.ThemeScheme
+import com.trackr.ui.components.celebration.CelebrationConfettiOverlay
 import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.resources.vectorResource
+
+/** 设置卡片统一 24dp 圆角；卡片内边距 16dp → 内层色样 8dp（红线 8） */
+private val SchemeCardShape = RoundedCornerShape(24.dp)
 
 /**
  * 「导入的主题」页：导出当前主题成 JSON 模板（发给 AI 改色）、导入改好的文件或粘贴内容、
@@ -52,83 +60,90 @@ fun ThemeSchemesScreen(
     val dimens = TrackrTheme.dimens
     var pendingDelete by rememberSaveable { mutableStateOf<String?>(null) }
 
-    Scaffold(
-        modifier = modifier,
-        contentWindowInsets = WindowInsets.safeDrawing,
-        topBar = {
-            TopAppBar(
-                title = { Text("导入的主题") },
-                navigationIcon = {
-                    IconButton(onClick = { onEvent(ThemeSchemesEvent.Back) }) {
-                        Icon(vectorResource(DsRes.drawable.ic_back), stringResource(DsRes.string.action_back))
-                    }
-                },
-            )
-        },
-    ) { padding ->
-        LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).testTag("theme_schemes"),
-            contentPadding = PaddingValues(dimens.cardPadding),
-            verticalArrangement = Arrangement.spacedBy(dimens.spaceL),
-        ) {
-            item("intro") {
-                Text(
-                    "导出当前主题成 JSON 模板，发给 AI 改色后再导入；也可以直接导入 aShellYou 的 .ashellyoucolorscheme 主题文件。" +
-                        "导出的文件保存在 Download/zhuike_theme/aShellYouThemeFile/，导入文件时也会先打开这个文件夹。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+    Box(modifier = modifier.fillMaxSize()) {
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            contentWindowInsets = WindowInsets.safeDrawing,
+            topBar = {
+                TopAppBar(
+                    title = { Text("导入的主题") },
+                    navigationIcon = {
+                        IconButton(onClick = { onEvent(ThemeSchemesEvent.Back) }) {
+                            Icon(vectorResource(DsRes.drawable.ic_back), stringResource(DsRes.string.action_back))
+                        }
+                    },
                 )
-            }
-            if (builtIns.isNotEmpty()) {
-                item("builtin_header") {
+            },
+        ) { padding ->
+            LazyColumn(
+                modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).testTag("theme_schemes"),
+                contentPadding = PaddingValues(dimens.cardPadding),
+                verticalArrangement = Arrangement.spacedBy(dimens.spaceL),
+            ) {
+                item("intro") {
+                    Text(
+                        "导出当前主题成 JSON 模板，发给 AI 改色后再导入；也可以直接导入 aShellYou 的 .ashellyoucolorscheme 主题文件。" +
+                            "导出的文件保存在 Download/zhuike_theme/aShellYouThemeFile/，导入文件时也会先打开这个文件夹。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (builtIns.isNotEmpty()) {
+                    item("builtin_header") {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text("内置主题", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                            Text("${builtIns.size} 套", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    items(builtIns, key = { "builtin_${it.id}" }) { scheme ->
+                        val saved = state.schemes.any { sameScheme(it, scheme) }
+                        val active = saved && sameScheme(state.schemes.firstOrNull { it.id == state.activeId }, scheme)
+                        BuiltInRow(scheme, active, saved, onAdd = { onEvent(ThemeSchemesEvent.AddBuiltIn(scheme)) })
+                    }
+                }
+                item("current") {
+                    CurrentThemeCard(current, canPickFile, canExport, onEvent)
+                }
+                state.notice?.let { notice ->
+                    item("notice") {
+                        NoticeCard(notice, state.noticeIsError) { onEvent(ThemeSchemesEvent.DismissNotice) }
+                    }
+                }
+                item("saved_header") {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("内置主题", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-                        Text("${builtIns.size} 套", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("已保存的主题", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                        Text("${state.schemes.size} / ${ThemeScheme.MAX_SAVED}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-                items(builtIns, key = { "builtin_${it.id}" }) { scheme ->
-                    val saved = state.schemes.any { sameScheme(it, scheme) }
-                    val active = saved && sameScheme(state.schemes.firstOrNull { it.id == state.activeId }, scheme)
-                    BuiltInRow(scheme, active, saved, onAdd = { onEvent(ThemeSchemesEvent.AddBuiltIn(scheme)) })
+                if (state.schemes.isEmpty()) {
+                    item("empty") {
+                        Text("还没有导入的主题。", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
-            }
-            item("current") {
-                CurrentThemeCard(current, canPickFile, canExport, onEvent)
-            }
-            state.notice?.let { notice ->
-                item("notice") {
-                    NoticeCard(notice, state.noticeIsError) { onEvent(ThemeSchemesEvent.DismissNotice) }
+                items(state.schemes, key = { it.id }) { scheme ->
+                    SchemeCard(
+                        scheme = scheme,
+                        active = scheme.id == state.activeId,
+                        canExport = canExport,
+                        onApply = { onEvent(ThemeSchemesEvent.Apply(scheme.id)) },
+                        onExport = { onEvent(ThemeSchemesEvent.Export(scheme.id)) },
+                        onDelete = { pendingDelete = scheme.id },
+                    )
                 }
-            }
-            item("saved_header") {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("已保存的主题", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-                    Text("${state.schemes.size} / ${ThemeScheme.MAX_SAVED}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                item("hint") {
+                    Text(
+                        "把导出的 JSON 发给 AI 时，可以顺带说明想要的背景色、按钮颜色、边框线条颜色和主要色调搭配，改完再导入。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
-            }
-            if (state.schemes.isEmpty()) {
-                item("empty") {
-                    Text("还没有导入的主题。", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-            items(state.schemes, key = { it.id }) { scheme ->
-                SchemeCard(
-                    scheme = scheme,
-                    active = scheme.id == state.activeId,
-                    canExport = canExport,
-                    onApply = { onEvent(ThemeSchemesEvent.Apply(scheme.id)) },
-                    onExport = { onEvent(ThemeSchemesEvent.Export(scheme.id)) },
-                    onDelete = { pendingDelete = scheme.id },
-                )
-            }
-            item("hint") {
-                Text(
-                    "把导出的 JSON 发给 AI 时，可以顺带说明想要的背景色、按钮颜色、边框线条颜色和主要色调搭配，改完再导入。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
             }
         }
+
+        // 最外层 Box 顶部：彩带不拦截点击，也不被底栏 / 弹框遮挡
+        CelebrationConfettiOverlay(
+            triggerKey = state.themeImportCelebrationId.takeIf { it > 0L },
+        )
     }
 
     if (state.pasteOpen) PasteDialog(state.pasteText, onEvent)
@@ -162,7 +177,7 @@ private fun BuiltInRow(
     val swatch = remember(scheme) {
         Color(scheme.colors[ThemeRole.Primary.key] ?: scheme.colors[ThemeRole.Background.key] ?: 0xFF888888.toInt())
     }
-    OutlinedCard(Modifier.fillMaxWidth().testTag("builtin_${scheme.id}")) {
+    OutlinedCard(Modifier.fillMaxWidth().testTag("builtin_${scheme.id}"), shape = SchemeCardShape) {
         Row(
             Modifier.padding(horizontal = dimens.cardPadding, vertical = dimens.spaceS).fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -204,7 +219,7 @@ private fun CurrentThemeCard(
 ) {
     val dimens = TrackrTheme.dimens
     val scheme = remember(current) { current.toColorScheme() }
-    OutlinedCard(Modifier.fillMaxWidth()) {
+    OutlinedCard(Modifier.fillMaxWidth(), shape = SchemeCardShape) {
         Column(Modifier.padding(dimens.cardPadding), verticalArrangement = Arrangement.spacedBy(dimens.spaceS)) {
             Text("当前主题", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
             SchemeSpecimen(scheme)
@@ -244,6 +259,7 @@ private fun SchemeCard(
     OutlinedCard(
         onClick = { if (!active) onApply() },
         modifier = Modifier.fillMaxWidth().testTag("theme_scheme_${scheme.id}"),
+        shape = SchemeCardShape,
         border = BorderStroke(
             if (active) 2.dp else 1.dp,
             if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
@@ -291,6 +307,7 @@ private fun SchemeSpecimen(scheme: ColorScheme) {
 private fun NoticeCard(text: String, isError: Boolean, onDismiss: () -> Unit) {
     Card(
         modifier = Modifier.fillMaxWidth().testTag("theme_notice"),
+        shape = SchemeCardShape,
         colors = CardDefaults.cardColors(
             containerColor = if (isError) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.secondaryContainer,
             contentColor = if (isError) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSecondaryContainer,
@@ -305,17 +322,27 @@ private fun NoticeCard(text: String, isError: Boolean, onDismiss: () -> Unit) {
 
 @Composable
 private fun PasteDialog(text: String, onEvent: (ThemeSchemesEvent) -> Unit) {
+    val fieldState = rememberTextFieldState(initialText = text)
+    val latestText by rememberUpdatedState(text)
+    LaunchedEffect(text) {
+        if (fieldState.text.toString() != text) {
+            fieldState.setTextAndPlaceCursorAtEnd(text)
+        }
+    }
+    LaunchedEffect(fieldState) {
+        snapshotFlow { fieldState.text.toString() }.collect { current ->
+            if (current != latestText) onEvent(ThemeSchemesEvent.PasteChanged(current))
+        }
+    }
     AlertDialog(
         onDismissRequest = { onEvent(ThemeSchemesEvent.DismissPaste) },
         title = { Text("粘贴主题内容") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 OutlinedTextField(
-                    value = text,
-                    onValueChange = { onEvent(ThemeSchemesEvent.PasteChanged(it)) },
+                    state = fieldState,
                     placeholder = { Text("{\"format\": \"trackr-theme\", …}") },
-                    minLines = 6,
-                    maxLines = 12,
+                    lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 6, maxHeightInLines = 12),
                     textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                     modifier = Modifier.fillMaxWidth().testTag("theme_paste_input"),
                 )
@@ -323,8 +350,12 @@ private fun PasteDialog(text: String, onEvent: (ThemeSchemesEvent) -> Unit) {
         },
         confirmButton = {
             TextButton(
-                onClick = { onEvent(ThemeSchemesEvent.ImportPasted) },
-                enabled = text.isNotBlank(),
+                onClick = {
+                    val current = fieldState.text.toString()
+                    if (current != latestText) onEvent(ThemeSchemesEvent.PasteChanged(current))
+                    onEvent(ThemeSchemesEvent.ImportPasted)
+                },
+                enabled = fieldState.text.isNotBlank(),
                 modifier = Modifier.testTag("theme_paste_import"),
             ) { Text("导入") }
         },

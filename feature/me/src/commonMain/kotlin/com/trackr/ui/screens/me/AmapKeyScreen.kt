@@ -16,6 +16,11 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -30,7 +35,11 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboard
@@ -70,6 +79,9 @@ import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.resources.vectorResource
 
+/** 设置卡片统一 24dp 圆角（红线 8 的外层半径） */
+private val AmapCardShape = RoundedCornerShape(24.dp)
+
 /**
  * 高德 Key 子页（第 25 步把原来的对话框改成「我的」页签里的子页）。
  *
@@ -85,6 +97,14 @@ fun AmapKeyScreen(
     val clipboard = LocalClipboard.current
     val clipboardScope = rememberCoroutineScope()
     val uriHandler = LocalUriHandler.current
+
+    // 三个 Key 输入框统一用 TextFieldState：外部状态变化回写，用户编辑经 snapshotFlow 回调
+    val androidKeyState = rememberTextFieldState(initialText = state.androidInput)
+    val iosKeyState = rememberTextFieldState(initialText = state.iosInput)
+    val webKeyState = rememberTextFieldState(initialText = state.webInput)
+    SyncKeyField(state.androidInput, androidKeyState) { onEvent(AmapKeyEvent.EditAndroidKey(it)) }
+    SyncKeyField(state.iosInput, iosKeyState) { onEvent(AmapKeyEvent.EditIosKey(it)) }
+    SyncKeyField(state.webInput, webKeyState) { onEvent(AmapKeyEvent.EditWebKey(it)) }
 
     fun copy(text: String, what: String) {
         clipboardScope.launch { clipboard.setClipEntry(plainTextClipEntry(text)) }
@@ -149,6 +169,7 @@ fun AmapKeyScreen(
 
             item(key = "identity") {
                 Card(
+                    shape = AmapCardShape,
                     colors = CardDefaults.cardColors(
                         containerColor = MaterialTheme.colorScheme.surfaceContainerLow
                     )
@@ -213,8 +234,7 @@ fun AmapKeyScreen(
             if (state.showAndroidSlot) {
                 item(key = "android_key") {
                     OutlinedTextField(
-                        value = state.androidInput,
-                        onValueChange = { onEvent(AmapKeyEvent.EditAndroidKey(it)) },
+                        state = androidKeyState,
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("input_amap_android_key"),
@@ -225,36 +245,34 @@ fun AmapKeyScreen(
                             Text(text = state.androidHint, style = MaterialTheme.typography.labelSmall)
                         },
                         trailingIcon = {
-                            if (state.androidInput.isNotEmpty()) {
+                            if (androidKeyState.text.isNotEmpty()) {
                                 TextButton(onClick = { onEvent(AmapKeyEvent.EditAndroidKey("")) }) {
                                     Text(stringResource(Res.string.action_clear), style = MaterialTheme.typography.labelSmall)
                                 }
                             }
                         },
-                        singleLine = true
+                        lineLimits = TextFieldLineLimits.SingleLine
                     )
                 }
             }
 
             if (state.showIosSlot) item(key = "ios_key") {
                 OutlinedTextField(
-                    value = state.iosInput,
-                    onValueChange = { onEvent(AmapKeyEvent.EditIosKey(it)) },
+                    state = iosKeyState,
                     modifier = Modifier.fillMaxWidth().testTag("input_amap_ios_key"),
                     label = { Text("iOS 地图 Key（可选）") },
                     isError = !state.iosKeyValid,
                     supportingText = { Text(state.iosHint, style = MaterialTheme.typography.labelSmall) },
-                    trailingIcon = { if (state.iosInput.isNotEmpty()) TextButton(onClick = { onEvent(AmapKeyEvent.EditIosKey("")) }) {
+                    trailingIcon = { if (iosKeyState.text.isNotEmpty()) TextButton(onClick = { onEvent(AmapKeyEvent.EditIosKey("")) }) {
                         Text(stringResource(Res.string.action_clear), style = MaterialTheme.typography.labelSmall)
                     } },
-                    singleLine = true
+                    lineLimits = TextFieldLineLimits.SingleLine
                 )
             }
 
             item(key = "web_key") {
                 OutlinedTextField(
-                    value = state.webInput,
-                    onValueChange = { onEvent(AmapKeyEvent.EditWebKey(it)) },
+                    state = webKeyState,
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("input_amap_web_key"),
@@ -265,13 +283,13 @@ fun AmapKeyScreen(
                         Text(text = state.webHint, style = MaterialTheme.typography.labelSmall)
                     },
                     trailingIcon = {
-                        if (state.webInput.isNotEmpty()) {
+                        if (webKeyState.text.isNotEmpty()) {
                             TextButton(onClick = { onEvent(AmapKeyEvent.EditWebKey("")) }) {
                                 Text(stringResource(Res.string.action_clear), style = MaterialTheme.typography.labelSmall)
                             }
                         }
                     },
-                    singleLine = true
+                    lineLimits = TextFieldLineLimits.SingleLine
                 )
             }
 
@@ -331,6 +349,23 @@ private fun IdentityRow(
             TextButton(onClick = onCopy) {
                 Text(stringResource(Res.string.action_copy), style = MaterialTheme.typography.labelSmall)
             }
+        }
+    }
+}
+
+/** 外部状态 ↔ TextFieldState 双向同步：外部变化回写文字，用户编辑回调事件 */
+@Composable
+private fun SyncKeyField(value: String, fieldState: TextFieldState, onValueChange: (String) -> Unit) {
+    val latestValue by rememberUpdatedState(value)
+    val latestOnValueChange by rememberUpdatedState(onValueChange)
+    LaunchedEffect(value) {
+        if (fieldState.text.toString() != value) {
+            fieldState.setTextAndPlaceCursorAtEnd(value)
+        }
+    }
+    LaunchedEffect(fieldState) {
+        snapshotFlow { fieldState.text.toString() }.collect { current ->
+            if (current != latestValue) latestOnValueChange(current)
         }
     }
 }

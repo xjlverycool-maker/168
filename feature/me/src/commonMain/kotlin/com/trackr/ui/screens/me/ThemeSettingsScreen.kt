@@ -11,6 +11,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -26,11 +30,12 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.trackr.core.designsystem.resources.Res as DsRes
 import com.trackr.core.designsystem.resources.action_back
 import com.trackr.core.designsystem.resources.ic_back
-import com.trackr.core.designsystem.resources.ic_bus
+import com.trackr.core.designsystem.resources.ic_directions_bus
 import com.trackr.core.designsystem.resources.ic_check
 import com.trackr.core.designsystem.resources.ic_person
 import com.trackr.core.designsystem.resources.ic_qr_code
@@ -46,6 +51,9 @@ import com.trackr.core.domain.arrival.ArrivalTone
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.resources.vectorResource
+
+/** 设置卡片统一 24dp 外圆角（红线 8） */
+private val ThemeCardShape = RoundedCornerShape(24.dp)
 
 /** Only input drafts live here; every applied preference comes from the repository. */
 @Composable
@@ -140,6 +148,7 @@ fun ThemeSettingsScreen(
                         } else {
                             OutlinedCard(
                                 modifier = Modifier.fillMaxWidth(),
+                                shape = ThemeCardShape,
                             ) {
                                 ListItem(
                                     selected = colors.followSystem,
@@ -174,6 +183,7 @@ fun ThemeSettingsScreen(
             if (nativeSystem) item("system_style") {
                 Card(
                     modifier = Modifier.testTag("theme_system_managed"),
+                    shape = ThemeCardShape,
                 ) {
                     Column(Modifier.fillMaxWidth().padding(dimens.cardPadding), verticalArrangement = Arrangement.spacedBy(dimens.spaceXs)) {
                         Text(stringResource(Res.string.theme_style_managed), style = MaterialTheme.typography.titleSmall)
@@ -220,9 +230,20 @@ fun ThemeSettingsScreen(
 @Composable
 private fun ThemeSection(title: String, value: String? = null, content: @Composable ColumnScope.() -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(TrackrTheme.dimens.spaceM)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-            if (value != null) Text(value, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
+            if (value != null) {
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = value,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.End,
+                    modifier = Modifier.widthIn(max = 180.dp),
+                )
+            }
         }
         content()
     }
@@ -267,12 +288,14 @@ private fun StyleChoice(style: ThemeColorStyle, seed: Color, selected: Boolean, 
     OutlinedCard(
         onClick = onClick, enabled = enabled,
         modifier = modifier.testTag("theme_style_${style.name}").semantics { this.selected = selected; role = Role.RadioButton },
+        shape = ThemeCardShape,
         border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant),
         colors = CardDefaults.outlinedCardColors(containerColor = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface),
     ) {
         Column(Modifier.padding(TrackrTheme.dimens.spaceS), verticalArrangement = Arrangement.spacedBy(TrackrTheme.dimens.spaceS)) {
             // Decorative palette specimen. No stock component represents a miniature generated color scheme.
-            Surface(color = scheme.surface, shape = MaterialTheme.shapes.small, modifier = Modifier.fillMaxWidth()) {
+            // 外层 24dp + 内边距 8dp → 内层色样同心 16dp
+            Surface(color = scheme.surface, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
                 Box(Modifier.height(52.dp).padding(6.dp)) {
                     Surface(color = scheme.secondaryContainer, shape = MaterialTheme.shapes.small, modifier = Modifier.fillMaxSize()) {
                         Column(Modifier.padding(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -295,12 +318,13 @@ private fun StyleChoice(style: ThemeColorStyle, seed: Color, selected: Boolean, 
 private fun ThemePreview() {
     val dims = TrackrTheme.dimens
     val scheme = MaterialTheme.colorScheme
-    OutlinedCard(Modifier.fillMaxWidth()) {
+    OutlinedCard(Modifier.fillMaxWidth(), shape = ThemeCardShape) {
         Row(Modifier.fillMaxWidth().padding(dims.cardPadding), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(Res.string.theme_preview_stop), style = MaterialTheme.typography.titleMedium)
             Text(stringResource(Res.string.theme_preview), style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
         }
-        Card(Modifier.padding(horizontal = dims.spaceS), colors = CardDefaults.cardColors(containerColor = scheme.surfaceContainerLow)) {
+        // 外层 24dp + 内边距 8dp → 内层预览卡同心 16dp
+        Card(Modifier.padding(horizontal = dims.spaceS), shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = scheme.surfaceContainerLow)) {
             Column(Modifier.padding(dims.spaceM), verticalArrangement = Arrangement.spacedBy(dims.spaceS)) {
                 SuggestionChip(onClick = {}, enabled = false, label = { Text(stringResource(Res.string.theme_preview_favorites)) }, colors = SuggestionChipDefaults.suggestionChipColors(disabledContainerColor = scheme.secondaryContainer, disabledLabelColor = scheme.onSecondaryContainer))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -328,7 +352,7 @@ private fun ThemePreview() {
             }
         }
         NavigationBar(containerColor = scheme.surfaceContainerLow, windowInsets = WindowInsets(0.dp)) {
-            listOf(DsRes.drawable.ic_bus to Res.string.theme_preview_bus, DsRes.drawable.ic_route to Res.string.theme_preview_route, DsRes.drawable.ic_person to Res.string.theme_preview_me).forEachIndexed { i, (icon, label) ->
+            listOf(DsRes.drawable.ic_directions_bus to Res.string.theme_preview_bus, DsRes.drawable.ic_route to Res.string.theme_preview_route, DsRes.drawable.ic_person to Res.string.theme_preview_me).forEachIndexed { i, (icon, label) ->
                 NavigationBarItem(selected = i == 0, enabled = false, onClick = {}, icon = { Icon(vectorResource(icon), null) }, label = { Text(stringResource(label)) }, colors = NavigationBarItemDefaults.colors(disabledIconColor = scheme.onSurfaceVariant, disabledTextColor = scheme.onSurfaceVariant))
             }
         }
@@ -338,9 +362,20 @@ private fun ThemePreview() {
 
 @Composable
 private fun CustomColorField(rgb: Int, enabled: Boolean, onColor: (Int) -> Unit) {
-    var text by rememberSaveable { mutableStateOf(rgbHex(rgb)) }
+    val hexState = rememberTextFieldState(initialText = rgbHex(rgb))
+    val latestOnColor by rememberUpdatedState(onColor)
     var picker by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(rgb) { if (parseRgbHex(text) != rgb) text = rgbHex(rgb) }
+    val hexText = hexState.text.toString()
+    LaunchedEffect(rgb) {
+        if (parseRgbHex(hexState.text.toString()) != rgb) {
+            hexState.setTextAndPlaceCursorAtEnd(rgbHex(rgb))
+        }
+    }
+    LaunchedEffect(hexState) {
+        snapshotFlow { hexState.text.toString() }.collect { value ->
+            parseRgbHex(value)?.let(latestOnColor)
+        }
+    }
     val pickColorLabel = stringResource(DsRes.string.color_picker_pick_color)
     Row(horizontalArrangement = Arrangement.spacedBy(TrackrTheme.dimens.spaceM), verticalAlignment = Alignment.Bottom) {
         OutlinedButton(
@@ -353,16 +388,16 @@ private fun CustomColorField(rgb: Int, enabled: Boolean, onColor: (Int) -> Unit)
             Surface(color = Color(0xFF000000L or rgb.toLong()), shape = MaterialTheme.shapes.extraSmall, modifier = Modifier.size(28.dp)) {}
         }
         OutlinedTextField(
-            value = text,
-            onValueChange = { value -> text = value; parseRgbHex(value)?.let(onColor) },
-            enabled = enabled, singleLine = true,
+            state = hexState,
+            enabled = enabled,
+            lineLimits = TextFieldLineLimits.SingleLine,
             modifier = Modifier.weight(1f).testTag("theme_hex"),
             label = { Text(stringResource(Res.string.theme_hex)) },
             shape = MaterialTheme.shapes.small,
-            isError = parseRgbHex(text) == null,
+            isError = parseRgbHex(hexText) == null,
         )
     }
-    if (parseRgbHex(text) == null) Text(stringResource(Res.string.theme_hex_error), modifier = Modifier.testTag("theme_hex_error"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+    if (parseRgbHex(hexText) == null) Text(stringResource(Res.string.theme_hex_error), modifier = Modifier.testTag("theme_hex_error"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
     if (picker) ColorPickerDialog(rgb, onDismiss = { picker = false }, onColor = { onColor(it); picker = false })
 }
 

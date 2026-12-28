@@ -20,9 +20,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Button
+
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -37,8 +40,10 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import com.trackr.ui.bottombar.LocalBottomBarHeight
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -50,6 +55,7 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -60,6 +66,8 @@ import com.trackr.core.designsystem.resources.Res
 import com.trackr.core.designsystem.resources.ic_arrow_drop_down
 import com.trackr.core.designsystem.resources.ic_bell
 import com.trackr.core.designsystem.resources.ic_chevron_right
+import com.trackr.core.designsystem.resources.ic_directions_bus
+import com.trackr.core.designsystem.resources.ic_metro
 import com.trackr.core.designsystem.resources.ic_my_location
 import com.trackr.core.designsystem.resources.ic_search
 import com.trackr.core.designsystem.theme.TrackrTheme
@@ -75,9 +83,11 @@ import com.trackr.feature.bus.resources.bus_home_weather
 import com.trackr.feature.bus.resources.bus_notice_sheet_title
 import com.trackr.ui.components.transitcode.TransitCodeChooserSheet
 import com.trackr.ui.components.transitcode.TransitCodeFab
-import com.trackr.ui.components.transitcode.rememberTransitCodeFabState
+import com.trackr.ui.components.transitcode.isTransitCodeLabelCollapsed
 import com.trackr.ui.bottombar.LocalBottomBarCollapseOffset
 import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.resources.vectorResource
 
@@ -86,6 +96,7 @@ internal object BusHomeTags {
     const val LIST = "bus_home_list"
     const val CITY_TITLE = "bus_home_city"
     const val SEARCH = "bus_home_search"
+    const val METRO_ENTRY = "bus_home_metro_entry"
     const val TRACKING_CARD = "bus_home_tracking"
     const val STOP_TRACKING = "bus_home_stop_tracking"
     const val EDIT_FAVORITES = "bus_home_edit_favorites"
@@ -94,6 +105,7 @@ internal object BusHomeTags {
     const val FAVORITES_CITY_FILTER_CURRENT = "bus_home_fav_city_current"
     const val FAVORITES_EXPAND_TOGGLE = "bus_home_fav_expand_toggle"
     const val CITY_LINES_EXPAND_TOGGLE = "bus_home_city_lines_expand_toggle"
+    const val CITY_LINES_CACHE_NOTE = "bus_home_city_lines_cache_note"
     const val FAVORITES_SHOW_ALL_CITIES = "bus_home_fav_show_all_cities"
     const val NEARBY_HEADER = "bus_home_nearby_header"
     const val NOTICE_BANNER = "bus_home_notice_banner"
@@ -123,9 +135,16 @@ fun BusHomeScreen(
     onEvent: (BusHomeEvent) -> Unit,
     modifier: Modifier = Modifier,
     /** 城市选择器里的城市图标；null 时只显示文字（测试、无图标数据源） */
-    loadCityLogo: (suspend (String) -> ByteArray?)? = null
+    loadCityLogo: (suspend (String) -> ByteArray?)? = null,
+    /** 一次性 UI 副作用（城市切换提示等），由 [BusHomeRoute] 传入 ViewModel 的 sideEffects */
+    sideEffects: Flow<BusSideEffect> = emptyFlow()
 ) {
-    val fabState = rememberTransitCodeFabState()
+    // 列表状态同时服务于「乘车码」胶囊：滚动中 / 离开顶部时收起成 48dp 图标，回顶部再展开
+    val listState = rememberLazyListState()
+    val fabVisible = state.showTransitCodeButton && !state.isCityPickerOpen
+    val fabCollapsed by remember(listState) {
+        derivedStateOf { isTransitCodeLabelCollapsed(listState) }
+    }
     // 「本城线路」展开没有：纯界面状态，换城市后回到折叠
     var cityLinesExpanded by rememberSaveable(state.currentCity.cityId) { mutableStateOf(false) }
     // 底栏（页签）收起时，「乘车码」跟着一起往下走；底栏是根布局画的，这里只读它滑下去的距离
@@ -135,7 +154,6 @@ fun BusHomeScreen(
 
     Scaffold(
         modifier = modifier
-            .nestedScroll(fabState.nestedScrollConnection)
             .nestedScroll(topBarScrollBehavior.nestedScrollConnection),
         contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
@@ -148,25 +166,35 @@ fun BusHomeScreen(
             )
         },
         floatingActionButton = {
-            // 「我的」里关掉了就不显示（用 NFC 刷卡的人嫌它挡住列表最后几条）
-            if (state.showTransitCodeButton) {
+            // 「我的」里关掉了就不显示（用 NFC 刷卡的人嫌它挡住列表最后几条）；
+            // 城市选择弹层盖上来时也收起，避免与底部弹层叠影
+            if (fabVisible) {
                 TransitCodeFab(
-                    expanded = fabState.expanded,
                     onClick = { onEvent(BusHomeEvent.TransitCodeClicked) },
                     // 底栏（页签）盖在页面上面，按钮要让开它；底栏收起时再把它挪到系统导航栏上方
                     modifier = Modifier
                         .padding(bottom = LocalBottomBarHeight.current)
-                        .offset { IntOffset(0, bottomBarCollapseOffset().roundToInt()) }
+                        .offset { IntOffset(0, bottomBarCollapseOffset().roundToInt()) },
+                    listState = listState
                 )
             }
         },
-        // 一次性消息：一条一条显示，显示完回报
+        // 一次性消息：一条一条显示，显示完回报；城市切换提示走独立的高对比度 SnackbarHost，压在底栏上方
         snackbarHost = {
-            UserMessageHost(
-                message = state.userMessages.firstOrNull()?.let { HostMessage(key = it.id, text = it.text) },
-                onResult = { key, _ -> onEvent(BusHomeEvent.MessageShown(key as Long)) },
-                modifier = Modifier.padding(bottom = LocalBottomBarHeight.current)
-            )
+            Box(
+                modifier = Modifier.fillMaxWidth(),
+                contentAlignment = Alignment.BottomCenter
+            ) {
+                UserMessageHost(
+                    message = state.userMessages.firstOrNull()?.let { HostMessage(key = it.id, text = it.text) },
+                    onResult = { key, _ -> onEvent(BusHomeEvent.MessageShown(key as Long)) },
+                    modifier = Modifier.padding(bottom = LocalBottomBarHeight.current)
+                )
+                BusSideEffectSnackbarHost(
+                    sideEffects = sideEffects,
+                    modifier = Modifier.padding(bottom = LocalBottomBarHeight.current)
+                )
+            }
         }
     ) { innerPadding ->
         val pullState = rememberPullToRefreshState()
@@ -190,16 +218,23 @@ fun BusHomeScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .testTag(BusHomeTags.LIST),
+                state = listState,
                 contentPadding = PaddingValues(
                     start = innerPadding.calculateStartPadding(layoutDirection),
                     end = innerPadding.calculateEndPadding(layoutDirection),
                     top = innerPadding.calculateTopPadding() + TrackrTheme.dimens.spaceM,
                     // 留出底栏和悬浮按钮的高度，最后一个站不被挡住（按钮关掉了就不用留）
                     bottom = innerPadding.calculateBottomPadding() + LocalBottomBarHeight.current +
-                        if (state.showTransitCodeButton) FAB_CLEARANCE else 0.dp
+                        if (fabVisible) FAB_CLEARANCE else 0.dp
                 ),
                 verticalArrangement = Arrangement.spacedBy(TrackrTheme.dimens.spaceS)
             ) {
+                if (!state.isSourceConfigured) {
+                    item(key = "source_not_configured", contentType = "source_guide") {
+                        SourceNotConfiguredCard(onOpenDataSource = { onEvent(BusHomeEvent.OpenDataSource) })
+                    }
+                    return@LazyColumn
+                }
                 // 同时追多项时一项一张卡（一起等的每条线也各一张），各自点进自己的线路页
                 state.trackingCards.forEach { card ->
                     item(key = card.key, contentType = "tracking") {
@@ -213,6 +248,10 @@ fun BusHomeScreen(
 
                 item(key = "search", contentType = "search") {
                     SearchEntry(onClick = { onEvent(BusHomeEvent.OpenSearch) })
+                }
+
+                item(key = "metro", contentType = "metro_entry") {
+                    MetroEntryCard(onClick = { onEvent(BusHomeEvent.OpenMetro) })
                 }
 
                 if (state.notices.isNotEmpty()) {
@@ -233,7 +272,12 @@ fun BusHomeScreen(
 
                 favoritesSection(state = state, onEvent = onEvent)
 
-                nearbySection(state = state, onEvent = onEvent)
+                nearbySection(
+                    state = state,
+                    onEvent = onEvent,
+                    fabVisible = fabVisible,
+                    fabLabelCollapsed = fabCollapsed
+                )
 
                 cityLinesSection(
                     state = state,
@@ -258,7 +302,8 @@ fun BusHomeScreen(
             onRelocate = { onEvent(BusHomeEvent.RelocateCity) },
             onDismiss = { onEvent(BusHomeEvent.CloseCityPicker) },
             unreachableCityNames = state.unreachableCityNames,
-            loadCityLogo = loadCityLogo
+            loadCityLogo = loadCityLogo,
+            cacheNote = offlineCacheNote(state.citiesFreshness)
         )
     }
 
@@ -378,6 +423,48 @@ private fun SearchEntry(onClick: () -> Unit) {
                 text = stringResource(BusRes.string.bus_home_search_hint),
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+/** 地铁入口：线网图、站点换乘，不依赖高德 Key / 用户配置的公交数据源 */
+@Composable
+private fun MetroEntryCard(onClick: () -> Unit) {
+    val dimens = TrackrTheme.dimens
+    Surface(
+        onClick = onClick,
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = dimens.screenPadding)
+            .testTag(BusHomeTags.METRO_ENTRY)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = dimens.spaceL, vertical = dimens.spaceM),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = vectorResource(Res.drawable.ic_metro),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                modifier = Modifier.size(20.dp)
+            )
+            Spacer(modifier = Modifier.width(dimens.spaceS))
+            Column(modifier = Modifier.weight(1f)) {
+                Text("地铁线网", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSecondaryContainer)
+                Text(
+                    "线路图 · 站点详情 · 换乘查询",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.72f)
+                )
+            }
+            Icon(
+                imageVector = vectorResource(Res.drawable.ic_chevron_right),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                modifier = Modifier.size(20.dp)
             )
         }
     }
@@ -512,7 +599,7 @@ private fun NoticeSheetRow(notice: TransitNotice, uriHandler: UriHandler) {
     }
     if (notice.link.isNotBlank()) {
         Surface(
-            onClick = { runCatching { uriHandler.openUri(notice.link) } },
+            onClick = { runCatching { uriHandler.openUri(notice.link) }.let { } },
             shape = RoundedCornerShape(16.dp),
             color = MaterialTheme.colorScheme.surfaceContainerLow,
             modifier = Modifier.testTag(BusHomeTags.noticeRow(notice.id))
@@ -574,5 +661,44 @@ internal fun SectionHeader(
     }
 }
 
-/** 悬浮按钮的高度 + 间距 */
-private val FAB_CLEARANCE = 72.dp
+/** 悬浮按钮高度（48dp）+ 间距（16dp）：列表最后一项的底部避让距离 */
+private val FAB_CLEARANCE = 64.dp
+
+
+/** 未配置任何数据来源时的首页空状态引导卡片：点击前往「我的 → 数据来源」导入规则或配置自建服务。 */
+@Composable
+internal fun SourceNotConfiguredCard(
+    onOpenDataSource: () -> Unit,
+    modifier: Modifier = Modifier,
+    actionTag: String = "bus_source_guide_action"
+) {
+    Surface(
+        modifier = modifier.fillMaxWidth().padding(horizontal = TrackrTheme.dimens.spaceM, vertical = TrackrTheme.dimens.spaceL)
+            .testTag("bus_source_guide"),
+        shape = RoundedCornerShape(24.dp),
+        tonalElevation = 2.dp
+    ) {
+        Column(
+            modifier = Modifier.padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Icon(
+                imageVector = vectorResource(Res.drawable.ic_directions_bus),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(48.dp)
+            )
+            Text("尚未配置数据来源", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Text(
+                "尚未配置数据来源，前往导入本地规则或配置自建服务",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
+            )
+            Button(onClick = onOpenDataSource, modifier = Modifier.testTag(actionTag)) {
+                Text("前往配置数据源")
+            }
+        }
+    }
+}

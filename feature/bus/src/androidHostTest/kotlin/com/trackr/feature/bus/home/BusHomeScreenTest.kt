@@ -14,6 +14,7 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import com.trackr.core.data.repository.CacheFreshness
 import com.trackr.core.designsystem.theme.TrackrTheme
 import com.trackr.core.model.BusLineDirection
 import com.trackr.core.model.DataSourceType
@@ -32,7 +33,9 @@ import com.trackr.core.model.TrackingTarget
 import com.trackr.core.model.TransitCity
 import com.trackr.core.model.WatchLine
 import com.trackr.core.model.WatchedLine
+import com.trackr.feature.bus.citypicker.CityPickerTags
 import com.trackr.ui.components.transitcode.TRANSIT_CODE_FAB_TAG
+import kotlin.time.Clock
 import com.trackr.ui.bottombar.LocalBottomBarHeight
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -139,6 +142,15 @@ class BusHomeScreenTest {
             "点击顶栏公告入口应发出 OpenNoticeList，实际：${events.map { it::class.simpleName }}",
             events.contains(BusHomeEvent.OpenNoticeList)
         )
+    }
+
+    @Test
+    fun metroEntry_isVisibleAndOpensMetro() {
+        setContent(stateOf())
+        composeTestRule.onNodeWithTag(BusHomeTags.METRO_ENTRY).assertIsDisplayed()
+        composeTestRule.onNodeWithText("地铁线网").assertIsDisplayed()
+        composeTestRule.onNodeWithTag(BusHomeTags.METRO_ENTRY).performClick()
+        assertEquals(listOf<BusHomeEvent>(BusHomeEvent.OpenMetro), events)
     }
 
     @Test
@@ -345,8 +357,29 @@ class BusHomeScreenTest {
         assertTrue("到站时间没在第二行", arrival.boundsInRoot.top >= direction.boundsInRoot.bottom)
         val small = composeTestRule.onNodeWithText("还有 4 站", useUnmergedTree = true)
             .assertIsDisplayed().fetchSemanticsNode()
+        val fab = composeTestRule.onNodeWithTag(TRANSIT_CODE_FAB_TAG).fetchSemanticsNode()
+        assertTrue(
+            "到站状态文字被乘车码悬浮按钮压住：small.right=${small.boundsInRoot.right}, fab.left=${fab.boundsInRoot.left}",
+            small.boundsInRoot.right <= fab.boundsInRoot.left
+        )
         val gap = with(composeTestRule.density) { (row.boundsInRoot.right - small.boundsInRoot.right).toDp() }
-        assertTrue("第二行没右对齐，右边还空 $gap", gap < 24.dp)
+        assertTrue("第二行离右边太远，没贴着右侧避让区：$gap", gap < 104.dp)
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h800dp")
+    fun nearbyArrival_atTopWithExpandedFab_avoidsOverlap() {
+        // 首屏未滚动：胶囊展开态下，到站状态行右侧让出胶囊宽度，文字不被按住
+        setContent(stateOf(withFavorites = false))
+
+        composeTestRule.onNodeWithText("乘车码", useUnmergedTree = true).assertExists()
+        val small = composeTestRule.onNodeWithText("还有 4 站", useUnmergedTree = true)
+            .assertIsDisplayed().fetchSemanticsNode()
+        val fab = composeTestRule.onNodeWithTag(TRANSIT_CODE_FAB_TAG).fetchSemanticsNode()
+        assertTrue(
+            "展开态胶囊压住了到站状态：small.right=${small.boundsInRoot.right}, fab.left=${fab.boundsInRoot.left}",
+            small.boundsInRoot.right <= fab.boundsInRoot.left
+        )
     }
 
     @Test
@@ -519,6 +552,72 @@ class BusHomeScreenTest {
         composeTestRule.onNodeWithText("当前城市还没有收藏").assertIsDisplayed()
         composeTestRule.onNodeWithTag(BusHomeTags.FAVORITES_SHOW_ALL_CITIES).assertIsDisplayed().performClick()
         assertEquals(listOf<BusHomeEvent>(BusHomeEvent.SetFavoritesCurrentCityOnly(false)), events)
+    }
+
+    @Config(qualifiers = "w360dp-h800dp")
+    @Test
+    fun cityLines_offlineCache_showsUpdatedNote_andHidesWhenFresh() {
+        val line = CityLineUi(
+            key = "C1",
+            lineName = "C1 路",
+            startStop = "起点",
+            endStop = "终点",
+            isBidirectional = true,
+            open = LineTarget(
+                cityId = "051",
+                lineId = "c1",
+                targetOrder = 1,
+                stopId = "",
+                source = DataSourceType.CUSTOM,
+                lineName = "C1 路"
+            )
+        )
+        val fetchedAt = Clock.System.now().toEpochMilliseconds() - 3L * 60 * 60 * 1000 - 1_000L
+        val stateHolder = mutableStateOf(
+            stateOf(withFavorites = false).copy(
+                cityLines = listOf(line),
+                cityLinesFreshness = CacheFreshness(fromCache = true, fetchedAtMillis = fetchedAt)
+            )
+        )
+        composeTestRule.setContent {
+            TrackrTheme {
+                BusHomeScreen(state = stateHolder.value, onEvent = { events += it })
+            }
+        }
+
+        // 磁盘种子 / 内存旧值：段头下显示「离线缓存 · 更新于 3 小时前」
+        composeTestRule.onNodeWithTag(BusHomeTags.LIST)
+            .performScrollToNode(hasTestTag(BusHomeTags.CITY_LINES_CACHE_NOTE))
+        composeTestRule.onNodeWithTag(BusHomeTags.CITY_LINES_CACHE_NOTE).assertIsDisplayed()
+        composeTestRule.onNodeWithText("离线缓存 · 更新于 3 小时前").assertIsDisplayed()
+
+        // 后台刷新完成（fromCache=false）：小字消失
+        stateHolder.value = stateHolder.value.copy(
+            cityLinesFreshness = CacheFreshness(
+                fromCache = false,
+                fetchedAtMillis = Clock.System.now().toEpochMilliseconds()
+            )
+        )
+        composeTestRule.waitForIdle()
+        assertEquals(
+            0,
+            composeTestRule.onAllNodesWithTag(BusHomeTags.CITY_LINES_CACHE_NOTE).fetchSemanticsNodes().size
+        )
+    }
+
+    @Test
+    fun cityPicker_offlineCache_showsUpdatedNote() {
+        val fetchedAt = Clock.System.now().toEpochMilliseconds() - 5L * 60 * 1000 - 1_000L
+        setContent(
+            stateOf(withFavorites = false).copy(
+                cities = listOf(shenzhen, TransitCity(cityId = "034", cityName = "上海", province = "直辖市")),
+                isCityPickerOpen = true,
+                citiesFreshness = CacheFreshness(fromCache = true, fetchedAtMillis = fetchedAt)
+            )
+        )
+
+        composeTestRule.onNodeWithTag(CityPickerTags.CACHE_NOTE).assertIsDisplayed()
+        composeTestRule.onNodeWithText("离线缓存 · 更新于 5 分钟前").assertIsDisplayed()
     }
 
     @Test

@@ -72,8 +72,11 @@ class ThemeSettingsScreenTest {
         rule.onNodeWithTag("theme_source_Custom").performClick()
         scrollTo(hasTestTag("theme_hex"))
         rule.onNodeWithTag("theme_hex").performTextReplacement("#CF304A")
+        // TextFieldState 迁移后，snapshotFlow 回调在下一帧才派发到 ViewModel
+        rule.waitForIdle()
         assertEquals(0xCF304A, settings.themeColors.value.customRgb)
         rule.onNodeWithTag("theme_hex").performTextReplacement("#XYZ")
+        rule.waitForIdle()
         assertEquals(0xCF304A, settings.themeColors.value.customRgb)
         scrollTo(hasTestTag("theme_hex_error"))
         rule.onNodeWithTag("theme_hex_error").assertIsDisplayed()

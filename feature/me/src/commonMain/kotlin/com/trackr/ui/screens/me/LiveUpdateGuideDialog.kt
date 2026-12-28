@@ -18,7 +18,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.trackr.core.designsystem.resources.Res
 import com.trackr.core.designsystem.resources.ic_bell
 import com.trackr.feature.me.resources.Res as MeRes
@@ -44,17 +43,17 @@ internal fun LiveUpdateGuideDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismissRequest,
-        shape = RoundedCornerShape(20.dp),
+        shape = MaterialTheme.shapes.extraLarge,
         icon = {
             Surface(
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(16.dp),
                 color = MaterialTheme.colorScheme.primaryContainer,
                 modifier = Modifier.size(48.dp)
             ) {
                 Icon(
                     imageVector = vectorResource(Res.drawable.ic_bell),
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
                     modifier = Modifier
                         .padding(10.dp)
                         .size(28.dp)
@@ -64,7 +63,7 @@ internal fun LiveUpdateGuideDialog(
         title = {
             Text(
                 text = stringResource(MeRes.string.me_live_guide_title),
-                fontSize = 19.sp,
+                style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface
             )
@@ -73,25 +72,24 @@ internal fun LiveUpdateGuideDialog(
             Column(modifier = Modifier.fillMaxWidth()) {
                 Text(
                     text = stringResource(MeRes.string.me_live_guide_body),
-                    fontSize = 13.sp,
-                    lineHeight = 19.sp,
+                    style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
                     text = stringResource(MeRes.string.me_live_guide_fallback),
-                    fontSize = 12.sp,
+                    style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary
                 )
             }
         },
         confirmButton = {
-            Button(onClick = onGoToSettings, shape = RoundedCornerShape(10.dp)) {
+            Button(onClick = onGoToSettings) {
                 Text(stringResource(MeRes.string.me_live_guide_go))
             }
         },
         dismissButton = {
-            OutlinedButton(onClick = onDismissRequest, shape = RoundedCornerShape(10.dp)) {
+            OutlinedButton(onClick = onDismissRequest) {
                 Text(stringResource(MeRes.string.me_live_guide_later))
             }
         }

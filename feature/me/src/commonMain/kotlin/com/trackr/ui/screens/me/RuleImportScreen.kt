@@ -3,6 +3,7 @@
 package com.trackr.ui.screens.me
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -20,7 +21,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -33,6 +38,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -41,25 +47,32 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.trackr.core.designsystem.component.TrackrBottomActionBar
+import com.trackr.ui.components.celebration.CelebrationConfettiOverlay
 import com.trackr.core.designsystem.resources.Res
 import com.trackr.core.designsystem.resources.action_back
 import com.trackr.core.designsystem.resources.ic_back
 import com.trackr.core.designsystem.resources.ic_check
-import com.trackr.core.designsystem.resources.ic_place
+import com.trackr.core.designsystem.resources.ic_location_on
 import com.trackr.core.designsystem.resources.ic_warning
 import com.trackr.core.designsystem.theme.TrackrTheme
 import com.trackr.core.model.CustomSourceConfig
 import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.resources.vectorResource
+
+/** 设置分组卡片统一 24dp 圆角（红线 8 的外层半径） */
+private val RuleCardShape = RoundedCornerShape(24.dp)
 
 /**
  * 「导入规则」子页：选 .json 文件或粘贴原文 → 自动校验 → 看规则要访问哪些域名、能做什么 → 可选填令牌 → 底部按钮。
@@ -74,126 +87,152 @@ fun RuleImportScreen(
     canPickFile: Boolean,
     modifier: Modifier = Modifier
 ) {
-    Scaffold(
-        modifier = modifier,
-        contentWindowInsets = WindowInsets.safeDrawing,
-        topBar = {
-            TopAppBar(
-                title = { Text(text = "导入规则", fontWeight = FontWeight.Bold) },
-                navigationIcon = {
-                    IconButton(onClick = { onEvent(RuleImportEvent.Back) }) {
-                        Icon(
-                            imageVector = vectorResource(Res.drawable.ic_back),
-                            contentDescription = stringResource(Res.string.action_back)
-                        )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface)
-            )
-        },
-        bottomBar = {
-            TrackrBottomActionBar {
-                Button(
-                    onClick = { onEvent(RuleImportEvent.Submit) },
-                    enabled = state.canSubmit,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .testTag("btn_import_submit")
-                ) {
-                    Text(
-                        when {
-                            state.summary == null -> "导入"
-                            state.alreadyApproved -> "使用这份规则"
-                            else -> "下一步：确认域名"
-                        }
-                    )
-                }
-            }
+    val ruleJsonState = rememberTextFieldState(initialText = state.ruleJson)
+    val latestRuleJson by rememberUpdatedState(state.ruleJson)
+    LaunchedEffect(state.ruleJson) {
+        if (ruleJsonState.text.toString() != state.ruleJson) {
+            ruleJsonState.setTextAndPlaceCursorAtEnd(state.ruleJson)
         }
-    ) { innerPadding ->
-        LazyColumn(
+    }
+    LaunchedEffect(ruleJsonState) {
+        snapshotFlow { ruleJsonState.text.toString() }.collect { current ->
+            if (current != latestRuleJson) onEvent(RuleImportEvent.EditJson(current))
+        }
+    }
+    Box(modifier = modifier.fillMaxSize()) {
+        Scaffold(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(
-                start = 16.dp,
-                top = innerPadding.calculateTopPadding() + 8.dp,
-                end = 16.dp,
-                bottom = innerPadding.calculateBottomPadding() + 24.dp
-            ),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            if (canPickFile) {
-                item(key = "pick") {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        FilledTonalButton(
-                            onClick = { onEvent(RuleImportEvent.PickFile) },
-                            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("btn_pick_rule_file")
-                        ) {
-                            Text("选择 .json 文件")
-                        }
-                        val fileNote = state.fileError ?: state.fileName?.let { "已载入：$it" }
-                        if (fileNote != null) {
-                            Text(
-                                text = fileNote,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (state.fileError != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(horizontal = 4.dp)
+            contentWindowInsets = WindowInsets.safeDrawing,
+            topBar = {
+                TopAppBar(
+                    title = { Text(text = "导入规则", fontWeight = FontWeight.Bold) },
+                    navigationIcon = {
+                        IconButton(onClick = { onEvent(RuleImportEvent.Back) }) {
+                            Icon(
+                                imageVector = vectorResource(Res.drawable.ic_back),
+                                contentDescription = stringResource(Res.string.action_back)
                             )
                         }
-                    }
-                }
-            }
-
-            item(key = "paste") {
-                OutlinedTextField(
-                    value = state.ruleJson,
-                    onValueChange = { onEvent(RuleImportEvent.EditJson(it)) },
-                    label = { Text(if (canPickFile) "或粘贴规则内容" else "粘贴规则内容") },
-                    placeholder = { Text("{\"schemaVersion\": 1, \"name\": \"…\", …}") },
-                    minLines = 5,
-                    maxLines = 10,
-                    isError = state.errors.isNotEmpty(),
-                    textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                    trailingIcon = if (state.ruleJson.isNotEmpty()) {
-                        { TextButton(onClick = { onEvent(RuleImportEvent.Clear) }) { Text("清空") } }
-                    } else {
-                        null
                     },
-                    modifier = Modifier.fillMaxWidth().testTag("input_rule_json")
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface)
                 )
-            }
-
-            item(key = "result") {
-                when {
-                    state.validating -> Row(verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                        Spacer(Modifier.width(8.dp))
+            },
+            bottomBar = {
+                TrackrBottomActionBar {
+                    Button(
+                        onClick = { onEvent(RuleImportEvent.Submit) },
+                        enabled = state.canSubmit,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("btn_import_submit")
+                    ) {
                         Text(
-                            text = "正在校验规则…",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            when {
+                                state.summary == null -> "导入"
+                                state.alreadyApproved -> "使用这份规则"
+                                else -> "下一步：确认域名"
+                            }
                         )
                     }
-                    state.errors.isNotEmpty() -> RuleErrorsCard(state.errors)
-                    state.summary != null -> RuleSummaryCard(state.summary, state.libraryFull)
                 }
             }
+        ) { innerPadding ->
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(
+                    start = 16.dp,
+                    top = innerPadding.calculateTopPadding() + 8.dp,
+                    end = 16.dp,
+                    bottom = innerPadding.calculateBottomPadding() + 24.dp
+                ),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                if (canPickFile) {
+                    item(key = "pick") {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            FilledTonalButton(
+                                onClick = { onEvent(RuleImportEvent.PickFile) },
+                                modifier = Modifier.fillMaxWidth().height(48.dp).testTag("btn_pick_rule_file")
+                            ) {
+                                Text("选择 .json 文件")
+                            }
+                            val fileNote = state.fileError ?: state.fileName?.let { "已载入：$it" }
+                            if (fileNote != null) {
+                                Text(
+                                    text = fileNote,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (state.fileError != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.padding(horizontal = 4.dp)
+                                )
+                            }
+                        }
+                    }
+                }
 
-            if (state.summary != null) {
-                item(key = "token") {
+                item(key = "paste") {
                     OutlinedTextField(
-                        value = state.token,
-                        onValueChange = { onEvent(RuleImportEvent.EditToken(it)) },
-                        label = { Text("访问令牌（可选）") },
-                        supportingText = { Text("规则里用 {{token}} 引用，只发给这份规则的域名") },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                        modifier = Modifier.fillMaxWidth()
+                        state = ruleJsonState,
+                        label = { Text(if (canPickFile) "或粘贴规则内容" else "粘贴规则内容") },
+                        placeholder = { Text("{\"schemaVersion\": 1, \"name\": \"…\", …}") },
+                        lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 5, maxHeightInLines = 10),
+                        isError = state.errors.isNotEmpty(),
+                        textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                        trailingIcon = if (ruleJsonState.text.isNotEmpty()) {
+                            { TextButton(onClick = { onEvent(RuleImportEvent.Clear) }) { Text("清空") } }
+                        } else {
+                            null
+                        },
+                        modifier = Modifier.fillMaxWidth().testTag("input_rule_json")
                     )
+                }
+
+                item(key = "result") {
+                    when {
+                        state.validating -> Row(verticalAlignment = Alignment.CenterVertically) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = "正在校验规则…",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        state.errors.isNotEmpty() -> RuleErrorsCard(state.errors)
+                        state.summary != null -> RuleSummaryCard(state.summary, state.libraryFull)
+                    }
+                }
+
+                if (state.summary != null) {
+                    item(key = "token") {
+                        val tokenState = rememberTextFieldState(initialText = state.token)
+                        val latestToken by rememberUpdatedState(state.token)
+                        LaunchedEffect(state.token) {
+                            if (tokenState.text.toString() != state.token) {
+                                tokenState.setTextAndPlaceCursorAtEnd(state.token)
+                            }
+                        }
+                        LaunchedEffect(tokenState) {
+                            snapshotFlow { tokenState.text.toString() }.collect { current ->
+                                if (current != latestToken) onEvent(RuleImportEvent.EditToken(current))
+                            }
+                        }
+                        OutlinedSecureTextField(
+                            state = tokenState,
+                            label = { Text("访问令牌（可选）") },
+                            supportingText = { Text("规则里用 {{token}} 引用，只发给这份规则的域名") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
                 }
             }
         }
+
+        // 最外层 Box 顶部：彩带不拦截点击，也不被底栏 / 弹框遮挡
+        CelebrationConfettiOverlay(
+            triggerKey = state.ruleImportCelebrationId.takeIf { it > 0L },
+        )
     }
 
     val summary = state.summary
@@ -210,7 +249,7 @@ fun RuleImportScreen(
 private fun RuleErrorsCard(errors: List<String>) {
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
+        shape = RuleCardShape,
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.errorContainer,
             contentColor = MaterialTheme.colorScheme.onErrorContainer
@@ -252,7 +291,7 @@ private const val MAX_SHOWN_ERRORS = 4
 private fun RuleSummaryCard(summary: RuleSummaryUi, libraryFull: Boolean) {
     Card(
         modifier = Modifier.fillMaxWidth().testTag("card_rule_summary"),
-        shape = MaterialTheme.shapes.large,
+        shape = RuleCardShape,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
@@ -340,7 +379,7 @@ private fun HostLine(host: RuleHostUi) {
         if (host.receivesLocation) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
                 Icon(
-                    imageVector = vectorResource(Res.drawable.ic_place),
+                    imageVector = vectorResource(Res.drawable.ic_location_on),
                     contentDescription = null,
                     tint = TrackrTheme.colors.warn,
                     modifier = Modifier.size(14.dp)

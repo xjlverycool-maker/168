@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -49,7 +50,7 @@ import com.trackr.core.designsystem.resources.action_back
 import com.trackr.core.designsystem.resources.action_close
 import com.trackr.core.designsystem.resources.action_retry
 import com.trackr.core.designsystem.resources.ic_back
-import com.trackr.core.designsystem.resources.ic_bus
+import com.trackr.core.designsystem.resources.ic_directions_bus
 import com.trackr.core.designsystem.resources.ic_check
 import com.trackr.core.designsystem.resources.ic_warning
 import com.trackr.core.model.AppUpdateInstallState
@@ -92,6 +93,8 @@ import com.trackr.feature.me.resources.me_about_version_unknown
 import com.trackr.feature.me.resources.me_app_name
 import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.resources.vectorResource
+
+private val AboutCardShape = RoundedCornerShape(24.dp)
 
 /**
  * 关于页（第 25 步从 `androidMain` 的旧页改成 commonMain）。
@@ -152,7 +155,7 @@ fun AboutScreen(
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
-                                imageVector = vectorResource(Res.drawable.ic_bus),
+                                imageVector = vectorResource(Res.drawable.ic_directions_bus),
                                 contentDescription = stringResource(MeRes.string.me_app_name),
                                 tint = MaterialTheme.colorScheme.onPrimaryContainer,
                                 modifier = Modifier.size(40.dp)
@@ -181,6 +184,7 @@ fun AboutScreen(
 
             Card(
                 modifier = Modifier.fillMaxWidth(),
+                shape = AboutCardShape,
                 colors = CardDefaults.cardColors(
                     containerColor = MaterialTheme.colorScheme.surfaceContainerLow
                 )
@@ -433,7 +437,7 @@ private fun UpdateDialogs(
                 onDismissRequest = { if (!update.isForce && !downloading) onDismiss() },
                 icon = {
                     Icon(
-                        imageVector = vectorResource(Res.drawable.ic_bus),
+                        imageVector = vectorResource(Res.drawable.ic_directions_bus),
                         contentDescription = stringResource(MeRes.string.me_about_new_version),
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(32.dp)

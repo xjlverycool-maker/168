@@ -21,7 +21,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -33,6 +37,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
@@ -42,9 +47,12 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -55,9 +63,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.trackr.core.model.CustomSourceMode
 import com.trackr.core.designsystem.resources.Res
 import com.trackr.core.designsystem.resources.action_back
 import com.trackr.core.designsystem.resources.action_cancel
@@ -68,6 +76,9 @@ import com.trackr.feature.me.resources.Res as MeRes
 import com.trackr.feature.me.resources.me_data_source
 import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.resources.vectorResource
+
+/** 设置分组卡片统一 24dp 圆角（红线 8 的外层半径） */
+private val SettingsGroupShape = RoundedCornerShape(24.dp)
 
 /**
  * 「数据源」子页（原来「我的」里的对话框）。在用哪个看列表里的「使用中」，不另做状态卡片：
@@ -144,11 +155,12 @@ fun DataSourceScreen(
                 Section(
                     title = "自建服务",
                     trailing = null,
-                    footer = "Trackr 不内置任何公交数据源，数据的来源与合规性由你自行负责。"
+                    footer = "也可以自行接入本地规则或自建服务；数据的来源与合规性由你自行确认。"
                 ) {
                     ProtocolForm(state = state, onEvent = onEvent, onDisconnect = { confirmDisconnect = true })
                 }
             }
+
         }
     }
 
@@ -227,7 +239,7 @@ private fun Section(
         }
         Card(
             modifier = Modifier.fillMaxWidth(),
-            shape = MaterialTheme.shapes.large,
+            shape = SettingsGroupShape,
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
             content = content
         )
@@ -250,7 +262,6 @@ private fun RowDivider() {
     )
 }
 
-/** 一份已导入的规则：整行点 = 用它；右边「⋮」改令牌 / 停用（在用的那份）/ 删除 */
 @Composable
 private fun SavedRuleRow(
     rule: SavedRuleUi,
@@ -265,12 +276,13 @@ private fun SavedRuleRow(
             .fillMaxWidth()
             .testTag("saved_rule_${rule.digest}")
             .selectable(selected = rule.active, role = Role.RadioButton, onClick = onUse)
-            .heightIn(min = 64.dp)
-            .padding(start = 4.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+            .heightIn(min = 72.dp)
+            .padding(start = 4.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        RadioButton(selected = rule.active, onClick = null, modifier = Modifier.padding(horizontal = 12.dp))
-        Column(modifier = Modifier.weight(1f)) {
+        // 不再额外加水平 padding：48dp 单选钮的视觉圆心落在距卡片左边 28dp，与「导入规则」的加号图标对齐
+        RadioButton(selected = rule.active, onClick = null)
+        Column(modifier = Modifier.weight(1f).padding(start = 4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = rule.name,
@@ -400,16 +412,27 @@ private fun ProtocolForm(
     onEvent: (DataSourceEvent) -> Unit,
     onDisconnect: () -> Unit
 ) {
+    val baseUrlState = rememberTextFieldState(initialText = state.baseUrlInput)
+    val latestBaseUrl by rememberUpdatedState(state.baseUrlInput)
+    LaunchedEffect(state.baseUrlInput) {
+        if (baseUrlState.text.toString() != state.baseUrlInput) {
+            baseUrlState.setTextAndPlaceCursorAtEnd(state.baseUrlInput)
+        }
+    }
+    LaunchedEffect(baseUrlState) {
+        snapshotFlow { baseUrlState.text.toString() }.collect { current ->
+            if (current != latestBaseUrl) onEvent(DataSourceEvent.EditBaseUrl(current))
+        }
+    }
     Column(
         modifier = Modifier.padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         OutlinedTextField(
-            value = state.baseUrlInput,
-            onValueChange = { onEvent(DataSourceEvent.EditBaseUrl(it)) },
+            state = baseUrlState,
             label = { Text("服务地址") },
             placeholder = { Text("https://example.com/trackr") },
-            singleLine = true,
+            lineLimits = TextFieldLineLimits.SingleLine,
             isError = state.baseUrlError,
             supportingText = if (state.baseUrlError) {
                 { Text("需为 https:// 开头的地址") }
@@ -419,14 +442,9 @@ private fun ProtocolForm(
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
             modifier = Modifier.fillMaxWidth().testTag("input_base_url")
         )
-        OutlinedTextField(
+        ProtocolTokenField(
             value = state.protocolTokenInput,
-            onValueChange = { onEvent(DataSourceEvent.EditProtocolToken(it)) },
-            label = { Text("访问令牌（可选）") },
-            singleLine = true,
-            visualTransformation = PasswordVisualTransformation(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-            modifier = Modifier.fillMaxWidth()
+            onValueChange = { onEvent(DataSourceEvent.EditProtocolToken(it)) }
         )
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -450,6 +468,32 @@ private fun ProtocolForm(
     }
 }
 
+/** 自建服务的访问令牌输入框：内部用 TextFieldState，外部值变化时同步，用户编辑时回调 */
+@Composable
+private fun ProtocolTokenField(
+    value: String,
+    onValueChange: (String) -> Unit
+) {
+    val fieldState = rememberTextFieldState(initialText = value)
+    val latestValue by rememberUpdatedState(value)
+    LaunchedEffect(value) {
+        if (fieldState.text.toString() != value) {
+            fieldState.setTextAndPlaceCursorAtEnd(value)
+        }
+    }
+    LaunchedEffect(fieldState) {
+        snapshotFlow { fieldState.text.toString() }.collect { current ->
+            if (current != latestValue) onValueChange(current)
+        }
+    }
+    OutlinedSecureTextField(
+        state = fieldState,
+        label = { Text("访问令牌（可选）") },
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+        modifier = Modifier.fillMaxWidth()
+    )
+}
+
 /** 改某份规则的访问令牌（规则里的 `{{token}}`）；留空保存 = 清除 */
 @Composable
 private fun RuleTokenDialog(
@@ -457,7 +501,12 @@ private fun RuleTokenDialog(
     onSave: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var token by rememberSaveable(rule.digest) { mutableStateOf(rule.token) }
+    val tokenState = rememberTextFieldState(initialText = rule.token)
+    LaunchedEffect(rule.digest) {
+        if (tokenState.text.toString() != rule.token) {
+            tokenState.setTextAndPlaceCursorAtEnd(rule.token)
+        }
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("访问令牌") },
@@ -468,18 +517,15 @@ private fun RuleTokenDialog(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                OutlinedTextField(
-                    value = token,
-                    onValueChange = { token = it },
+                OutlinedSecureTextField(
+                    state = tokenState,
                     label = { Text("访问令牌") },
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                     modifier = Modifier.fillMaxWidth()
                 )
             }
         },
-        confirmButton = { TextButton(onClick = { onSave(token) }) { Text("保存") } },
+        confirmButton = { TextButton(onClick = { onSave(tokenState.text.toString()) }) { Text("保存") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(Res.string.action_cancel)) } }
     )
 }

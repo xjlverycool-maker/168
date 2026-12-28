@@ -1,5 +1,17 @@
 package com.trackr.feature.bus.home
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,6 +32,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -35,17 +48,28 @@ import com.trackr.feature.bus.resources.Res as BusRes
 import com.trackr.feature.bus.resources.bus_nearby_empty
 import com.trackr.feature.bus.resources.bus_nearby_stop_detail
 import com.trackr.feature.bus.resources.bus_nearby_title
+import com.trackr.ui.animation.LocalAnimationEnabled
 import com.trackr.ui.components.arrival.LineBadge
 import com.trackr.ui.components.arrival.arrivalToneColor
 import com.trackr.ui.components.sort.LineSortToggle
+import com.trackr.ui.components.transitcode.TransitCodeFabCollapsedWidth
+import com.trackr.ui.components.transitcode.TransitCodeFabExpandedWidth
 import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.resources.vectorResource
 
 /**
  * 「附近」：固定 6 个站（v3），每个站一张卡，站名一行点进站点页，下面每条线一行点进线路页。
  * 卡里的线不多，用 Column 不用 Lazy（§4.3）。
+ *
+ * [fabVisible] / [fabLabelCollapsed] 给到站状态行做右侧避让：悬浮的「乘车码」胶囊展开或收成图标时，
+ * 到站文字都让出对应宽度，避免「末班时间已过」被压住。
  */
-internal fun LazyListScope.nearbySection(state: BusHomeUiState, onEvent: (BusHomeEvent) -> Unit) {
+internal fun LazyListScope.nearbySection(
+    state: BusHomeUiState,
+    onEvent: (BusHomeEvent) -> Unit,
+    fabVisible: Boolean = false,
+    fabLabelCollapsed: Boolean = false
+) {
     item(key = "nearby_header", contentType = "section_header") {
         SectionHeader(
             title = stringResource(BusRes.string.bus_nearby_title),
@@ -87,7 +111,9 @@ internal fun LazyListScope.nearbySection(state: BusHomeUiState, onEvent: (BusHom
             NearbyStopCard(
                 stop = stop,
                 onOpenStop = { onEvent(BusHomeEvent.OpenStop(stop.open)) },
-                onOpenLine = { line -> onEvent(BusHomeEvent.OpenLine(line.open)) }
+                onOpenLine = { line -> onEvent(BusHomeEvent.OpenLine(line.open)) },
+                fabVisible = fabVisible,
+                fabLabelCollapsed = fabLabelCollapsed
             )
         }
     }
@@ -97,7 +123,9 @@ internal fun LazyListScope.nearbySection(state: BusHomeUiState, onEvent: (BusHom
 private fun NearbyStopCard(
     stop: NearbyStopUi,
     onOpenStop: () -> Unit,
-    onOpenLine: (NearbyLineUi) -> Unit
+    onOpenLine: (NearbyLineUi) -> Unit,
+    fabVisible: Boolean,
+    fabLabelCollapsed: Boolean
 ) {
     val dimens = TrackrTheme.dimens
     Surface(
@@ -142,7 +170,12 @@ private fun NearbyStopCard(
             }
             if (stop.lines.isNotEmpty()) {
                 stop.lines.forEach { line ->
-                    NearbyLineRow(line = line, onClick = { onOpenLine(line) })
+                    NearbyLineRow(
+                        line = line,
+                        onClick = { onOpenLine(line) },
+                        fabVisible = fabVisible,
+                        fabLabelCollapsed = fabLabelCollapsed
+                    )
                 }
                 Spacer(modifier = Modifier.padding(bottom = dimens.spaceXs))
             }
@@ -152,10 +185,34 @@ private fun NearbyStopCard(
 
 /** 上下两行：「325 → 科技园」一行，「4 分钟 · 2 站」一行（右对齐）。
  *  线路名可能很长（如「盘龙大观园河西旅游专线」），挤一行会把终点方向压没；
- *  名字在自己的格子里省略，终点和到站信息都留得住。 */
+ *  名字在自己的格子里省略，终点和到站信息都留得住。
+ *  右侧给悬浮的「乘车码」按钮让出宽度：展开态按胶囊宽度让，收起态按 48dp 图标让，避免到站状态被压住。 */
 @Composable
-private fun NearbyLineRow(line: NearbyLineUi, onClick: () -> Unit) {
+private fun NearbyLineRow(
+    line: NearbyLineUi,
+    onClick: () -> Unit,
+    fabVisible: Boolean,
+    fabLabelCollapsed: Boolean
+) {
     val dimens = TrackrTheme.dimens
+    val animationsEnabled = LocalAnimationEnabled.current
+    val statusEndClearance by animateDpAsState(
+        targetValue = when {
+            !fabVisible -> 0.dp
+            fabLabelCollapsed ->
+                (TransitCodeFabCollapsedWidth + fabEndMargin + fabAvoidGap -
+                    dimens.screenPadding - dimens.cardPadding).coerceAtLeast(0.dp)
+            else ->
+                (TransitCodeFabExpandedWidth + fabEndMargin + fabAvoidGap -
+                    dimens.screenPadding - dimens.cardPadding).coerceAtLeast(0.dp)
+        },
+        animationSpec = if (animationsEnabled) {
+            tween(fabClearanceAnimMs, easing = FastOutSlowInEasing)
+        } else {
+            snap()
+        },
+        label = "nearby_arrival_fab_clearance"
+    )
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -175,17 +232,34 @@ private fun NearbyLineRow(line: NearbyLineUi, onClick: () -> Unit) {
         }
         Spacer(modifier = Modifier.height(dimens.spaceXs))
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(end = statusEndClearance),
             horizontalArrangement = Arrangement.End,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = line.arrival.big,
-                style = MaterialTheme.typography.item,
-                color = arrivalToneColor(line.arrival.tone),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            AnimatedContent(
+                targetState = line.arrival.big,
+                transitionSpec = {
+                    if (animationsEnabled) {
+                        (fadeIn(tween(180, easing = FastOutSlowInEasing)) +
+                            slideInVertically(tween(180, easing = FastOutSlowInEasing)) { it / 3 }) togetherWith
+                            (fadeOut(tween(120, easing = FastOutSlowInEasing)) +
+                                slideOutVertically(tween(120, easing = FastOutSlowInEasing)) { -it / 3 })
+                    } else {
+                        EnterTransition.None togetherWith ExitTransition.None
+                    }
+                },
+                label = "nearby_arrival"
+            ) { arrivalBig ->
+                Text(
+                    text = arrivalBig,
+                    style = MaterialTheme.typography.item,
+                    color = arrivalToneColor(line.arrival.tone),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
             if (line.arrival.small.isNotBlank()) {
                 Spacer(modifier = Modifier.width(dimens.spaceS))
                 Text(
@@ -199,3 +273,8 @@ private fun NearbyLineRow(line: NearbyLineUi, onClick: () -> Unit) {
         }
     }
 }
+
+/** 展开 / 收起态为悬浮按钮在列表右侧留的避让：FAB 距屏幕右边 16dp + 与文字间隙 8dp − 卡片两侧内边距 */
+private val fabEndMargin = 16.dp
+private val fabAvoidGap = 8.dp
+private const val fabClearanceAnimMs = 180
