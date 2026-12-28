@@ -329,7 +329,7 @@ class ForegroundTrackingControllerTest {
     }
 
     // issue #41「900 站」：部分数据源错推的站序，拿到站表后按站名改回来，马上按真站序重查
-    @Test fun mygolbsBogusTargetOrderIsCorrectedByStopName() = runTest {
+    @Test fun bogusTargetOrderIsCorrectedByStopName() = runTest {
         val f = Fixture(this)
         val lineId = "mg:0:玉林市:1路:1"
         f.realtime.lineDetailsMap[lineId] = lineWithStops(lineId, DataSourceType.CUSTOM, busOrder = 3)

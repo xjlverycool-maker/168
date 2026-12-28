@@ -26,7 +26,7 @@ import kotlin.test.assertTrue
 /** defaultRequest / query / form、映射 vars、req.* 变量、按名补区划码、从车辆请求读运营状态 */
 class RuleMappingFeaturesTest {
 
-    private val yulin = TransitCity(cityId = "玉林市", cityName = "玉林市", mygolbsCityCode = "450900")
+    private val yulin = TransitCity(cityId = "玉林市", cityName = "玉林市", cityCode = "450900")
 
     private fun ruleHttpClient(handler: MockHandler): HttpClient = createRuleHttpClient(
         engine = MockEngine { data ->
@@ -60,7 +60,7 @@ class RuleMappingFeaturesTest {
           "baseUrl": "https://form.example.org",
           "defaultRequest": {
             "method": "POST",
-            "url": "{{baseUrl}}/ApiData.do",
+            "url": "{{baseUrl}}/api/line",
             "form": { "CITYNAME": "{{city.cityId}}", "CITYCODE": "" },
             "successCheck": { "path": "$.status", "equals": "1" }
           },
@@ -152,12 +152,12 @@ class RuleMappingFeaturesTest {
         // 远程城市只给名字：按名字补区划码，城市 ID 用名字；有歧义的不补
         val cities = provider.getSupportedCities()
         assertEquals(listOf("玉林市", "北流市", "朝阳区"), cities.map { it.cityName })
-        assertEquals("450900", cities[0].mygolbsCityCode)
+        assertEquals("450900", cities[0].cityCode)
         assertEquals("玉林市", cities[0].cityId)
         assertTrue(cities[0].province.isNotBlank() && cities[0].province != "其他", cities[0].province)
-        assertEquals("450981", cities[1].mygolbsCityCode)
+        assertEquals("450981", cities[1].cityCode)
         assertEquals("玉林", cities[1].parentCity)
-        assertNull(cities[2].mygolbsCityCode)
+        assertNull(cities[2].cityCode)
         assertEquals("朝阳区", cities[2].cityId)
         assertEquals("CITYNAME=&CITYCODE=&CMD=101", seen.last().body)
 
@@ -345,11 +345,61 @@ class RuleMappingFeaturesTest {
         )
         assertTrue(errorsOf(getForm).any { it.contains("只能用在 POST") }, errorsOf(getForm).toString())
 
-        val noUrl = rule.replace("\"url\": \"{{baseUrl}}/ApiData.do\",", "")
+        val noUrl = rule.replace("\"url\": \"{{baseUrl}}/api/line\",", "")
         assertTrue(errorsOf(noUrl).any { it.contains("url 不能为空") }, errorsOf(noUrl).toString())
 
         val badVarName = rule.replace("\"revDir\": {", "\"rev-dir\": {")
         assertTrue(errorsOf(badVarName).any { it.contains("rev-dir") }, errorsOf(badVarName).toString())
+    }
+
+    @Test
+    fun `附近线路的 statusDetail 映射读取状态第二行`() = runTest {
+        val detailRule = """
+            {
+              "schemaVersion": 1,
+              "baseUrl": "https://s.example.org",
+              "endpoints": {
+                "cities": { "static": ["450900"] },
+                "search": {
+                  "request": { "url": "{{baseUrl}}/s" },
+                  "lines": { "itemsPath": "$.lines[*]", "lineId": "$.id", "name": "$.name" }
+                },
+                "line": {
+                  "request": { "url": "{{baseUrl}}/l" },
+                  "stops": { "itemsPath": "$.stops[*]", "name": "$.n" }
+                },
+                "stop": {
+                  "request": { "url": "{{baseUrl}}/st" },
+                  "stops": {
+                    "itemsPath": "$.stops[*]",
+                    "stopId": "$.id",
+                    "name": "$.name",
+                    "lines": {
+                      "itemsPath": "$.lines[*]",
+                      "line": { "lineId": "$.lid", "name": "$.lname" },
+                      "statusText": { "path": ["$.desc", "$.shortDesc"] },
+                      "statusDetail": "$.nextOperationTimeDesc"
+                    }
+                  }
+                }
+              }
+            }
+        """.trimIndent()
+        val client = ruleHttpClient {
+            MockReply(
+                """{"stops":[{"id":"s2","name":"王曲村","lines":[
+                  {"lid":"740","lname":"740","shortDesc":"末班时间已过","nextOperationTimeDesc":"末班 19:30"}
+                ]}]}"""
+            )
+        }
+        val provider = RuleBasedTransitProvider(client) { approvedConfig(detailRule) }
+        val line = provider.getStopDetail(yulin, StopDetailRequest(stopId = "s2")).single().lines.single()
+        assertEquals("末班时间已过", line.statusText)
+        assertEquals("末班 19:30", line.statusDetail)
+
+        val broken = detailRule.replace("\"statusDetail\": \"$.nextOperationTimeDesc\"", "\"statusDetail\": { \"template\": \"{{req.token}}\" }")
+        val errors = assertIs<RuleValidationResult.Invalid>(RuleValidator.inspect(broken)).errors
+        assertTrue(errors.any { it.contains("statusDetail") }, errors.toString())
     }
 
     @Test

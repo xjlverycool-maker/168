@@ -62,7 +62,7 @@ fun FavoriteStationLine.toEntity(position: Int) = FavoriteLineEntity(
     wgsLat = wgsLat,
     wgsLng = wgsLng,
     source = source.name,
-    mygolbsCityCode = mygolbsCityCode,
+    cityCode = cityCode,
     addedAtMillis = addedAtMillis
 )
 
@@ -83,7 +83,7 @@ fun FavoriteLineEntity.toModel() = FavoriteStationLine(
     wgsLat = wgsLat,
     wgsLng = wgsLng,
     source = dataSourceOf(source),
-    mygolbsCityCode = mygolbsCityCode,
+    cityCode = cityCode,
     addedAtMillis = addedAtMillis
 )
 
@@ -102,7 +102,7 @@ fun FavoriteStation.toEntity(position: Int) = FavoriteStationEntity(
     wgsLat = wgsLat,
     wgsLng = wgsLng,
     source = source.name,
-    mygolbsCityCode = mygolbsCityCode,
+    cityCode = cityCode,
     addedAtMillis = addedAtMillis
 )
 
@@ -118,7 +118,7 @@ fun FavoriteStationEntity.toModel() = FavoriteStation(
     wgsLat = wgsLat,
     wgsLng = wgsLng,
     source = dataSourceOf(source),
-    mygolbsCityCode = mygolbsCityCode,
+    cityCode = cityCode,
     addedAtMillis = addedAtMillis
 )
 
@@ -206,7 +206,7 @@ fun TransitGroup.toRows(position: Int): RouteRows {
                 toStopOrder = line.toStopOrder,
                 startStopName = line.startStopName,
                 endStopName = line.endStopName,
-                mygolbsCityCode = line.mygolbsCityCode
+                cityCode = line.cityCode
             )
         }
     }
@@ -242,7 +242,7 @@ fun RouteRows.toModel(): TransitGroup {
                         toStopOrder = line.toStopOrder,
                         startStopName = line.startStopName,
                         endStopName = line.endStopName,
-                        mygolbsCityCode = line.mygolbsCityCode
+                        cityCode = line.cityCode
                     )
                 },
                 walkingDistanceMeters = leg.walkingDistanceMeters,
@@ -282,7 +282,7 @@ fun ScheduledReminder.toEntity(position: Int, lastScheduledTriggerAt: Long? = nu
     targetOrder = targetOrder,
     totalStops = totalStops,
     dataSourceType = dataSourceType.name,
-    mygolbsCityCode = mygolbsCityCode,
+    cityCode = cityCode,
     autoStartLiveTracking = autoStartLiveTracking,
     lastScheduledTriggerAt = lastScheduledTriggerAt,
     routeGroupId = routeGroupId,
@@ -308,7 +308,7 @@ fun ReminderEntity.toModel() = ScheduledReminder(
     targetOrder = targetOrder,
     totalStops = totalStops,
     dataSourceType = dataSourceOf(dataSourceType),
-    mygolbsCityCode = mygolbsCityCode,
+    cityCode = cityCode,
     autoStartLiveTracking = autoStartLiveTracking,
     routeGroupId = routeGroupId,
     endHour = endHour,

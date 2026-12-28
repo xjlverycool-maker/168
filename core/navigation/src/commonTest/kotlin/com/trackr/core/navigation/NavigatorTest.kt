@@ -38,12 +38,13 @@ class NavigatorTest {
     )
 
     @Test
-    fun initialState_startsAtHomeRoot_withThreeTabStacks() {
+    fun initialState_startsAtHomeRoot_withFourTabStacks() {
         val state = newState()
         assertEquals(ScreenKey.Home, state.topLevel)
         assertEquals(ScreenKey.Home, state.currentKey)
         assertTrue(state.isAtTabRoot)
-        assertEquals(listOf(ScreenKey.Home, ScreenKey.RoutePlan, ScreenKey.More), TopLevel.tabs, "第 17 步：3 个页签")
+        // 4 个一级页签：公交、路线、发现、我的（发现始终在列，不随定位/Key 隐藏）
+        assertEquals(listOf(ScreenKey.Home, ScreenKey.RoutePlan, ScreenKey.Discover, ScreenKey.More), TopLevel.tabs)
         assertEquals(TopLevel.tabs.toSet(), state.stacks.keys)
         TopLevel.tabs.forEach { tab -> assertEquals(listOf<NavKey>(tab), state.stacks.getValue(tab).toList()) }
         assertEquals(listOf<NavKey>(ScreenKey.Home), state.keysShown())
@@ -379,28 +380,26 @@ class NavigatorTest {
     }
 
     @Test
-    fun visibleTabs_withoutMapKey_dropsOnlyRoutePlan_keepingOrder() {
-        assertEquals(TopLevel.tabs, TopLevel.visibleTabs(hasMapKey = true))
-        assertEquals(
-            listOf(ScreenKey.Home, ScreenKey.More),
-            TopLevel.visibleTabs(hasMapKey = false)
-        )
-        assertTrue(TopLevel.start in TopLevel.visibleTabs(hasMapKey = false), "起始页签总在")
+    fun visibleTabs_alwaysShowsAllTopLevelTabsInOrder() {
+        // 路线规划不再按高德 Key 隐藏：无 Key 时用站名提示 + 本地直达线路规划兜底
+        assertEquals(TopLevel.tabs, TopLevel.visibleTabs())
+        assertTrue(ScreenKey.RoutePlan in TopLevel.visibleTabs())
+        assertTrue(TopLevel.start in TopLevel.visibleTabs(), "起始页签总在")
     }
 
     @Test
-    fun visibleTabs_keyClearedWhileOnRoutePlan_returnsHome_andKeyBackLeavesStateAlone() {
+    fun tabsChanged_removedRoutePlanWhileOnIt_returnsHome_andRestoringLeavesStateAlone() {
         val state = newState()
         val navigator = Navigator(state)
         navigator.selectTab(ScreenKey.RoutePlan)
         navigator.open(line49)
 
-        navigator.onTabsChanged(TopLevel.visibleTabs(hasMapKey = false).toSet())
+        navigator.onTabsChanged(TopLevel.visibleTabs().toSet() - ScreenKey.RoutePlan)
         assertEquals(ScreenKey.Home, state.topLevel)
         assertEquals(listOf<NavKey>(ScreenKey.RoutePlan), state.stacks.getValue(ScreenKey.RoutePlan).toList())
 
-        // Key 填回来：页签重新出现，但不自动切过去
-        navigator.onTabsChanged(TopLevel.visibleTabs(hasMapKey = true).toSet())
+        // 页签重新出现但不自动切过去
+        navigator.onTabsChanged(TopLevel.visibleTabs().toSet())
         assertEquals(ScreenKey.Home, state.topLevel)
     }
 

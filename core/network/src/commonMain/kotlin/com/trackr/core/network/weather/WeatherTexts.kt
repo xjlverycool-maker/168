@@ -2,54 +2,57 @@ package com.trackr.core.network.weather
 
 import kotlin.math.roundToInt
 
-/** 天空状况的展示信息：中文名 + 图标。 */
-data class SkyconMeta(val label: String, val icon: String)
+/**
+ * 天空状况的展示信息：仅中文名。
+ *
+ * 图标不再以 emoji 字符串形式存在于数据层：界面统一按 skycon code 映射
+ * `:core:designsystem` 的 `TrackrIcons` 矢量图标（Phosphor Icons, MIT）。
+ */
+data class SkyconMeta(val label: String)
 
-private val SKYCON_META: Map<String, SkyconMeta> = mapOf(
-    "CLEAR_DAY" to SkyconMeta("晴", "☀️"),
-    "CLEAR_NIGHT" to SkyconMeta("晴", "🌙"),
-    "PARTLY_CLOUDY_DAY" to SkyconMeta("多云", "⛅"),
-    "PARTLY_CLOUDY_NIGHT" to SkyconMeta("多云", "☁️"),
-    "CLOUDY" to SkyconMeta("阴", "☁️"),
-    "LIGHT_HAZE" to SkyconMeta("轻度雾霾", "🌫️"),
-    "MODERATE_HAZE" to SkyconMeta("中度雾霾", "🌫️"),
-    "HEAVY_HAZE" to SkyconMeta("重度雾霾", "🌫️"),
-    "LIGHT_RAIN" to SkyconMeta("小雨", "🌦️"),
-    "MODERATE_RAIN" to SkyconMeta("中雨", "🌧️"),
-    "HEAVY_RAIN" to SkyconMeta("大雨", "🌧️"),
-    "STORM_RAIN" to SkyconMeta("暴雨", "⛈️"),
-    "FOG" to SkyconMeta("雾", "🌫️"),
-    "LIGHT_SNOW" to SkyconMeta("小雪", "🌨️"),
-    "MODERATE_SNOW" to SkyconMeta("中雪", "❄️"),
-    "HEAVY_SNOW" to SkyconMeta("大雪", "❄️"),
-    "STORM_SNOW" to SkyconMeta("暴雪", "❄️"),
-    "DUST" to SkyconMeta("浮尘", "🌪️"),
-    "SAND" to SkyconMeta("沙尘", "🌪️"),
-    "WIND" to SkyconMeta("大风", "💨"),
+private val SKYCON_LABELS: Map<String, String> = mapOf(
+    "CLEAR_DAY" to "晴",
+    "CLEAR_NIGHT" to "晴",
+    "PARTLY_CLOUDY_DAY" to "多云",
+    "PARTLY_CLOUDY_NIGHT" to "多云",
+    "CLOUDY" to "阴",
+    "LIGHT_HAZE" to "轻度雾霾",
+    "MODERATE_HAZE" to "中度雾霾",
+    "HEAVY_HAZE" to "重度雾霾",
+    "LIGHT_RAIN" to "小雨",
+    "MODERATE_RAIN" to "中雨",
+    "HEAVY_RAIN" to "大雨",
+    "STORM_RAIN" to "暴雨",
+    "FOG" to "雾",
+    "LIGHT_SNOW" to "小雪",
+    "MODERATE_SNOW" to "中雪",
+    "HEAVY_SNOW" to "大雪",
+    "STORM_SNOW" to "暴雪",
+    "DUST" to "浮尘",
+    "SAND" to "沙尘",
+    "WIND" to "大风",
 )
 
-private val LIFE_INDEX_META: Map<String, Pair<String, String>> = mapOf(
-    "SportIndex" to ("运动" to "🏃"),
-    "RoadConditionIndex" to ("路况" to "🚗"),
-    "UltravioletIndex" to ("紫外线" to "☀️"),
-    "DressingIndex" to ("穿衣" to "🧥"),
-    "ColdRiskIndex" to ("感冒" to "🤧"),
-    "TravelIndex" to ("旅游" to "✈️"),
-    "AnglingIndex" to ("钓鱼" to "🎣"),
-    "CarWashingIndex" to ("洗车" to "🚿"),
+private val LIFE_INDEX_LABELS: Map<String, String> = mapOf(
+    "SportIndex" to "运动",
+    "RoadConditionIndex" to "路况",
+    "UltravioletIndex" to "紫外线",
+    "DressingIndex" to "穿衣",
+    "ColdRiskIndex" to "感冒",
+    "TravelIndex" to "旅游",
+    "AnglingIndex" to "钓鱼",
+    "CarWashingIndex" to "洗车",
 )
 
 private val WIND_DIRECTIONS = listOf("北风", "东北风", "东风", "东南风", "南风", "西南风", "西风", "西北风")
 
 object WeatherTexts {
     fun skycon(code: String?): SkyconMeta =
-        SKYCON_META[code] ?: SkyconMeta(code?.takeIf { it.isNotBlank() } ?: "未知天气", "🌡️")
+        SkyconMeta(SKYCON_LABELS[code] ?: code?.takeIf { it.isNotBlank() } ?: "未知天气")
 
     fun skyconLabel(code: String?): String = skycon(code).label
 
-    fun lifeIndexLabel(field: String): String = LIFE_INDEX_META[field]?.first ?: field
-
-    fun lifeIndexIcon(field: String): String = LIFE_INDEX_META[field]?.second ?: "📌"
+    fun lifeIndexLabel(field: String): String = LIFE_INDEX_LABELS[field] ?: field
 
     /** 四舍五入取整；-0.4 这类结果归零，避免界面出现 "-0°"。 */
     fun roundTemperature(celsius: Double): Int {

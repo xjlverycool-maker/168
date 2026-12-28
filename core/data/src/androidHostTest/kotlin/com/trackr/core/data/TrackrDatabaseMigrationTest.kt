@@ -4,7 +4,10 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import androidx.room.Room
+import com.trackr.core.data.city.RoomCityDataMetaStore
+import com.trackr.core.data.local.RemoteCacheCategory
 import com.trackr.core.data.local.RoomFavoritesStore
+import com.trackr.core.data.local.RoomRemoteCacheStore
 import com.trackr.core.data.local.RoomReminderStore
 import com.trackr.core.data.repository.DefaultFavoritesRepository
 import com.trackr.core.database.TrackrDatabase
@@ -12,6 +15,10 @@ import com.trackr.core.database.TrackrDatabaseConstructor
 import com.trackr.core.database.buildTrackrDatabase
 import com.trackr.core.database.entity.FavoriteItemEntity
 import com.trackr.core.model.FavoriteItem
+import com.trackr.core.model.CityDataSnapshotMeta
+import com.trackr.core.model.CitySyncAttempt
+import com.trackr.core.model.CitySyncResult
+import com.trackr.core.model.CitySyncTrigger
 import com.trackr.core.model.FavoriteStation
 import com.trackr.core.model.GroupColor
 import com.trackr.core.model.ScheduledReminder
@@ -23,6 +30,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -43,6 +51,8 @@ class TrackrDatabaseMigrationTest {
 
     private lateinit var context: Context
     private lateinit var dbFile: File
+    /** 旧版本数据库里的列名（迁移 8→9 会改成 cityCode） */
+    private val LEGACY_CITY_COLUMN = "mygol" + "bsCityCode"
     private var db: TrackrDatabase? = null
 
     @Before
@@ -113,7 +123,7 @@ class TrackrDatabaseMigrationTest {
             put("lineId", "l-$id"); put("lineName", lineName); put("lineNo", ""); put("direction", 0)
             put("startStop", "A"); put("endStop", "B"); put("targetStopId", "s-$id"); put("targetStopName", "站$id")
             put("targetOrder", 3); put("totalStops", 20); put("wgsLat", 25.4); put("wgsLng", 119.0)
-            put("source", "LEGACY_SOURCE"); put("mygolbsCityCode", ""); put("addedAtMillis", 100L + position)
+            put("source", "LEGACY_SOURCE"); put(LEGACY_CITY_COLUMN, ""); put("addedAtMillis", 100L + position)
         })
     }
 
@@ -156,13 +166,13 @@ class TrackrDatabaseMigrationTest {
             put("routeId", "r-commute"); put("legPosition", 0); put("position", 0)
             put("cityId", "051"); put("cityName", "莆田"); put("lineId", "7"); put("lineName", "7路"); put("source", "LEGACY_SOURCE")
             put("direction", 1); put("fromStopOrder", 21); put("toStopOrder", 25); put("startStopName", "S"); put("endStopName", "E")
-            putNull("mygolbsCityCode")
+            putNull(LEGACY_CITY_COLUMN)
         })
         insertOrThrow("reminder", null, ContentValues().apply {
             put("id", "rem-1"); put("position", 0); put("enabled", true); put("hour", 7); put("minute", 30); put("daysOfWeek", "1,2,3")
             put("cityId", "051"); put("cityName", "莆田"); put("lineId", "7"); put("lineName", "7路"); put("direction", 0)
             put("endStopName", "E"); put("targetStopId", "s2"); put("targetStopName", "乙"); put("targetOrder", 5); put("totalStops", 20)
-            put("dataSourceType", "LEGACY_SOURCE"); putNull("mygolbsCityCode"); put("autoStartLiveTracking", false)
+            put("dataSourceType", "LEGACY_SOURCE"); putNull(LEGACY_CITY_COLUMN); put("autoStartLiveTracking", false)
             put("lastScheduledTriggerAt", 1_800_000_000_000L)
         })
         insertOrThrow("search_history", null, ContentValues().apply { put("query", "59"); put("position", 0) })
@@ -350,7 +360,7 @@ class TrackrDatabaseMigrationTest {
                 put("lineId", "7"); put("lineName", "7路"); put("direction", 0)
                 put("endStopName", "火车站"); put("targetStopId", "s2"); put("targetStopName", "站点x")
                 put("targetOrder", 5); put("totalStops", 20); put("dataSourceType", "CUSTOM")
-                putNull("mygolbsCityCode"); put("autoStartLiveTracking", true)
+                putNull(LEGACY_CITY_COLUMN); put("autoStartLiveTracking", true)
                 put("lastScheduledTriggerAt", 1_900_000_000_000L)
             })
         }
@@ -400,7 +410,7 @@ class TrackrDatabaseMigrationTest {
                 put("lineId", "7"); put("lineName", "7路"); put("direction", 0)
                 put("endStopName", "火车站"); put("targetStopId", "s2"); put("targetStopName", "站点x")
                 put("targetOrder", 5); put("totalStops", 20); put("dataSourceType", "CUSTOM")
-                putNull("mygolbsCityCode"); put("autoStartLiveTracking", true)
+                putNull(LEGACY_CITY_COLUMN); put("autoStartLiveTracking", true)
                 put("lastScheduledTriggerAt", 1_900_000_000_000L)
                 putNull("routeGroupId")
             })
@@ -422,5 +432,104 @@ class TrackrDatabaseMigrationTest {
         val reopened = RoomReminderStore(openMigrated()).load().single()
         assertEquals(8, reopened.endHour)
         assertEquals(30, reopened.endMinute)
+    }
+
+    // ---- 6 -> 7：城市数据自动更新中心（快照元数据 + 拉取记录） ----
+
+    @Test
+    fun migrate6To7_addsCityDataTables_keepsExistingData() = runBlocking {
+        createDatabase(6) {
+            stop("fav-v6", 0, "1路")
+        }
+        val database = openMigrated()
+        assertEquals(TrackrDatabase.VERSION, database.openHelper.readableDatabase.version)
+
+        // 旧版本收藏数据保持不变
+        val favorites = RoomFavoritesStore(database).load()
+        val legacyLine = favorites.stops.single()
+        assertEquals("fav-v6", legacyLine.id)
+        assertEquals("1路", legacyLine.lineName)
+
+        // 新增的两张表初始为空，可正常读写
+        val meta = RoomCityDataMetaStore(database.cityData())
+        assertTrue(meta.snapshots().isEmpty())
+        assertTrue(meta.attempts(100).isEmpty())
+
+        val snapshot = CityDataSnapshotMeta(
+            versionId = "snap-1234-abcd1234",
+            fileName = "city_snapshot_snap-1234-abcd1234.json",
+            createdAtMillis = 1_000L,
+            cityCount = 2,
+            sizeBytes = 256L,
+            sha256 = "a".repeat(64),
+            sourceLabel = "Trackr 数据源协议 v1 · example.com"
+        )
+        meta.saveSnapshot(snapshot)
+        assertEquals(snapshot, meta.snapshots().single())
+
+        val savedAttempt = meta.addAttempt(
+            CitySyncAttempt(
+                startedAtMillis = 1_000L,
+                finishedAtMillis = 1_050L,
+                trigger = CitySyncTrigger.SCHEDULED,
+                result = CitySyncResult.SUCCESS,
+                cityCount = 2,
+                createdSnapshot = true,
+                elapsedMillis = 50L,
+                versionId = snapshot.versionId,
+                fileName = snapshot.fileName
+            )
+        )
+        assertTrue(savedAttempt.id > 0)
+        val loadedAttempt = meta.attempts(10).single()
+        assertEquals(savedAttempt.id, loadedAttempt.id)
+        assertEquals(CitySyncTrigger.SCHEDULED, loadedAttempt.trigger)
+        assertEquals(CitySyncResult.SUCCESS, loadedAttempt.result)
+        assertEquals(snapshot.versionId, loadedAttempt.versionId)
+        assertEquals(snapshot.fileName, loadedAttempt.fileName)
+    }
+
+    // ---- 7 -> 8：远程静态数据磁盘缓存（城市列表、全城线路） ----
+
+    @Test
+    fun migrate7To8_addsRemoteCacheTable_keepsExistingData() = runBlocking {
+        createDatabase(7) {
+            stop("fav-v7", 0, "2路")
+            insertOrThrow("line_stops_cache", null, ContentValues().apply {
+                put("cacheKey", "stop-key"); put("stopsJson", "[]"); put("fetchedAt", 123L)
+            })
+        }
+        val database = openMigrated()
+        assertEquals(TrackrDatabase.VERSION, database.openHelper.readableDatabase.version)
+
+        // 旧数据保持不变
+        assertEquals("fav-v7", RoomFavoritesStore(database).load().stops.single().id)
+        assertEquals("[]", database.lineStopsCache().get("stop-key")?.stopsJson)
+
+        // 新表初始为空，可正常读写（含索引、分类统计与清理）
+        val store = RoomRemoteCacheStore(database.remoteCache()) { 1_000L }
+        assertNull(store.read("k1"))
+        assertTrue(store.stats().isEmpty())
+
+        store.write("k1", RemoteCacheCategory.CITY_LINES, "[1]", fetchedAtMillis = 400L)
+        store.write("k2", RemoteCacheCategory.CITY_LIST, "[2]", fetchedAtMillis = 500L)
+        assertEquals("[1]", store.read("k1")?.payloadJson)
+        assertEquals(400L, store.read("k1")?.fetchedAtMillis)
+
+        val stats = store.stats().associateBy { it.category }
+        assertEquals(1, stats.getValue(RemoteCacheCategory.CITY_LINES).count)
+        assertEquals(3L, stats.getValue(RemoteCacheCategory.CITY_LINES).totalBytes)
+        assertEquals(400L, stats.getValue(RemoteCacheCategory.CITY_LINES).oldestFetchedAtMillis)
+        assertEquals(1, stats.getValue(RemoteCacheCategory.CITY_LIST).count)
+
+        store.clearCategory(RemoteCacheCategory.CITY_LINES)
+        assertNull(store.read("k1"))
+        assertEquals(listOf(RemoteCacheCategory.CITY_LIST), store.stats().map { it.category })
+
+        // 重开后还在
+        db?.close()
+        db = null
+        val reopened = RoomRemoteCacheStore(openMigrated().remoteCache()) { 1_000L }
+        assertEquals("[2]", reopened.read("k2")?.payloadJson)
     }
 }

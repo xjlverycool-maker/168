@@ -74,9 +74,9 @@ class AmapWeatherClientTest {
         val coordinates = client.convertCoordinates(108.96799, 34.073274)
 
         assertTrue(requested!!.startsWith("https://restapi.amap.com/v3/assistant/coordinate/convert?"))
-        assertTrue("coordsys=gps" in requested!!)
-        assertTrue("locations=108.96799%2C34.073274" in requested!! || "locations=108.96799,34.073274" in requested!!)
-        assertTrue("jscode=" !in requested!!)
+        assertTrue("coordsys=gps" in requested)
+        assertTrue("locations=108.96799%2C34.073274" in requested || "locations=108.96799,34.073274" in requested)
+        assertTrue("jscode=" !in requested)
         assertEquals(listOf(AmapCoordinate(108.970713, 34.075428), AmapCoordinate(108.9, 34.0)), coordinates)
     }
 

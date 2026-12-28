@@ -9,6 +9,7 @@ import com.trackr.core.model.AmapTipItem
 import com.trackr.core.model.AmapTransitSchemeResult
 import com.trackr.core.model.BusStop
 import com.trackr.core.model.CandidateLine
+import com.trackr.core.model.DepartureTimeOption
 import com.trackr.core.model.EngineMode
 import com.trackr.core.model.GeoPoint
 import com.trackr.core.model.GroupCategory
@@ -34,7 +35,7 @@ import kotlin.uuid.Uuid
  * [RoutePlanRepository] 的实现：第 17 步从 `FavoritesGroupViewModel` 原样搬来的输入提示 / 算路缓存、
  * 坐标补全、跨城 `cityd`、方案对齐和本地兜底（逻辑不变）。Koin `single`，缓存跟着进程。
  *
- * @param coordinator 实时数据源搜索 / 站点 / 线路（本地站点提示与本地兜底方案用）；为 null 时没有本地兜底（测试用）
+ * @param coordinator 实时数据源搜索 / 站点 / 线路（本地站点提示与本地直达线路兜底用）；为 null 时没有本地兜底（测试用）
  */
 class DefaultRoutePlanRepository(
     private val gateway: AmapRouteGateway,
@@ -42,7 +43,7 @@ class DefaultRoutePlanRepository(
     private val coordinator: TransitProviderCoordinator? = null,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     /** 墙钟（毫秒），用于算路缓存时间桶；测试可替换 */
-    private val wallClockMillis: () -> Long = { kotlin.time.Clock.System.now().toEpochMilliseconds() }
+    private val wallClockMillis: () -> Long = { kotlin.time.Clock.System.now().toEpochMilliseconds() },
 ) : RoutePlanRepository {
 
     companion object {
@@ -89,7 +90,7 @@ class DefaultRoutePlanRepository(
         useAmap: Boolean
     ): AmapTipItem {
         if (tip.location.contains(",")) return tip
-        if (useAmap) {
+        if (useAmap && gateway.isConfigured()) {
             val amapFound = prioritizeCurrentCityTips(
                 tips = gateway.searchTips(tip.name, city.cityName, location).getOrNull().orEmpty(),
                 city = city
@@ -105,13 +106,14 @@ class DefaultRoutePlanRepository(
         origin: AmapTipItem,
         destination: AmapTipItem,
         city: TransitCity,
-        useAmap: Boolean
+        useAmap: Boolean,
+        departureTime: DepartureTimeOption
     ): List<AmapTransitSchemeResult> {
         val effectiveOrigin = origin
         val effectiveDest = destination
         val (originCity, destCity) = resolvePlanCities(effectiveOrigin, effectiveDest, city)
 
-        val cacheKey = buildPlanCacheKey(city, originCity, destCity, effectiveOrigin.location, effectiveDest.location)
+        val cacheKey = buildPlanCacheKey(city, originCity, destCity, effectiveOrigin.location, effectiveDest.location, departureTime)
         val cached = cacheKey?.let { planCache.get(it) }
 
         var schemes: List<AmapTransitSchemeResult> = emptyList()
@@ -126,7 +128,8 @@ class DefaultRoutePlanRepository(
                     originName = effectiveOrigin.name,
                     destName = effectiveDest.name,
                     cityName = originCity,
-                    cityd = destCity
+                    cityd = destCity,
+                    departureTime = departureTime
                 ).getOrNull().orEmpty()
 
                 if (schemes.isNotEmpty()) {
@@ -134,7 +137,8 @@ class DefaultRoutePlanRepository(
                 }
             }
 
-            if (schemes.isEmpty()) {
+
+            if (departureTime == DepartureTimeOption.Now && schemes.isEmpty()) {
                 schemes = planLocalTransitRoute(effectiveOrigin, effectiveDest, city)
             }
 
@@ -187,18 +191,26 @@ class DefaultRoutePlanRepository(
         }
     }
 
-    /** 算路缓存键：城市 + 跨城起终点城市 + 6 位小数坐标 + 15 分钟时间桶；坐标非法时不缓存 */
+    /**
+     * 算路缓存键：城市 + 跨城起终点城市 + 6 位小数坐标 + 时间因子；坐标非法时不缓存。
+     * - 现在出发：15 分钟时间桶；
+     * - 预约出发：预约时间戳本身（同一预约时刻重复查询命中，不同预约时刻不串）。
+     */
     private fun buildPlanCacheKey(
         city: TransitCity,
         originCity: String,
         destCity: String?,
         originLngLat: String,
-        destLngLat: String
+        destLngLat: String,
+        departureTime: DepartureTimeOption
     ): String? {
         val o = AmapTransitApiClient.formatLngLat(originLngLat) ?: return null
         val d = AmapTransitApiClient.formatLngLat(destLngLat) ?: return null
-        val bucket = wallClockMillis() / PLAN_CACHE_BUCKET_MS
-        return "${city.cityId}|${city.cityName}|$originCity|${destCity.orEmpty()}|$o|$d|$bucket"
+        val timeFactor = when (departureTime) {
+            DepartureTimeOption.Now -> "now:${wallClockMillis() / PLAN_CACHE_BUCKET_MS}"
+            is DepartureTimeOption.Scheduled -> "at:${departureTime.epochMillis}"
+        }
+        return "${city.cityId}|${city.cityName}|$originCity|${destCity.orEmpty()}|$o|$d|$timeFactor"
     }
 
     /**
@@ -210,7 +222,7 @@ class DefaultRoutePlanRepository(
     }
 
     private fun isTipInCity(tip: AmapTipItem, city: TransitCity): Boolean {
-        val currentCityCode = city.mygolbsCityCode?.let { AmapTransitApiClient.cityAdcodeOf(it) }
+        val currentCityCode = city.cityCode?.let { AmapTransitApiClient.cityAdcodeOf(it) }
         val tipCityCode = AmapTransitApiClient.cityAdcodeOf(tip.adcode)
         if (currentCityCode != null && tipCityCode != null) {
             return currentCityCode == tipCityCode
@@ -231,7 +243,7 @@ class DefaultRoutePlanRepository(
         dest: AmapTipItem,
         city: TransitCity
     ): Pair<String, String?> {
-        val currentCityCode = city.mygolbsCityCode?.let { AmapTransitApiClient.cityAdcodeOf(it) }
+        val currentCityCode = city.cityCode?.let { AmapTransitApiClient.cityAdcodeOf(it) }
         val originCityCode = AmapTransitApiClient.cityAdcodeOf(origin.adcode)
         val destCityCode = AmapTransitApiClient.cityAdcodeOf(dest.adcode)
         val originCity = originCityCode ?: city.cityName
@@ -345,7 +357,7 @@ class DefaultRoutePlanRepository(
                             toStopOrder = matchingDest.targetOrder,
                             startStopName = origLine.targetStopName,
                             endStopName = matchingDest.targetStopName,
-                            mygolbsCityCode = city.mygolbsCityCode
+                            cityCode = city.cityCode
                         )
                         val leg = TransitLeg(
                             legIndex = 0,

@@ -54,18 +54,23 @@ class NavigationStateRestorationTest {
     /** 每个 ScreenKey 子类一个样本；新增子类时这里和 TrackrSavedStateConfiguration 都要加。 */
     private val oneOfEachKey: List<ScreenKey> = listOf(
         ScreenKey.Home, ScreenKey.RoutePlan, ScreenKey.FavoritesGroup, ScreenKey.Search,
-        line49, stop, ScreenKey.More, ScreenKey.About,
+        line49, stop, ScreenKey.More, ScreenKey.Discover, ScreenKey.About, ScreenKey.AboutDevice,
+        ScreenKey.PredictiveBackPreview,
         ScreenKey.RouteDetail(groupId = "g1"), ScreenKey.RouteEdit(groupId = "g1"), ScreenKey.FavoritesEdit,
         ScreenKey.ChooseBoardedBus(sessionId = "s-1"),
         ScreenKey.ReminderEdit(reminderId = "r1"), ScreenKey.AmapKey, ScreenKey.ThemeSettings,
         ScreenKey.ThemeSchemes, ScreenKey.NoticeList,
         ScreenKey.NoticeDetail(
-            url = "https://www.chelaile.net.cn/nt4web/202612/fbb4c571.html",
+            url = "https://notice.example.org/news/fbb4c571.html",
             fallbackTitle = "25路、71路站点调整",
             fallbackTime = "昨天"
         ),
         ScreenKey.DataSource, ScreenKey.DataSourceImport,
         ScreenKey.Weather(cityId = "076", lng = 108.94, lat = 34.27, name = "西安"),
+        ScreenKey.CityDataUpdate,
+        ScreenKey.Metro,
+        ScreenKey.MetroCities,
+        ScreenKey.MetroCity(cityCode = "021"),
     )
 
     class PageViewModel : ViewModel() {
@@ -261,7 +266,10 @@ class NavigationStateRestorationTest {
             is ScreenKey.LineDetail -> ScreenKey.LineDetail.serializer()
             is ScreenKey.StopDetail -> ScreenKey.StopDetail.serializer()
             ScreenKey.More -> ScreenKey.More.serializer()
+            ScreenKey.Discover -> ScreenKey.Discover.serializer()
             ScreenKey.About -> ScreenKey.About.serializer()
+            ScreenKey.AboutDevice -> ScreenKey.AboutDevice.serializer()
+            ScreenKey.PredictiveBackPreview -> ScreenKey.PredictiveBackPreview.serializer()
             ScreenKey.ThemeSettings -> ScreenKey.ThemeSettings.serializer()
             ScreenKey.ThemeSchemes -> ScreenKey.ThemeSchemes.serializer()
             is ScreenKey.RouteDetail -> ScreenKey.RouteDetail.serializer()
@@ -275,5 +283,9 @@ class NavigationStateRestorationTest {
             ScreenKey.DataSource -> ScreenKey.DataSource.serializer()
             ScreenKey.DataSourceImport -> ScreenKey.DataSourceImport.serializer()
             is ScreenKey.Weather -> ScreenKey.Weather.serializer()
+            ScreenKey.CityDataUpdate -> ScreenKey.CityDataUpdate.serializer()
+            ScreenKey.Metro -> ScreenKey.Metro.serializer()
+            ScreenKey.MetroCities -> ScreenKey.MetroCities.serializer()
+            is ScreenKey.MetroCity -> ScreenKey.MetroCity.serializer()
         }.descriptor.serialName
 }

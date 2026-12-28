@@ -17,7 +17,7 @@ import kotlin.test.assertTrue
 /** 搜索的第二个请求（search.stopsRequest）、附近站逐站补查线路（nearby.fillLinesFromStop）、字段取数字（numberAt） */
 class RuleSearchNearbyTest {
 
-    private val city = TransitCity(cityId = "c1", cityName = "示例市", mygolbsCityCode = "450900")
+    private val city = TransitCity(cityId = "c1", cityName = "示例市", cityCode = "450900")
 
     private fun approvedConfig(ruleJson: String): CustomSourceConfig {
         val result = RuleValidator.inspect(ruleJson)

@@ -64,10 +64,10 @@ class BaseTransitApiClientTest {
     }
 
     @Test
-    fun testResolveDistance_prefersServerDistance() {
+    fun testResolveDistance_prefersLocalCoordinates_whenAvailable() {
         val client = TestTransitApiClient(unusedHttpClient())
 
-        // Server distance > 0 is preferred
+        // 模型里的坐标已统一成 WGS-84：有精确定位时以本地重算为准，避免上游 GCJ 米数或旧缓存偏差
         val dist = client.testResolveDistance(
             serverDistance = 350,
             userLat = 31.23,
@@ -75,7 +75,17 @@ class BaseTransitApiClientTest {
             stationLat = 31.24,
             stationLng = 121.48
         )
-        assertEquals(350, dist)
+        assertEquals(1463, dist)
+
+        // 没有用户坐标时才用上游给的米数
+        val serverOnly = client.testResolveDistance(
+            serverDistance = 350,
+            userLat = null,
+            userLng = null,
+            stationLat = 31.24,
+            stationLng = 121.48
+        )
+        assertEquals(350, serverOnly)
     }
 
     @Test

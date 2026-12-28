@@ -22,6 +22,8 @@ class WeatherLocationResolver(
                         address = regeo.address,
                         source = "amap",
                         fullAddress = regeo.formattedAddress,
+                        cityName = regeo.cityName,
+                        adcode = regeo.adcode,
                     )
                 }
             } catch (error: CancellationException) {

@@ -271,6 +271,154 @@ class RuleExtensionsTest {
         assertEquals(1, bus.polylineIndex)
     }
 
+    private val separatePolylineRule = """
+        {
+          "schemaVersion": 2,
+          "name": "轨迹分离请求规则",
+          "baseUrl": "https://line.example.org",
+          "defaultRequest": {
+            "method": "GET",
+            "successCheck": { "path": "$.status", "equals": "1" }
+          },
+          "endpoints": {
+            "cities": { "static": ["450900"] },
+            "search": {
+              "request": { "url": "{{baseUrl}}/api", "query": { "op": "search", "key": "{{keyword}}" } },
+              "lines": { "itemsPath": "$.lines[*]", "lineId": "$.id", "name": "$.name" }
+            },
+            "line": {
+              "request": { "url": "{{baseUrl}}/api", "query": { "op": "line", "line": "{{lineId}}" } },
+              "line": { "lineId": "$.id", "name": "$.name" },
+              "stops": { "itemsPath": "$.stops[*]", "name": "$.n", "order": "$.o" },
+              "polylineRequest": {
+                "request": { "url": "{{baseUrl}}/api", "query": { "op": "route", "line": "{{lineId}}" } },
+                "polyline": { "itemsPath": "$.points[*]", "lat": "$.la", "lng": "$.lo" }
+              }
+            },
+            "stop": {
+              "request": { "url": "{{baseUrl}}/api", "query": { "op": "stop" } },
+              "stops": { "itemsPath": "$.stops[*]", "name": "$.n" }
+            }
+          }
+        }
+    """.trimIndent()
+
+    private val polylineFromDetailVarRule = """
+        {
+          "schemaVersion": 2,
+          "name": "轨迹引用主请求变量规则",
+          "baseUrl": "https://line.example.org",
+          "defaultRequest": {
+            "method": "GET",
+            "successCheck": { "path": "$.status", "equals": "1" }
+          },
+          "endpoints": {
+            "cities": { "static": ["450900"] },
+            "search": {
+              "request": { "url": "{{baseUrl}}/api", "query": { "op": "search", "key": "{{keyword}}" } },
+              "lines": { "itemsPath": "$.lines[*]", "lineId": "$.id", "name": "$.name" }
+            },
+            "line": {
+              "request": { "url": "{{baseUrl}}/api", "query": { "op": "line", "line": "{{lineId}}" } },
+              "extractVars": { "rid": "$.rid" },
+              "line": { "lineId": "$.id", "name": "$.name" },
+              "stops": { "itemsPath": "$.stops[*]", "name": "$.n", "order": "$.o" },
+              "polylineRequest": {
+                "request": {
+                  "url": "{{baseUrl}}/api",
+                  "query": { "op": "route", "rid": "{{detail.rid}}" }
+                },
+                "polyline": { "itemsPath": "$.points[*]", "lat": "$.la", "lng": "$.lo" }
+              }
+            },
+            "stop": {
+              "request": { "url": "{{baseUrl}}/api", "query": { "op": "stop" } },
+              "stops": { "itemsPath": "$.stops[*]", "name": "$.n" }
+            }
+          }
+        }
+    """.trimIndent()
+
+    @Test
+    fun `轨迹来自额外请求时与主请求并发映射，轨迹请求失败只丢轨迹`() = runTest {
+        val seen = ArrayList<String>()
+        val client = clientWithHeaders { data ->
+            val op = data.queryParameter("op").orEmpty()
+            seen += op
+            when (op) {
+                "line" -> Triple(
+                    """{"status":1,"id":"L1","name":"1路","stops":[{"n":"起点","o":1},{"n":"终点","o":2}]}""",
+                    200,
+                    null
+                )
+                "route" -> Triple(
+                    """{"status":1,"points":[{"la":22.6000,"lo":108.3000},{"la":22.6050,"lo":108.3050}]}""",
+                    200,
+                    null
+                )
+                else -> Triple("{}", 404, null)
+            }
+        }
+        val provider = RuleBasedTransitProvider(client) { approvedConfig(separatePolylineRule) }
+        val valid = assertIs<RuleValidationResult.Valid>(RuleValidator.inspect(separatePolylineRule))
+        assertTrue(valid.inspection.capabilities.polyline)
+
+        val detail = provider.getLineDetail(city, com.trackr.core.network.provider.model.LineDetailRequest("L1"))
+
+        assertEquals(listOf("line", "route"), seen.sorted())
+        assertEquals(listOf("起点", "终点"), detail.stops.map { it.name })
+        assertEquals(2, detail.polyline.size)
+        assertEquals(22.6050, detail.polyline[1].lat, 1e-9)
+        assertEquals(108.3050, detail.polyline[1].lng, 1e-9)
+
+        // 轨迹请求失败：线路、站表照常返回，轨迹为空
+        val failingClient = clientWithHeaders { data ->
+            when (data.queryParameter("op")) {
+                "line" -> Triple(
+                    """{"status":1,"id":"L1","name":"1路","stops":[{"n":"起点","o":1},{"n":"终点","o":2}]}""",
+                    200,
+                    null
+                )
+                else -> Triple("""{"errmsg":"route down"}""", 500, null)
+            }
+        }
+        val failingProvider = RuleBasedTransitProvider(failingClient) { approvedConfig(separatePolylineRule) }
+        val fallback = failingProvider.getLineDetail(city, com.trackr.core.network.provider.model.LineDetailRequest("L1"))
+        assertEquals(listOf("起点", "终点"), fallback.stops.map { it.name })
+        assertTrue(fallback.polyline.isEmpty())
+    }
+
+    @Test
+    fun `轨迹请求可引用主请求 extractVars，且 polyline 与 polylineRequest 只能写一个`() = runTest {
+        val seenRid = ArrayList<String>()
+        val client = clientWithHeaders { data ->
+            when (data.queryParameter("op")) {
+                "line" -> Triple(
+                    """{"status":1,"id":"L1","name":"1路","rid":"R9","stops":[{"n":"起点","o":1}]}""",
+                    200,
+                    null
+                )
+                "route" -> {
+                    seenRid += data.queryParameter("rid").orEmpty()
+                    Triple("""{"status":1,"points":[{"la":22.6,"lo":108.3}]}""", 200, null)
+                }
+                else -> Triple("{}", 404, null)
+            }
+        }
+        val provider = RuleBasedTransitProvider(client) { approvedConfig(polylineFromDetailVarRule) }
+        val detail = provider.getLineDetail(city, com.trackr.core.network.provider.model.LineDetailRequest("L1"))
+
+        assertEquals(listOf("R9"), seenRid)
+        assertEquals(1, detail.polyline.size)
+
+        val both = polylineFromDetailVarRule.replaceFirst(
+            "\"polylineRequest\"",
+            "\"polyline\": { \"itemsPath\": \"\$.points[*]\", \"lat\": \"\$.la\", \"lng\": \"\$.lo\" },\n\"polylineRequest\""
+        )
+        val errors = assertIs<RuleValidationResult.Invalid>(RuleValidator.inspect(both)).errors
+        assertTrue(errors.any { it.contains("polylineRequest") && it.contains("只能写一个") }, errors.toString())
+    }
+
     @Test
     fun `分组时刻表解析下一班、计划标记、高峰标签、停发与备注`() = runTest {
         val bodies = ArrayList<String>()

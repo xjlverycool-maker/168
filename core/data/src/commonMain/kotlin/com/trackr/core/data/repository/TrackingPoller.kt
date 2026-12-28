@@ -74,7 +74,7 @@ class TrackingPoller(
             val plan = TrackingEngine.watchPollPlan(session)
             val result: Result<(TrackingSession) -> TrackingEngine.Result> = try {
                 if (target != null && plan != null) {
-                    withContext(requestDispatcher) { watchPoller.poll(target, plan, cityFor(target.cityId, target.mygolbsCityCode, target.cityName)) }.map { poll ->
+                    withContext(requestDispatcher) { watchPoller.poll(target, plan, cityFor(target.cityId, target.cityCode, target.cityName)) }.map { poll ->
                         currentCoroutineContext().ensureActive()
                         if (current() != null) tracking.recordLineBuses(sessionId, generation, poll.lines.mapValues { it.value.buses })
                         operating = LineOperatingState.RUNNING
@@ -90,7 +90,7 @@ class TrackingPoller(
                     val sharedDetail = shared?.takeIf { matchesRequest(it, session) }?.detail
                     shared = null
                     val fetched = if (sharedDetail != null) Result.success(sharedDetail) else withContext(requestDispatcher) { realtime.getLineDetail(
-                        city = cityFor(leg.cityId, leg.mygolbsCityCode), lineId = leg.lineId,
+                        city = cityFor(leg.cityId, leg.cityCode), lineId = leg.lineId,
                         targetOrder = requestOrder(session),
                         stationId = state.targetStopId.ifBlank { leg.targetStopId }, source = leg.source,
                         lineNameHint = state.lineName, directionHint = leg.direction
@@ -318,7 +318,7 @@ class TrackingPoller(
 
     private fun cityFor(id: String, code: String, name: String = ""): TransitCity =
         settings.selectedCity.value.takeIf { it.cityId == id }
-            ?: TransitCity(cityId = id, cityName = name, mygolbsCityCode = code.takeIf { it.isNotEmpty() })
+            ?: TransitCity(cityId = id, cityName = name, cityCode = code.takeIf { it.isNotEmpty() })
 
     /** 若设了定时结束时间且处于等车阶段，不让单轮休眠越过结束时刻太久 */
     private fun capIntervalToAutoStop(state: TrackingSessionState, intervalMs: Long, nowMillis: Long): Long {

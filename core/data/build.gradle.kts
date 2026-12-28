@@ -17,6 +17,8 @@ kotlin {
             implementation(libs.kotlinx.serialization.json)
             api(libs.kotlinx.coroutines.core)
             implementation(libs.atomicfu)
+            // 城市快照文件读写（App 私有目录、临时文件 + 原子替换）与 SHA-256
+            implementation(libs.okio)
         }
         commonTest.dependencies {
             implementation(kotlin("test"))

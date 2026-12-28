@@ -13,4 +13,7 @@ interface UserLocationStore {
     val userLocation: StateFlow<Pair<Double, Double>?>
 
     fun updateUserLocation(lat: Double, lng: Double)
+
+    /** 清除已保存的精确定位（关闭定位 / 撤回同意时调用，只保留所选城市） */
+    fun clearUserLocation()
 }

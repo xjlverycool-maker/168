@@ -95,12 +95,12 @@ class DefaultSettingsRepository private constructor(
         val cityJson = initial.selectedCityJson
         if (!cityJson.isNullOrBlank()) {
             try {
-                val city = json.decodeFromString<TransitCity>(cityJson)
+                val city = json.decodeFromString<TransitCity>(normalizeLegacyCityCodeJson(cityJson))
                 val prov = if (city.province.isNotBlank()) city.province else ProvinceCityCatalog.inferProvince(city.cityName)
                 return city.copy(province = prov)
             } catch (_: Exception) {}
         }
-        return TransitCity(cityId = "", cityName = "上海", pinyin = "ShangHai", supportSubway = true, isHot = true, mygolbsCityCode = "310100", province = "直辖市")
+        return TransitCity(cityId = "", cityName = "上海", pinyin = "ShangHai", supportSubway = true, isHot = true, cityCode = "310100", province = "直辖市")
     }
 
     override fun setNearbyStopsCount(count: Int) {

@@ -235,7 +235,8 @@ internal fun RuleDocument.withRequestDefaults(): RuleDocument {
             ),
             line = e.line.copy(
                 request = e.line.request.m(),
-                busesRequest = e.line.busesRequest?.let { it.copy(request = it.request.m()) }
+                busesRequest = e.line.busesRequest?.let { it.copy(request = it.request.m()) },
+                polylineRequest = e.line.polylineRequest?.let { it.copy(request = it.request.m()) }
             ),
             stop = e.stop.copy(request = e.stop.request.m()),
             nearby = e.nearby?.let { it.copy(request = it.request.m()) },
@@ -660,8 +661,20 @@ data class LineEndpoint(
     val buses: LiveBusMapping? = null,
     val busesOrderResolve: String = "direct",
     val busesRequest: LineBusesRequest? = null,
-    /** 线路拟合轨迹；可选 */
-    val polyline: PolylineMapping? = null
+    /** 线路拟合轨迹；可选。轨迹和主请求在同一个响应里时写这里 */
+    val polyline: PolylineMapping? = null,
+    /**
+     * 轨迹来自另一个请求时写这里（与主请求、`busesRequest` 并发），和 [polyline] 只能写一个。
+     * 轨迹请求失败只丢轨迹，不影响线路、站表与车辆；`vars` 里可用 `{{detail.<key>}}` 引用主请求的 `extractVars`。
+     */
+    val polylineRequest: LinePolylineRequest? = null
+)
+
+/** 轨迹的第二个请求：`request` 的响应按 [polyline] 取出拟合轨迹点 */
+@Serializable
+data class LinePolylineRequest(
+    val request: RuleRequest,
+    val polyline: PolylineMapping
 )
 
 @Serializable

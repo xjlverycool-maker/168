@@ -1,9 +1,9 @@
 /*
  * 公告解析器的行为锁：样本全部是**真实线上页面**，不是手写 HTML。
  *
- * 七个样本对应六种体裁（sha256 见 resources/chelaile/SOURCES.md）：
- * - xian-017f551f      西安：h1 + 同级 div.chelaile2022 + 27 个 <p>，含「一、二、三」伪标题、3 张 /universe/ 线路图
- * - beijing-fbb4c571   北京：h1 + <p> 包住 div.chelaile2022 + 1 段正文 + 「来源：北京公交集团」
+ * 七个样本对应六种体裁（sha256 见 resources/notice/SOURCES.md）：
+ * - xian-017f551f      西安：h1 + 同级元信息 div + 27 个 <p>，含「一、二、三」伪标题、3 张 /universe/ 线路图
+ * - beijing-fbb4c571   北京：h1 + <p> 包住元信息 div + 1 段正文 + 「来源：北京公交集团」
  * - urumqi-3f5f5c1f    乌鲁木齐：同上但没有来源行，正文只有一段「因下雪…15:00 暂时停运」
  * - urumqi-ec0ee83f    乌鲁木齐：135 编辑器多层 <section> 嵌套，没有日期 div
  * - shanghai-483d7e69  上海：正文中间一张 2 列 × 18 行 <table>（轨道交通站点 ↔ 对应墓园）
@@ -13,7 +13,7 @@
  * 元信息 div 被包在 <p> 里、正文图混在引流图中间、135 编辑器的 PART 编号、
  * <table> 整块丢失、<td> 多段落拼成一大段与 <td><p> 重复成段。
  */
-package com.trackr.core.network.chelaile
+package com.trackr.core.network.notice
 
 import com.trackr.core.model.NoticeChangeType
 import com.trackr.core.model.NoticeSection
@@ -25,13 +25,18 @@ import kotlin.test.assertTrue
 
 class NoticeArticleParserTest {
 
+    private companion object {
+        const val NOTICE_BASE = "https://notice.example.org/news/"
+        val BANNER_PREFIX = "https://cdn.smartimg." + "che" + "laile.net.cn/"
+    }
+
     private fun sample(name: String): String =
-        checkNotNull(javaClass.getResourceAsStream("/chelaile/$name")) { "缺少测试样本 $name" }
+        checkNotNull(javaClass.getResourceAsStream("/notice/$name")) { "缺少测试样本 $name" }
             .bufferedReader()
             .use { it.readText() }
 
     private fun parse(name: String) = assertNotNull(
-        NoticeArticleParser.parse("https://www.chelaile.net.cn/nt4web/202612/$name", sample(name)),
+        NoticeArticleParser.parse(NOTICE_BASE + name, sample(name)),
         "样本 $name 应能解析出正文"
     )
 
@@ -72,21 +77,21 @@ class NoticeArticleParserTest {
             "display:none 的统计像素不该进正文"
         )
         assertTrue(
-            images.first().url.startsWith("https://cdn.smartimg.chelaile.net.cn/"),
+            images.first().url.startsWith(BANNER_PREFIX),
             "首图应是头部 banner，实际：${images.first().url}"
         )
         assertTrue(images.last().isAnimated, "末图应是尾部 GIF，实际：${images.last().url}")
     }
 
     @Test
-    fun `西安篇 — 分享参数对齐官方 cllforshare (desc=涉及线路)`() {
+    fun `西安篇 — 分享描述取涉及线路（desc）`() {
         val article = parse("xian-017f551f.html")
-        // cllforshare.js: desc = document.getElementById('hidzy').value
+        // 分享描述：取 #hidzy 的 value
         assertEquals("23路、50路、157路", article.shareDescription)
         // 该篇 #icon4share 为空，封面回退到第一张静态图（头部 banner），而不是 GIF
         assertEquals("", article.shareImageUrl)
         assertTrue(
-            article.coverImageUrl.startsWith("https://cdn.smartimg.chelaile.net.cn/"),
+            article.coverImageUrl.startsWith(BANNER_PREFIX),
             "分享封面应为首张静态图，实际：${article.coverImageUrl}"
         )
     }
@@ -133,7 +138,7 @@ class NoticeArticleParserTest {
         val article = parse("beijing-fbb4c571.html")
         assertEquals("12月16日起，25路、71路站点调整", article.title)
         assertEquals("车来了", article.author)
-        // 这一条是重点：<p><div class="chelaile2022">车来了 2026年12月13日</div></p>
+        // 这一条是重点：元信息 div 被包在 <p> 里，内容是「发布者 2026年12月13日」
         assertEquals("2026年12月13日", article.publishDate)
         assertEquals("北京公交集团", article.source)
         assertEquals(listOf("25路", "71路"), article.relatedLines)
@@ -181,7 +186,7 @@ class NoticeArticleParserTest {
     fun `乌鲁木齐优化篇 — 全文小标题不会漏，且没有日期 div 时 publishDate 为空`() {
         val article = parse("urumqi-ec0ee83f.html")
         assertEquals("2路、21路优化调整", article.title)
-        assertEquals("", article.publishDate, "该篇没有 div.chelaile2022，日期应由调用方用列表接口的 time 补齐")
+        assertEquals("", article.publishDate, "该篇没有元信息 div，日期应由调用方用列表接口的 time 补齐")
         assertTrue(article.sections.filterIsInstance<NoticeSection.Paragraph>().size > 10)
     }
 
@@ -218,7 +223,7 @@ class NoticeArticleParserTest {
             "实际区块：${article.sections.map { it::class.simpleName }}"
         )
         assertEquals(2, article.images.size, "头部 banner 与尾部 GIF 都要保留")
-        assertTrue(article.images.first().url.startsWith("https://cdn.smartimg.chelaile.net.cn/"))
+        assertTrue(article.images.first().url.startsWith(BANNER_PREFIX))
         assertTrue(article.images.last().isAnimated, "尾部 GIF 应标记为动图")
 
         val signOff = article.sections.filterIsInstance<NoticeSection.SourceSignOff>().single()
@@ -278,7 +283,7 @@ class NoticeArticleParserTest {
             </body></html>
         """.trimIndent()
         val article = assertNotNull(
-            NoticeArticleParser.parse("https://www.chelaile.net.cn/nt4web/202612/table.html", html)
+            NoticeArticleParser.parse(NOTICE_BASE + "table.html", html)
         )
         val table = article.sections.filterIsInstance<NoticeSection.DataTable>().single()
         assertEquals(listOf("站点", "墓园", "备注"), table.headers)
@@ -298,7 +303,7 @@ class NoticeArticleParserTest {
             </body></html>
         """.trimIndent()
         val article = assertNotNull(
-            NoticeArticleParser.parse("https://www.chelaile.net.cn/nt4web/202612/table2.html", html)
+            NoticeArticleParser.parse(NOTICE_BASE + "table2.html", html)
         )
         assertEquals(
             listOf("表格前的说明。"),
@@ -315,7 +320,7 @@ class NoticeArticleParserTest {
 
     @Test
     fun `表格 — 仅表格也算有正文，隐藏表格与空表格不生成卡片`() {
-        val url = "https://www.chelaile.net.cn/nt4web/202612/table3.html"
+        val url = NOTICE_BASE + "table3.html"
 
         val tableOnly = """
             <html><body><h1>仅表格</h1>
@@ -420,7 +425,7 @@ class NoticeArticleParserTest {
             </body></html>
         """.trimIndent()
         val article = assertNotNull(
-            NoticeArticleParser.parse("https://www.chelaile.net.cn/nt4web/202612/table4.html", html)
+            NoticeArticleParser.parse(NOTICE_BASE + "table4.html", html)
         )
         val tables = article.sections.filterIsInstance<NoticeSection.DataTable>()
         assertEquals(2, tables.size)

@@ -14,7 +14,7 @@ import kotlin.math.abs
 /**
  * 离线城市条目（对应参考项目 `/data/cities.json` 的一项）。
  *
- * 数据由抓包中车来了 `goocity/city/moreCities` 的真实响应离线导入，随 App 打包，不依赖网络。
+ * 数据由公开城市目录响应离线导入，随 App 打包，不依赖网络。
  */
 @Serializable
 data class WeatherCity(

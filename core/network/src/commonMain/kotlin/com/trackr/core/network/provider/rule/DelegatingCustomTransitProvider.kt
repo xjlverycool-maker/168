@@ -37,7 +37,7 @@ class DelegatingCustomTransitProvider(
     }
 
     override val cacheKey: String
-        get() = when (configProvider().mode) {
+        get() = when (val mode = configProvider().mode) {
             CustomSourceMode.PROTOCOL_V1 -> "v1:${protocolProvider.cacheKey}"
             CustomSourceMode.LOCAL_RULE -> "rule:${ruleProvider.cacheKey}"
         }

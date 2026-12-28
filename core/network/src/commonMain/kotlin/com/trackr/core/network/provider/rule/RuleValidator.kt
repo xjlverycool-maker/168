@@ -109,6 +109,7 @@ object RuleValidator {
         doc.endpoints.search.stopsRequest?.let { endpointRequests += "search.stops" to it.request }
         endpointRequests += "line" to doc.endpoints.line.request
         doc.endpoints.line.busesRequest?.let { endpointRequests += "line.buses" to it.request }
+        doc.endpoints.line.polylineRequest?.let { endpointRequests += "line.polyline" to it.request }
         endpointRequests += "stop" to doc.endpoints.stop.request
         doc.endpoints.nearby?.let { endpointRequests += "nearby" to it.request }
         doc.endpoints.geocode?.let { endpointRequests += "geocode" to it.request }
@@ -263,7 +264,8 @@ object RuleValidator {
             ?: (approaching != null && !approaching.keepWithoutOrder)
         val listAllLines = (declared?.listAllLines ?: (doc.endpoints.lines != null)) && doc.endpoints.lines != null
         val discovery = (declared?.discovery ?: (doc.endpoints.discovery != null)) && doc.endpoints.discovery != null
-        val polyline = (declared?.polyline ?: (doc.endpoints.line.polyline != null)) && doc.endpoints.line.polyline != null
+        val hasPolyline = doc.endpoints.line.polyline != null || doc.endpoints.line.polylineRequest != null
+        val polyline = (declared?.polyline ?: hasPolyline) && hasPolyline
         val trafficSegments = (declared?.trafficSegments ?: (doc.endpoints.line.busesRequest?.trafficSegments != null)) &&
             doc.endpoints.line.busesRequest?.trafficSegments != null
         return RuleEffectiveCapabilities(
@@ -643,6 +645,17 @@ object RuleValidator {
             checkPath(pl.itemsPath, "endpoints.line.polyline.itemsPath")
             checkField(pl.lat, "endpoints.line.polyline.lat")
             checkField(pl.lng, "endpoints.line.polyline.lng")
+        }
+        eps.line.polylineRequest?.let { pr ->
+            if (eps.line.polyline != null) {
+                errors += "endpoints.line 的 polyline 和 polylineRequest 只能写一个" +
+                    "（轨迹和主请求同一个响应时写 polyline，另一个请求时写 polylineRequest）"
+            }
+            val pl = pr.polyline
+            checkVars(pl.vars, "endpoints.line.polylineRequest.polyline")
+            checkPath(pl.itemsPath, "endpoints.line.polylineRequest.polyline.itemsPath")
+            checkField(pl.lat, "endpoints.line.polylineRequest.polyline.lat")
+            checkField(pl.lng, "endpoints.line.polylineRequest.polyline.lng")
         }
         val lineResolve = eps.line.busesOrderResolve.trim().lowercase()
         if (lineResolve !in setOf("direct", "bystopid", "bycoord")) {

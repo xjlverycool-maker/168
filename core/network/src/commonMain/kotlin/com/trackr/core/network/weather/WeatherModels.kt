@@ -49,10 +49,27 @@ data class CaiyunWeatherResponse(
 data class WeatherResult(
     val alert: WeatherAlertBlock = WeatherAlertBlock(),
     val realtime: RealtimeWeather = RealtimeWeather(),
+    val minutely: MinutelyWeather = MinutelyWeather(),
     val hourly: HourlyWeather = HourlyWeather(),
     val daily: DailyWeather = DailyWeather(),
     val primary: Int = 0,
     @SerialName("forecast_keypoint") val forecastKeypoint: String = "",
+)
+
+/**
+ * 分钟级降水短临预报（彩云 v2.5 `result.minutely`）：
+ * - [description]：短临摘要（如「未来两小时不会下雨」）；
+ * - [precipitation2h]：未来 2 小时降水强度序列（每 [interval] 分钟一个点，单位 mm/h）；
+ * - [precipitation] / [probability]：近 1 小时逐分钟降水与降水概率（部分响应缺失）。
+ */
+@Serializable
+data class MinutelyWeather(
+    val datasource: String = "",
+    val description: String = "",
+    @SerialName("precipitation_2h") val precipitation2h: List<Double> = emptyList(),
+    val precipitation: List<Double> = emptyList(),
+    val probability: List<Double> = emptyList(),
+    val interval: Int = 0,
 )
 
 @Serializable
@@ -155,6 +172,8 @@ data class HourlyWeather(
     val skycon: List<TimePoint<String>> = emptyList(),
     val visibility: List<TimePoint<Double>> = emptyList(),
     val wind: List<HourlyWind> = emptyList(),
+    /** 逐小时降水概率（0..1 或百分数，部分上游响应缺失） */
+    val probability: List<TimePoint<Double>> = emptyList(),
 )
 
 @Serializable
@@ -195,8 +214,21 @@ data class DailyLifeIndex(
 )
 
 @Serializable
+data class AstroTime(
+    val time: String = "",
+)
+
+@Serializable
+data class DailyAstro(
+    val date: String = "",
+    val sunrise: AstroTime = AstroTime(),
+    val sunset: AstroTime = AstroTime(),
+)
+
+@Serializable
 data class DailyWeather(
     val status: String = "",
+    val astro: List<DailyAstro> = emptyList(),
     val precipitation: List<DailyRange> = emptyList(),
     val temperature: List<DailyRange> = emptyList(),
     val humidity: List<DailyRange> = emptyList(),
@@ -285,6 +317,9 @@ data class ResolvedLocation(
     val address: String,
     val source: String,
     val fullAddress: String? = null,
+    /** 逆地理返回的城市名（高德 addressComponent.city，直辖市区为空时取 province）；彩云回退通常没有 */
+    val cityName: String? = null,
+    val adcode: String? = null,
 )
 
 /** 高德坐标点（经度在前）。 */
@@ -297,6 +332,8 @@ data class AmapCoordinate(
 data class AmapRegeoResult(
     val address: String,
     val formattedAddress: String? = null,
+    val cityName: String? = null,
+    val adcode: String? = null,
 )
 
 /** 天气功能对上游失败的分类，界面据此给出可读提示。 */

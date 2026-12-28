@@ -1,8 +1,8 @@
 package com.trackr.core.data.repository
 
 import com.trackr.core.model.NoticeArticle
-import com.trackr.core.network.chelaile.NoticeArticleLoader
-import com.trackr.core.network.chelaile.NoticeLoadResult
+import com.trackr.core.network.notice.NoticeArticleLoader
+import com.trackr.core.network.notice.NoticeLoadResult
 
 /**
  * [NoticeArticleRepository] 的默认实现：把网络层的 [NoticeArticleLoader] 结果翻成仓库语义。

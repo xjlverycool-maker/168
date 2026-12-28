@@ -10,6 +10,9 @@ import com.trackr.core.model.BusLineSummary
 import com.trackr.core.model.CityWeather
 import com.trackr.core.model.CustomSourceConfig
 import com.trackr.core.model.DataSourceType
+import com.trackr.core.model.DepartureTimeOption
+import com.trackr.core.model.LineStationPair
+import com.trackr.core.model.TransitSegmentRealtime
 import com.trackr.core.model.EngineMode
 import com.trackr.core.model.FavoriteGroup
 import com.trackr.core.model.GroupColor
@@ -293,6 +296,13 @@ interface RealtimeRepository {
     suspend fun refreshFavoritesRealtime(): Result<Map<String, NearbyStop>>
 
     /**
+     * 静态数据（城市列表、全城线路）的缓存状态，key 见 [CacheFreshnessKeys]。
+     * 未接入缓存状态的实现（测试 Fake 等）默认返回空表。
+     */
+    val cacheFreshness: StateFlow<Map<String, CacheFreshness>>
+        get() = EmptyCacheFreshness
+
+    /**
      * 这批城市里哪些当前连不上数据源（支持 `cityReachability` 能力的数据源用于标离线）。
      * 默认空集，Fake 不用改。
      */
@@ -303,6 +313,17 @@ interface RealtimeRepository {
      * 数据源不支持时返回空表。默认空表，Fake 不用改。
      */
     suspend fun listAllLines(city: TransitCity): Result<List<BusLineSummary>> = Result.success(emptyList())
+
+    /**
+     * 方案详情页多线路批量实时到站：按 `线路ID,站点ID` 去重后并发查询，
+     * 结果 key 为 [LineStationPair.key]；单条失败用 [TransitSegmentRealtime.offline] 隔离，不拖累整次刷新。
+     *
+     * **隐私红线**：实现严禁携带设备 GPS 坐标（`lat`/`lng`），也不写入任何磁盘缓存。
+     * 默认空表，Fake 不用改。
+     */
+    suspend fun batchFetchLineStationRealtime(
+        pairs: List<LineStationPair>
+    ): Result<Map<String, TransitSegmentRealtime>> = Result.success(emptyMap())
 
     /**
      * 每一份真正从上游拿到的线路详情（命中缓存的不算）。追踪服务等下一轮时订阅它：
@@ -365,14 +386,18 @@ interface AmapRouteGateway {
     /** @param location 当前位置 "lng,lat"（GCJ-02），可为空 */
     suspend fun searchTips(keyword: String, cityName: String, location: String?): Result<List<AmapTipItem>>
 
-    /** @param cityd 跨城时的终点城市 adcode，同城传 null */
+    /**
+     * @param cityd 跨城时的终点城市 adcode，同城传 null
+     * @param departureTime 出发时间选项：默认 [DepartureTimeOption.Now]；预约时由各端转换成本地 date/time
+     */
     suspend fun planTransit(
         originLngLat: String,
         destinationLngLat: String,
         originName: String,
         destName: String,
         cityName: String,
-        cityd: String?
+        cityd: String?,
+        departureTime: DepartureTimeOption = DepartureTimeOption.Now
     ): Result<List<AmapTransitSchemeResult>>
 }
 
@@ -400,19 +425,21 @@ interface RoutePlanRepository {
 
     /**
      * 公交算路：缓存 → [useAmap] 时高德算路并与实时源对齐 → 本地直达 / 一次换乘兜底 → 注入起终点坐标；非空才缓存。
+     * [departureTime] 为预约出发时间时，缓存键包含该时间戳（不走 15 分钟时间桶）。
      */
     suspend fun planTransit(
         origin: AmapTipItem,
         destination: AmapTipItem,
         city: TransitCity,
-        useAmap: Boolean
+        useAmap: Boolean,
+        departureTime: DepartureTimeOption = DepartureTimeOption.Now
     ): List<AmapTransitSchemeResult>
 }
 
 /**
- * 公告详情仓库：把一篇车来了公告页（`nt4web/<hash>.html`）取回来并解析成结构化区块。
+ * 公告详情仓库：把当前数据源已确认域名上的一篇公告页取回来并解析成结构化区块。
  *
- * UI 只依赖这个抽象，不直接碰 [com.trackr.core.network.chelaile.NoticeArticleLoader]——
+ * UI 只依赖这个抽象，不直接碰 [com.trackr.core.network.notice.NoticeArticleLoader]——
  * 换数据源、换解析实现（比如以后改服务端渲染）都不需要动页面。
  */
 interface NoticeArticleRepository {

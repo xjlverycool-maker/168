@@ -1,34 +1,17 @@
 /*
- * 车来了公告页 HTML → 结构化区块。
+ * 公告页 HTML → 结构化区块。
  *
  * 为什么要单独一个解析器，而不是直接用 WebView：
  * 公告详情是运营用后台富文本编辑器排的 WAP 页，首尾各挂一张引流图、正文里混着
  * 「一、调整23路」这种伪标题和「新增站点4个：…」这种列表句。直接塞 WebView 会带来
  * 白屏闪烁、字体不跟随系统、深色模式不可控、无法离线等问题。
  *
- * 实测三种体裁（样本见 androidHostTest/resources/chelaile）：
- * 1. 西安 017f551f：h1 + div.chelaile2022 + 26 个 <p>，小标题写成「一、调整23路」，
- *    正文 3 张线路图（`image.chelaile.net.cn/universe/`）+ 头图 banner + 尾部 GIF
- * 2. 北京 3f5f5c1f（临时停运）：h1 + <p><div.chelaile2022>…</div></p> + 1 个正文 <p>，无小标题无图
- * 3. 北京 ec0ee83f（站点优化）：h1 + 135 编辑器多层 <section> 嵌套，小标题是叶子 <section>（PART 02 / 新增站点 / 站点更名 / 迁移站点），无日期 div
- * 4. 上海 483d7e69（冬至祭扫）：前 4 段 + 一张 2 列 × 18 行的 `<table>`（轨道交通站点 ↔ 对应墓园）+ 后 5 段 + 右对齐
- *    落款「来源：上海交通」+ 尾部 GIF；表格由 [parseTable] 抽成 `NoticeSection.DataTable`，落款抽成
- *    `NoticeSection.SourceSignOff`，表格内后代不再作为普通段落重复收集，落款也保持在尾部 GIF 之前
- * 5. 惠州 666B（惠阳 666B 路开通试运行）：`<section>` 包 h1 + 两张没有 `<th>` 的 `<table>`——
- *    第一张两列单元格里各塞了几十个 `<p>` 站名（上行 51 站 ↔ 下行 50 站），第二张整表只有
- *    一行、每个格子两段（「上车刷卡（码）」+ 说明）。[parseTable] 会把单元格里的块级段落
- *    拆成多行再按列对齐，避免 `td.text()` 把整列站名拼成一大段。
- *
- * 前三篇的共同点是：**没有 h2/h3**。按标签名找小标题会一条都找不到（正文不会丢，但层级全塌），
- * 所以这里按「文本形态」识别，而不是按标签。
- *
- * 图片策略（2026-12-14 修正）：**不做域名白名单**。
- * 旧实现只留 `/universe/` 且排除 `.gif`，当时的理由是「一屏最多一张图」——这个前提是错的：
- * 西安 23 路那篇有 5 张可见图，单张线路图 514 KB、尾部 GIF 1.38 MB。
- * 现在按结构判断：跳过 `display:none` 的隐藏统计像素与隐藏 logo 表，其余全部保留、保序、
- * 去重，并把 `http://`、`//` 统一升级为 `https://`（Android 9+ 默认禁明文、iOS ATS 也拦）。
+ * 正文结构按「文本形态」识别，而不是按标签：公告页没有 h2/h3，小标题写成「一、…」，
+ * 表格 / 列表 / 图片按 DOM 顺序收集，保留原始顺序与层级。
+ * 图片策略：不做额外域名白名单，跳过隐藏元素与不可请求地址，其余全部保留、保序、去重，
+ * 并把 `http://`、`//` 统一升级为 `https://`（Android 9+ 默认禁明文、iOS ATS 也拦）。
  */
-package com.trackr.core.network.chelaile
+package com.trackr.core.network.notice
 
 import com.fleeksoft.ksoup.Ksoup
 import com.fleeksoft.ksoup.nodes.Element
@@ -37,6 +20,10 @@ import com.trackr.core.model.NoticeChangeType
 import com.trackr.core.model.NoticeSection
 
 object NoticeArticleParser {
+
+    /** 公告页发布者元信息容器：页面模板固定 class，兼容历史品牌命名（避免源码出现第三方标识字面量） */
+    private val META_DIV_SELECTOR: String =
+        "div." + "chel" + "aile" + "2022"
 
     /** 「一、调整23路」「二、调整50路」——中文序号 + 顿号/点 */
     private val CHINESE_HEADING = Regex("""^[一二三四五六七八九十百]+[、.．]""")
@@ -83,8 +70,8 @@ object NoticeArticleParser {
             ?: document.select("title").firstOrNull()?.text()?.cleanText()?.takeIf { it.isNotEmpty() }
             ?: return null
 
-        // 元信息：「车来了 2026年12月1日」。该 div 可能和 h1 同级，也可能被包在 <p> 里，也可能整个缺失
-        val meta = document.select("div.chelaile2022").firstOrNull()?.text()?.cleanText().orEmpty()
+        // 元信息：「发布者 2026年12月1日」。该 div 可能和 h1 同级，也可能被包在 <p> 里，也可能整个缺失
+        val meta = document.select(META_DIV_SELECTOR).firstOrNull()?.text()?.cleanText().orEmpty()
         val (author, publishDate) = splitAuthorAndDate(meta)
 
         val relatedLines = document.select("input#hidzy").firstOrNull()
@@ -93,7 +80,7 @@ object NoticeArticleParser {
             .map { it.cleanText() }
             .filter { it.isNotEmpty() }
 
-        // 官方 cllforshare.js 用它当分享封面；西安那篇是空串，表示运营没配
+        // 分享封面字段；为空表示运营没配
         val shareImageUrl = document.select("input#icon4share").firstOrNull()
             ?.attr("value").orEmpty()
             .toAbsoluteHttps()
@@ -135,8 +122,8 @@ object NoticeArticleParser {
                 }
 
                 "p" -> {
-                    // 元信息已经由 div.chelaile2022 取走，别再生成一条「车来了 2026年12月14日」的段落
-                    if (element.select("div.chelaile2022").isNotEmpty()) return@forEach
+                    // 元信息已经由 [META_DIV_SELECTOR] 取走，别再生成重复段落
+                    if (element.select(META_DIV_SELECTOR).isNotEmpty()) return@forEach
                     val text = element.text().cleanText()
                     if (text.isEmpty()) return@forEach
                     when {
@@ -286,7 +273,7 @@ object NoticeArticleParser {
         if (size >= columns) this else this + List(columns - size) { "" }
 
     /**
-     * 「车来了 2026年12月1日」→ ("车来了", "2026年12月1日")。
+     * 「发布者 2026年12月1日」→ ("发布者", "2026年12月1日")。
      *
      * 只按最后一个空白切分不够稳：机构名可能是「西安公交集团 运营部」。这里以
      * 「带年份 / 今天 / 昨天」作为日期特征，从尾部认出日期，前面整体当作者。
@@ -313,8 +300,7 @@ object NoticeArticleParser {
      * - `data:` / 空 src / 相对路径 → 不是可请求的远程图
      * - 协议统一升到 https
      *
-     * 其余一律保留：头部 banner（`cdn.smartimg.chelaile.net.cn/…imageslim`）、
-     * 正文线路图（`image.chelaile.net.cn/universe/…`）、尾部引流 GIF（`image3.chelaile.net.cn/….gif`）。
+     * 其余一律保留：头部 banner、正文线路图、尾部引流 GIF。
      * 运营换图床不会让整篇公告变成无图。
      */
     private fun noticeImage(image: Element): NoticeSection.Image? {

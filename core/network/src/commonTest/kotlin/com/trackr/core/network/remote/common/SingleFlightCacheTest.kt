@@ -15,6 +15,7 @@ import kotlinx.io.IOException
 import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.concurrent.atomics.incrementAndFetch
+import kotlin.concurrent.atomics.plusAssign
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -46,9 +47,9 @@ class SingleFlightCacheTest {
         val calls = AtomicInt(0)
         val gate = CompletableDeferred<Unit>()
 
-        val first = async(Dispatchers.Default) { cache.get("k") { calls.incrementAndFetch(); gate.await(); "v" } }
+        val first = async(Dispatchers.Default) { cache.get("k") { calls += 1; gate.await(); "v" } }
         awaitCondition { calls.load() == 1 && cache.inFlightCount == 1 }
-        val second = async(Dispatchers.Default) { cache.get("k") { calls.incrementAndFetch(); gate.await(); "v2" } }
+        val second = async(Dispatchers.Default) { cache.get("k") { calls += 1; gate.await(); "v2" } }
         delay(50)
         yield()
         gate.complete(Unit)
@@ -64,9 +65,9 @@ class SingleFlightCacheTest {
         val calls = AtomicInt(0)
         val gate = CompletableDeferred<Unit>()
 
-        val first = async(Dispatchers.Default) { cache.get("k") { calls.incrementAndFetch(); gate.await(); "v" } }
+        val first = async(Dispatchers.Default) { cache.get("k") { calls += 1; gate.await(); "v" } }
         awaitCondition { calls.load() == 1 }
-        val second = async(Dispatchers.Default) { cache.get("k") { calls.incrementAndFetch(); "other" } }
+        val second = async(Dispatchers.Default) { cache.get("k") { calls += 1; "other" } }
         delay(50)
 
         first.cancelAndJoin()
@@ -107,12 +108,12 @@ class SingleFlightCacheTest {
         val cache = newCache()
         val calls = AtomicInt(0)
         try {
-            cache.get("k") { calls.incrementAndFetch(); throw IOException("boom") }
+            cache.get("k") { calls += 1; throw IOException("boom") }
             fail("应抛出 IOException")
         } catch (e: IOException) {
             assertTrue(e.message?.contains("boom") == true)
         }
-        assertEquals("ok", cache.get("k") { calls.incrementAndFetch(); "ok" })
+        assertEquals("ok", cache.get("k") { calls += 1; "ok" })
         assertEquals(2, calls.load())
     }
 

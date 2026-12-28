@@ -65,7 +65,7 @@ class DefaultWeatherApiTest {
 
         assertTrue(targets.any { it.contains("v2.5/<t2.5>/108.96799,34.073274/weather") })
         assertTrue(targets.any { it.contains("v1/lifeindex") })
-        assertTrue(targets.any { it.contains("http://api.caiyunapp.com/v1/vehicle_limit?lng=108.96799&lat=34.073274&token=<t1>") })
+        assertTrue(targets.any { it.contains("https://api.caiyunapp.com/v1/vehicle_limit?lng=108.96799&lat=34.073274&token=<t1>") })
         assertTrue(targets.any { it.endsWith("coord2text.py?latlng=34.073274,108.96799") })
         assertFalse(api.isAmapConfigured)
     }

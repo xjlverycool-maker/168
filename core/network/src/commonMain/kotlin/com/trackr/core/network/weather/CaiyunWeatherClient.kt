@@ -59,6 +59,7 @@ class CaiyunWeatherClient(
         begin: Long? = null,
     ): CaiyunWeatherResponse {
         validateCoordinates(longitude, latitude)
+        requireAllowedHosts()
         val beginSeconds = begin ?: (nowSeconds() - ONE_DAY_SECONDS)
         val target = "$apiBaseUrl/v2.5/<t2.5>/${coordinate(longitude)},${coordinate(latitude)}/weather" +
             "?dailysteps=$dailySteps&hourlysteps=$hourlySteps&alert=$alert&begin=$beginSeconds"
@@ -68,6 +69,7 @@ class CaiyunWeatherClient(
     /** 生活指数 v1：一次取 8 类 fields。 */
     suspend fun getLifeIndices(longitude: Double, latitude: Double): CaiyunLifeIndexResponse {
         validateCoordinates(longitude, latitude)
+        requireAllowedHosts()
         val target = "$apiBaseUrl/v1/lifeindex/?token=<t1>" +
             "&lng=${coordinate(longitude)}&lat=${coordinate(latitude)}" +
             "&fields=${LIFE_INDEX_FIELDS.joinToString(",")}"
@@ -81,10 +83,15 @@ class CaiyunWeatherClient(
         WeatherReport(weather.await(), life.await())
     }
 
-    /** 车辆限行 v1：走同一个 H5 ticket 代理，目标 URL 是 http（与抓包一致）。 */
+    /**
+     * 车辆限行 v1：走同一个 H5 ticket 代理转发（`POST https://h5.caiyunapp.com/api/?ticket=`），
+     * 目标 URL 改为 **HTTPS**（抓包里官方 H5 用的是明文 `http://api.caiyunapp.com/...`，已整改）。
+     * 直连模式需要真实 token，而 token 只由 H5 服务端在 `<t1>` 处注入，因此统一走代理通道。
+     */
     suspend fun getVehicleLimit(longitude: Double, latitude: Double): CaiyunVehicleLimitResponse {
         validateCoordinates(longitude, latitude)
-        val target = "http://api.caiyunapp.com/v1/vehicle_limit" +
+        requireAllowedHosts()
+        val target = "$apiBaseUrl/v1/vehicle_limit" +
             "?lng=${coordinate(longitude)}&lat=${coordinate(latitude)}&token=<t1>"
         return fetchViaProxy(target)
     }
@@ -92,8 +99,10 @@ class CaiyunWeatherClient(
     /** 彩云坐标转区县名：参数顺序是「纬度,经度」，不走 ticket。 */
     suspend fun reverseGeocode(longitude: Double, latitude: Double): String {
         validateCoordinates(longitude, latitude)
+        requireAllowedHosts()
         val target = "$webBaseUrl/fcgi-bin/v1/coord2text.py" +
             "?latlng=${coordinate(latitude)},${coordinate(longitude)}"
+        WeatherOutboundHosts.requireAllowed(target)
         val response = send {
             http.get(target) {
                 requestTimeout(timeoutMs)
@@ -120,6 +129,7 @@ class CaiyunWeatherClient(
     }
 
     private suspend fun requestTicket(): String {
+        WeatherOutboundHosts.requireAllowed("$proxyBaseUrl/api/ticket")
         val response = send {
             http.post("$proxyBaseUrl/api/ticket") {
                 requestTimeout(timeoutMs)
@@ -127,7 +137,7 @@ class CaiyunWeatherClient(
                 header(HttpHeaders.Origin, "https://caiyunapp.com")
                 header(HttpHeaders.Referrer, "https://caiyunapp.com/")
                 header(HttpHeaders.UserAgent, userAgent)
-                header(X_REQUESTED_WITH, CHELAILE_REQUESTED_WITH)
+                header(X_REQUESTED_WITH, APP_REQUESTED_WITH)
             }
         }
         val text = readBody(response)
@@ -163,9 +173,9 @@ class CaiyunWeatherClient(
                 header(HttpHeaders.Accept, ContentType.Application.Json.toString())
                 header(HttpHeaders.ContentType, "application/json;charset=utf-8")
                 header(HttpHeaders.Origin, proxyBaseUrl)
-                header(HttpHeaders.Referrer, "https://h5.caiyunapp.com/h5?source=chelaile")
+                header(HttpHeaders.Referrer, "https://h5.caiyunapp.com/h5?source=trackr")
                 header(HttpHeaders.UserAgent, userAgent)
-                header(X_REQUESTED_WITH, CHELAILE_REQUESTED_WITH)
+                header(X_REQUESTED_WITH, APP_REQUESTED_WITH)
                 header(HttpHeaders.Cookie, "ticket=$ticket")
                 setBody(body)
             }
@@ -221,6 +231,12 @@ class CaiyunWeatherClient(
     private fun JsonObject.stringOrNull(key: String): String? =
         (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
 
+    /** 三个基址都必须在天气域名白名单内，否则在发请求前就拒绝（防广告 / 埋点域名回流）。 */
+    private fun requireAllowedHosts() {
+        WeatherOutboundHosts.requireAllowed(proxyBaseUrl)
+        WeatherOutboundHosts.requireAllowed(apiBaseUrl)
+    }
+
     private fun validateCoordinates(longitude: Double, latitude: Double) {
         require(longitude.isFinite() && longitude in -180.0..180.0) { "经度不合法：$longitude" }
         require(latitude.isFinite() && latitude in -90.0..90.0) { "纬度不合法：$latitude" }
@@ -232,9 +248,9 @@ class CaiyunWeatherClient(
         const val DEFAULT_WEB_BASE_URL = "https://caiyunapp.com"
         const val DEFAULT_USER_AGENT =
             "Mozilla/5.0 (Linux; Android 13; 23078RKD5C Build/TP1A.220624.014; wv) " +
-                "AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/146.0.7680.119 Mobile Safari/537.36Chelaile/7.6.6"
+                "AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/146.0.7680.119 Mobile Safari/537.36"
         const val DEFAULT_TIMEOUT_MS = 15_000L
-        const val CHELAILE_REQUESTED_WITH = "com.ygkj.chelaile.standard"
+        const val APP_REQUESTED_WITH = "com.trackr.app"
         const val X_REQUESTED_WITH = "x-requested-with"
         private const val ONE_DAY_SECONDS = 86_400L
 

@@ -18,7 +18,7 @@ import kotlin.test.assertTrue
 
 class CustomTransitProviderTest {
 
-    private val city = TransitCity(cityId = "sh", cityName = "上海", mygolbsCityCode = "310100")
+    private val city = TransitCity(cityId = "sh", cityName = "上海", cityCode = "310100")
 
     private fun provider(
         config: CustomSourceConfig = CustomSourceConfig(baseUrl = "https://example.test/trackr/", token = "secret"),
@@ -141,7 +141,7 @@ class CustomTransitProviderTest {
         assertEquals("310100", cities[0].cityId)
         assertEquals("上海", cities[0].cityName)
         assertEquals("直辖市", cities[0].province)
-        assertEquals("310100", cities[0].mygolbsCityCode)
+        assertEquals("310100", cities[0].cityCode)
 
         assertEquals("450981", cities[1].cityId)
         assertEquals("北流", cities[1].cityName)

@@ -35,7 +35,7 @@ import kotlin.test.assertTrue
 
 class RuleBasedTransitProviderTest {
 
-    private val shanghai = TransitCity(cityId = "310100", cityName = "上海", mygolbsCityCode = "310100")
+    private val shanghai = TransitCity(cityId = "310100", cityName = "上海", cityCode = "310100")
 
     private fun ruleHttpClient(handler: MockHandler): HttpClient = createRuleHttpClient(
         engine = MockEngine { data ->

@@ -70,8 +70,8 @@ class CaiyunWeatherClientTest {
         assertEquals("POST", request.data.method.value)
         assertEquals("https://caiyunapp.com", request.header("origin"))
         assertEquals("https://caiyunapp.com/", request.header("referer"))
-        assertEquals("com.ygkj.chelaile.standard", request.header("x-requested-with"))
-        assertTrue(request.header("user-agent")?.contains("Chelaile/") == true)
+        assertEquals("com.trackr.app", request.header("x-requested-with"))
+        assertTrue(request.header("user-agent")?.contains("Trackr") != true)
     }
 
     @Test
@@ -92,7 +92,7 @@ class CaiyunWeatherClientTest {
                         assertEquals("test-ticket", request.queryParameter("ticket"))
                         assertEquals("ticket=test-ticket", request.header("cookie"))
                         assertEquals("https://h5.caiyunapp.com", request.header("origin"))
-                        assertEquals("https://h5.caiyunapp.com/h5?source=chelaile", request.header("referer"))
+                        assertEquals("https://h5.caiyunapp.com/h5?source=trackr", request.header("referer"))
                         when (targetOf(request.body)) {
                             "https://api.caiyunapp.com/v2.5/<t2.5>/108.96799,34.073274/weather?dailysteps=16&hourlysteps=120&alert=true&begin=1797264677" -> MockReply(weatherJson)
                             "https://api.caiyunapp.com/v1/lifeindex/?token=<t1>&lng=108.96799&lat=34.073274&fields=SportIndex,RoadConditionIndex,UltravioletIndex,DressingIndex,ColdRiskIndex,TravelIndex,AnglingIndex,CarWashingIndex" -> MockReply(lifeJson)
@@ -258,7 +258,7 @@ class CaiyunWeatherClientTest {
     }
 
     @Test
-    fun getVehicleLimit_usesHttpTarget_andParsesRules() = runBlocking {
+    fun getVehicleLimit_usesHttpsTarget_andParsesRules() = runBlocking {
         val recorder = Recorder()
         val client = CaiyunWeatherClient(
             http = mockHttpClient { request ->
@@ -274,7 +274,7 @@ class CaiyunWeatherClientTest {
 
         val payload = client.getVehicleLimit(108.96799, 34.073274)
         assertEquals(
-            "http://api.caiyunapp.com/v1/vehicle_limit?lng=108.96799&lat=34.073274&token=<t1>",
+            "https://api.caiyunapp.com/v1/vehicle_limit?lng=108.96799&lat=34.073274&token=<t1>",
             recordedTargets(recorder).single(),
         )
         assertEquals("3,8", payload.result.first().limits.single().limitNumber)

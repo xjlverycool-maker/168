@@ -20,7 +20,7 @@ import kotlin.test.assertTrue
 
 class TransitProviderCoordinatorTest {
 
-    private val city = TransitCity(cityId = "", cityName = "上海", mygolbsCityCode = "310100")
+    private val city = TransitCity(cityId = "", cityName = "上海", cityCode = "310100")
 
     private fun summary(name: String, isSubway: Boolean = false) = BusLineSummary(
         name = name,
@@ -60,10 +60,10 @@ class TransitProviderCoordinatorTest {
     fun cities_sourceHotFlags_areNotPollutedByStandardCatalog() = runTest {
         val provider = FakeProvider().apply {
             cities = listOf(
-                TransitCity(cityId = "014", cityName = "深圳", mygolbsCityCode = "440300", isHot = true),
+                TransitCity(cityId = "014", cityName = "深圳", cityCode = "440300", isHot = true),
                 // 杭州在标准表里是热门，但数据源没标
-                TransitCity(cityId = "004", cityName = "杭州", mygolbsCityCode = "330100", isHot = false),
-                TransitCity(cityId = "019", cityName = "佛山", mygolbsCityCode = "440600", isHot = false)
+                TransitCity(cityId = "004", cityName = "杭州", cityCode = "330100", isHot = false),
+                TransitCity(cityId = "019", cityName = "佛山", cityCode = "440600", isHot = false)
             )
         }
         val cities = TransitProviderCoordinator(provider).getSupportedCities()
@@ -75,8 +75,8 @@ class TransitProviderCoordinatorTest {
     fun cities_noSourceHot_fallsBackToStandardCatalogHot() = runTest {
         val provider = FakeProvider().apply {
             cities = listOf(
-                TransitCity(cityId = "", cityName = "上海", mygolbsCityCode = "310100"),
-                TransitCity(cityId = "", cityName = "玉林", mygolbsCityCode = "450900")
+                TransitCity(cityId = "", cityName = "上海", cityCode = "310100"),
+                TransitCity(cityId = "", cityName = "玉林", cityCode = "450900")
             )
         }
         val cities = TransitProviderCoordinator(provider).getSupportedCities()
@@ -88,9 +88,9 @@ class TransitProviderCoordinatorTest {
     fun cities_inferProvinceAndPrefecture_andDedupe() = runTest {
         val provider = FakeProvider().apply {
             cities = listOf(
-                TransitCity(cityId = "", cityName = "玉林", mygolbsCityCode = "450900"),
-                TransitCity(cityId = "", cityName = "北流", mygolbsCityCode = "450981"),
-                TransitCity(cityId = "", cityName = "北流", mygolbsCityCode = "450981")
+                TransitCity(cityId = "", cityName = "玉林", cityCode = "450900"),
+                TransitCity(cityId = "", cityName = "北流", cityCode = "450981"),
+                TransitCity(cityId = "", cityName = "北流", cityCode = "450981")
             )
         }
         val cities = TransitProviderCoordinator(provider).getSupportedCities()
@@ -104,8 +104,8 @@ class TransitProviderCoordinatorTest {
     fun cities_countyAlone_stillGetsParentCityFromStandardCatalog() = runTest {
         val provider = FakeProvider().apply {
             cities = listOf(
-                TransitCity(cityId = "bl", cityName = "北流", mygolbsCityCode = "450981"),
-                TransitCity(cityId = "bl-dup", cityName = "北流市", mygolbsCityCode = "450981")
+                TransitCity(cityId = "bl", cityName = "北流", cityCode = "450981"),
+                TransitCity(cityId = "bl-dup", cityName = "北流市", cityCode = "450981")
             )
         }
         val cities = TransitProviderCoordinator(provider).getSupportedCities()

@@ -469,8 +469,12 @@ class RuleBasedTransitProvider(
         val earlyBusesRoot = endpoint.busesRequest
             ?.takeIf { endpoint.extractVars.isEmpty() }
             ?.let { br -> async { executeRuleRequest(cfg, doc, br.request, vars) } }
+        // 轨迹请求同理；失败只丢轨迹，所以单独吞掉异常（协程取消照常抛出）
+        val earlyPolylineRoot = endpoint.polylineRequest
+            ?.takeIf { endpoint.extractVars.isEmpty() }
+            ?.let { pr -> async { executeOptionalRuleRequest(cfg, doc, pr.request, vars) } }
         val root = executeRuleRequest(cfg, doc, endpoint.request, vars)
-        // 主请求响应里提取给 busesRequest 用的 detail.*（映射模板里也能用 req.detail.*）
+        // 主请求响应里提取给 busesRequest / polylineRequest 用的 detail.*（映射模板里也能用 req.detail.*）
         val extracted = HashMap<String, String?>(endpoint.extractVars.size)
         for ((key, path) in endpoint.extractVars) {
             val v = RuleJsonPath.selectFirst(root, path)
@@ -481,7 +485,24 @@ class RuleBasedTransitProvider(
         val rootReader = scope.on(root)
 
         val stops = mapBusStops(root, endpoint.stops, doc.coordSystem.response, scope)
-        val polyline = mapPolyline(root, endpoint.polyline, doc.coordSystem.response, scope)
+        val polyline = when (val polylineRequest = endpoint.polylineRequest) {
+            null -> mapPolyline(root, endpoint.polyline, doc.coordSystem.response, scope)
+            else -> {
+                val polylineVars = if (endpoint.extractVars.isEmpty()) vars else requestVars
+                val polylineRoot = earlyPolylineRoot?.await()
+                    ?: if (endpoint.extractVars.isNotEmpty()) {
+                        executeOptionalRuleRequest(cfg, doc, polylineRequest.request, polylineVars)
+                    } else {
+                        null
+                    }
+                if (polylineRoot == null) {
+                    emptyList()
+                } else {
+                    val polylineScope = RuleMapScope.ofRequest(polylineVars).enter(polylineRoot, emptyMap())
+                    mapPolyline(polylineRoot, polylineRequest.polyline, doc.coordSystem.response, polylineScope)
+                }
+            }
+        }
         val lineDir = mapDirection(
             element = root,
             mapping = endpoint.line,
@@ -1171,6 +1192,20 @@ class RuleBasedTransitProvider(
      * 1. 首次请求前先 `GET warmupUrl` 预热会话（单飞，并发不重复预热）；
      * 2. 请求收到 HTTP 200 但响应体不是合法 JSON 时，视为会话过期——重置预热状态、重新预热一次并重试当前请求。
      */
+    /** 可选请求（如轨迹）：失败返回 null，不影响主数据；协程取消照常抛出 */
+    private suspend fun executeOptionalRuleRequest(
+        cfg: CustomSourceConfig,
+        doc: RuleDocument,
+        request: RuleRequest,
+        vars: Map<String, String?>
+    ): JsonElement? = try {
+        executeRuleRequest(cfg, doc, request, vars)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null
+    }
+
     private suspend fun executeRuleRequest(
         cfg: CustomSourceConfig,
         doc: RuleDocument,

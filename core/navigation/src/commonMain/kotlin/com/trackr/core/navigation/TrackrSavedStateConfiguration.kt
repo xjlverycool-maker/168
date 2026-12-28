@@ -22,7 +22,10 @@ val TrackrSavedStateConfiguration: SavedStateConfiguration = SavedStateConfigura
             subclass(ScreenKey.LineDetail.serializer())
             subclass(ScreenKey.StopDetail.serializer())
             subclass(ScreenKey.More.serializer())
+            subclass(ScreenKey.Discover.serializer())
             subclass(ScreenKey.About.serializer())
+            subclass(ScreenKey.AboutDevice.serializer())
+            subclass(ScreenKey.PredictiveBackPreview.serializer())
             subclass(ScreenKey.ThemeSettings.serializer())
             subclass(ScreenKey.ThemeSchemes.serializer())
             subclass(ScreenKey.ReminderEdit.serializer())
@@ -36,6 +39,10 @@ val TrackrSavedStateConfiguration: SavedStateConfiguration = SavedStateConfigura
             subclass(ScreenKey.NoticeList.serializer())
             subclass(ScreenKey.NoticeDetail.serializer())
             subclass(ScreenKey.Weather.serializer())
+            subclass(ScreenKey.CityDataUpdate.serializer())
+            subclass(ScreenKey.Metro.serializer())
+            subclass(ScreenKey.MetroCities.serializer())
+            subclass(ScreenKey.MetroCity.serializer())
         }
     }
 }

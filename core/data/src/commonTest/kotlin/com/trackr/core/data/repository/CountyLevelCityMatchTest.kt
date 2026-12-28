@@ -25,9 +25,9 @@ import kotlin.test.assertNull
  */
 class CountyLevelCityMatchTest {
 
-    private val yulin = TransitCity(cityId = "", cityName = "玉林", mygolbsCityCode = "450900", province = "广西")
-    private val beiliu = TransitCity(cityId = "", cityName = "北流", mygolbsCityCode = "450981", province = "广西", parentCity = "玉林")
-    private val liaoningChaoyang = TransitCity(cityId = "", cityName = "朝阳", mygolbsCityCode = "211300", province = "辽宁")
+    private val yulin = TransitCity(cityId = "", cityName = "玉林", cityCode = "450900", province = "广西")
+    private val beiliu = TransitCity(cityId = "", cityName = "北流", cityCode = "450981", province = "广西", parentCity = "玉林")
+    private val liaoningChaoyang = TransitCity(cityId = "", cityName = "朝阳", cityCode = "211300", province = "辽宁")
     private val supported = listOf(yulin, beiliu, liaoningChaoyang)
 
     @Test
@@ -43,7 +43,7 @@ class CountyLevelCityMatchTest {
 
     @Test
     fun twoCharCounty_preservesXianSuffixAndMatches() {
-        val rongxian = TransitCity(cityId = "", cityName = "容县", mygolbsCityCode = "450921", province = "广西", parentCity = "玉林")
+        val rongxian = TransitCity(cityId = "", cityName = "容县", cityCode = "450921", province = "广西", parentCity = "玉林")
         assertEquals("容县", ProvinceCityCatalog.cleanCityName("容县"))
         assertEquals("范县", ProvinceCityCatalog.cleanCityName("范县"))
         assertEquals(rongxian, matchCountyLevelCity("容县", "玉林", supported + rongxian))
@@ -87,8 +87,8 @@ class CountyLevelCityMatchTest {
         // 模拟数据源只返回地级市「玉林」、没给区县，系统 Geocoder 补出「北流市」
         val provider = StubGeoProvider(
             cities = listOf(
-                TransitCity(cityId = "", cityName = "玉林市", mygolbsCityCode = "450900"),
-                TransitCity(cityId = "", cityName = "北流市", mygolbsCityCode = "450981")
+                TransitCity(cityId = "", cityName = "玉林市", cityCode = "450900"),
+                TransitCity(cityId = "", cityName = "北流市", cityCode = "450981")
             ),
             resolvedCity = "玉林",
             resolvedDistrict = null
@@ -104,7 +104,7 @@ class CountyLevelCityMatchTest {
 
         val resolved = repo.resolveCityByLocation(22.708, 110.354).getOrNull()
         assertEquals("北流", ProvinceCityCatalog.cleanCityName(resolved?.cityName.orEmpty()))
-        assertEquals("450981", resolved?.mygolbsCityCode)
+        assertEquals("450981", resolved?.cityCode)
         assertEquals("广西", resolved?.province)
         assertEquals("玉林", ProvinceCityCatalog.cleanCityName(resolved?.parentCity.orEmpty()))
     }
@@ -123,7 +123,7 @@ class CountyLevelCityMatchTest {
 
         val resolved = repo.resolveCityByLocation(22.708, 110.354).getOrNull()
         assertEquals("北流", resolved?.cityName)
-        assertEquals("450981", resolved?.mygolbsCityCode)
+        assertEquals("450981", resolved?.cityCode)
         assertEquals("广西", resolved?.province)
         assertEquals("玉林", resolved?.parentCity)
     }

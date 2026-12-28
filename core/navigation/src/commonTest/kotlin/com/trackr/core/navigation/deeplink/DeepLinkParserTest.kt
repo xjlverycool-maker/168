@@ -40,7 +40,7 @@ class DeepLinkParserTest {
     }
 
     @Test
-    fun line_roundTripsThroughBuilder_includingMygolbsChineseIds() {
+    fun line_roundTripsThroughBuilder_includingChineseIds() {
         val keys = listOf(
             ScreenKey.LineDetail("021", "021-15232-0", 7, "021-1234", DataSourceType.CUSTOM, "49路"),
             // 部分数据源：lineId = mg:城市编码:城市:线名:方向，stopId = mg:城市:站名

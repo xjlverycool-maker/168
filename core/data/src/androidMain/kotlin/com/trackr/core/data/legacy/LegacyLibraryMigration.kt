@@ -6,6 +6,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import com.trackr.core.data.local.localJson
+import com.trackr.core.model.normalizeLegacyCityCodeJson
 import com.trackr.core.data.local.toEntity
 import com.trackr.core.data.local.toRows
 import com.trackr.core.database.TrackrDatabase
@@ -102,7 +103,7 @@ class LegacyLibraryMigration(
             }
             if (raw.isBlank()) return emptyList()
             return try {
-                localJson.decodeFromString(serializer, raw)
+                localJson.decodeFromString(serializer, normalizeLegacyCityCodeJson(raw))
             } catch (e: Exception) {
                 log("旧数据 $file/$key 解析失败，跳过并备份原文：${e.message}")
                 corrupt += "$file/$key"

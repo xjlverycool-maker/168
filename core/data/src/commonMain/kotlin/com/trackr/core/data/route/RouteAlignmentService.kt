@@ -193,7 +193,7 @@ class RouteAlignmentService(
                 toStopOrder = toStop.order,
                 startStopName = fromStop.name,
                 endStopName = toStop.name,
-                mygolbsCityCode = city.mygolbsCityCode
+                cityCode = city.cityCode
             )
         } else {
             candidate.copy(
@@ -202,7 +202,7 @@ class RouteAlignmentService(
                 lineId = dir.lineId,
                 direction = dir.direction,
                 source = dir.source,
-                mygolbsCityCode = city.mygolbsCityCode
+                cityCode = city.cityCode
             )
         }
     }
@@ -260,7 +260,7 @@ class RouteAlignmentService(
                         toStopOrder = toStop.order,
                         startStopName = fromStop.name,
                         endStopName = toStop.name,
-                        mygolbsCityCode = city.mygolbsCityCode
+                        cityCode = city.cityCode
                     )
                 }
 
@@ -287,7 +287,7 @@ class RouteAlignmentService(
                                 toStopOrder = revToStop.order,
                                 startStopName = revFromStop.name,
                                 endStopName = revToStop.name,
-                                mygolbsCityCode = city.mygolbsCityCode
+                                cityCode = city.cityCode
                             )
                         }
                     }

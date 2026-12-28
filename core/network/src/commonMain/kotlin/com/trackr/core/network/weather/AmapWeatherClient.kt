@@ -55,12 +55,20 @@ class AmapWeatherClient(
         val regeocode = root["regeocode"] as? JsonObject
         val formatted = regeocode?.stringOrNull("formatted_address")
         val component = regeocode?.get("addressComponent") as? JsonObject
+        val city = firstText(component?.get("city"))
+            ?: firstText(component?.get("province"))
+            ?: firstText(component?.get("township"))
         val address = firstText(component?.get("district"))
             ?: firstText(component?.get("city"))
             ?: firstText(component?.get("province"))
             ?: formatted?.takeIf { it.isNotBlank() }
             ?: ""
-        return AmapRegeoResult(address = address, formattedAddress = formatted?.takeIf { it.isNotBlank() })
+        return AmapRegeoResult(
+            address = address,
+            formattedAddress = formatted?.takeIf { it.isNotBlank() },
+            cityName = city,
+            adcode = firstText(component?.get("adcode")),
+        )
     }
 
     /** GPS / mapbar / baidu 坐标转高德坐标。 */

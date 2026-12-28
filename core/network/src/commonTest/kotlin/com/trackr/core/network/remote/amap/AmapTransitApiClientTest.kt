@@ -295,6 +295,30 @@ class AmapTransitApiClientTest {
 
     /** Ktor 发出去的地址必须和拼好的串一字不差（不能把 %2C 之类再编码一遍） */
     @Test
+    fun buildTransitIntegratedUrl_scheduled_includesDateAndTime() {
+        val url = AmapTransitApiClient.buildTransitIntegratedUrl(
+            originLngLat = "120.1,30.1",
+            destinationLngLat = "120.2,30.2",
+            city = "杭州",
+            key = "k",
+            nightFlag = 0,
+            date = "2026-12-25",
+            time = "08:30"
+        )
+        assertTrue(url.contains("&date=2026-12-25&time=08%3A30") || url.contains("&date=2026-12-25&time=08:30"))
+        // 仅传其中一个时不追加，避免出现半截预约参数
+        val onlyDate = AmapTransitApiClient.buildTransitIntegratedUrl(
+            originLngLat = "120.1,30.1",
+            destinationLngLat = "120.2,30.2",
+            city = "杭州",
+            key = "k",
+            date = "2026-12-25"
+        )
+        assertFalse(onlyDate.contains("date="))
+        assertFalse(onlyDate.contains("time="))
+    }
+
+    @Test
     fun planTransit_sendsBuiltUrlUnchanged() = runBlocking {
         var sentUrl = ""
         val web = AmapTransitApiClient(mockHttpClient { request ->

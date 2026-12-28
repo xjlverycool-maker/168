@@ -153,13 +153,13 @@ class RuleCheckRunner {
         }
         val wanted = prop("city")
         val city = cities.firstOrNull { c ->
-            wanted != null && (c.cityId == wanted || c.mygolbsCityCode == wanted || c.cityName == wanted)
+            wanted != null && (c.cityId == wanted || c.cityCode == wanted || c.cityName == wanted)
         } ?: cities.firstOrNull()
         if (city == null) {
             out.appendLine("没有可用城市，后面的端点不跑")
             return
         }
-        out.appendLine().appendLine("== 用这个城市跑后面的端点：${city.cityName}（cityId=${city.cityId}，adcode=${city.mygolbsCityCode}）")
+        out.appendLine().appendLine("== 用这个城市跑后面的端点：${city.cityName}（cityId=${city.cityId}，adcode=${city.cityCode}）")
 
         section("公告") { provider.getNotices(city) }
         section("天气") { provider.getWeather(city) }
@@ -218,7 +218,7 @@ class RuleCheckRunner {
 
     @Suppress("UNCHECKED_CAST")
     private fun encode(value: Any): String {
-        val serializer = kotlinx.serialization.serializer(value::class.java) as kotlinx.serialization.KSerializer<Any>
+        val serializer = kotlinx.serialization.serializer(value::class.java)
         return pretty.encodeToString(serializer, value)
     }
 }

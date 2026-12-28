@@ -2,6 +2,7 @@ package com.trackr.core.data.route
 
 import com.trackr.core.model.AmapTipItem
 import com.trackr.core.model.AmapTransitSchemeResult
+import com.trackr.core.model.DepartureTimeOption
 import com.trackr.core.model.TransitCity
 import com.trackr.core.model.TransitGroup
 import com.trackr.core.model.TransitLeg
@@ -13,6 +14,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
@@ -141,7 +144,7 @@ class RoutePlanRepositoryTest {
             }
         }
         val repo = repository(gateway)
-        val sh = shanghai.copy(mygolbsCityCode = "310100")
+        val sh = shanghai.copy(cityCode = "310100")
 
         val tips = repo.searchTips("南站", sh, null)
         // #66：本城排第一，同时保留相邻城市的结果
@@ -152,7 +155,7 @@ class RoutePlanRepositoryTest {
     fun planTransit_intercity_resolvesOriginCityAndCitydCorrectly() = runTest {
         val gateway = FakeAmapRouteGateway().apply { planResult = { listOf(scheme("城际")) } }
         val repo = repository(gateway)
-        val sh = shanghai.copy(mygolbsCityCode = "310100")
+        val sh = shanghai.copy(cityCode = "310100")
 
         val shOrigin = AmapTipItem(name = "虹桥站", district = "上海市闵行区", location = "121.32,31.19", adcode = "310112")
         val ksDest = AmapTipItem(name = "昆山南站", district = "江苏省苏州市昆山市", location = "120.95,31.35", adcode = "320583")
@@ -188,5 +191,58 @@ class RoutePlanRepositoryTest {
         repo.planTransit(shOrigin, shOrigin.copy(location = "121.47,31.23"), sh, useAmap = true)
         assertEquals("310100", gateway.planCalls.last().cityName)
         assertEquals(null, gateway.planCalls.last().cityd)
+    }
+
+    @Test
+    fun planTransit_withoutAmapKey_isNotConfigured() = runTest {
+        val gateway = FakeAmapRouteGateway().apply { configured = false }
+        val repo = repository(gateway)
+
+        assertFalse(repo.isConfigured())
+        assertTrue(repo.planTransit(origin, dest, hangzhou, useAmap = false).isEmpty())
+    }
+
+    @Test
+    fun planTransit_scheduled_passesDepartureTime_andCachesByEpoch() = runTest {
+        var round = 0
+        val gateway = FakeAmapRouteGateway().apply { planResult = { listOf(scheme("第${++round}次")) } }
+        val repo = repository(gateway)
+        val firstDeparture = DepartureTimeOption.Scheduled(1_800_000_000_000L)
+        val secondDeparture = DepartureTimeOption.Scheduled(1_800_000_003_600L)
+
+        val first = repo.planTransit(origin, dest, hangzhou, useAmap = true, departureTime = firstDeparture)
+        assertEquals(firstDeparture, gateway.planCalls.last().departureTime)
+        assertEquals(listOf("第1次"), first.map { it.title })
+
+        // 同一预约时刻：命中缓存，不重复请求
+        val repeated = repo.planTransit(origin, dest, hangzhou, useAmap = true, departureTime = firstDeparture)
+        assertEquals(1, gateway.planCalls.size)
+        assertEquals(first, repeated)
+
+        // 不同预约时刻：即使同一坐标、同一 15 分钟时间桶也必须重新算
+        repo.planTransit(origin, dest, hangzhou, useAmap = true, departureTime = secondDeparture)
+        assertEquals(2, gateway.planCalls.size)
+        assertEquals(secondDeparture, gateway.planCalls.last().departureTime)
+
+        // 「现在出发」与「预约出发」不共用缓存
+        repo.planTransit(origin, dest, hangzhou, useAmap = true)
+        assertEquals(3, gateway.planCalls.size)
+        assertEquals(DepartureTimeOption.Now, gateway.planCalls.last().departureTime)
+    }
+
+    @Test
+    fun planTransit_scheduled_doesNotFallbackToLocal() = runTest {
+        val gateway = FakeAmapRouteGateway().apply {
+            configured = true
+            planResult = { emptyList() }
+        }
+        val repo = repository(gateway)
+        val scheduled = DepartureTimeOption.Scheduled(1_800_000_000_000L)
+
+        val schemes = repo.planTransit(origin, dest, hangzhou, useAmap = true, departureTime = scheduled)
+
+        assertEquals(1, gateway.planCalls.size)
+        assertEquals(scheduled, gateway.planCalls.last().departureTime)
+        assertTrue(schemes.isEmpty(), "预约出发不走本地兜底")
     }
 }

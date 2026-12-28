@@ -11,6 +11,8 @@ import com.trackr.core.model.ProvinceCityCatalog
 import com.trackr.core.model.StandardCityCatalog
 import com.trackr.core.model.TransitCity
 import com.trackr.core.model.TransitSearchResult
+import com.trackr.core.domain.privacy.LocationPurpose
+import com.trackr.core.domain.privacy.LocationSanitizer
 import com.trackr.core.network.provider.ITransitProvider
 import com.trackr.core.network.provider.model.LineDetailRequest
 import com.trackr.core.network.provider.model.StopDetailRequest
@@ -51,8 +53,10 @@ class DataSourceNotConfiguredException :
  */
 class CustomTransitProvider(
     httpClient: HttpClient,
+    /** 三层位置隐私防护的坐标拦截层：用户自配数据源同样只能拿到城市中心 / 模糊坐标 */
+    locationSanitizer: LocationSanitizer? = null,
     private val configProvider: () -> CustomSourceConfig
-) : BaseTransitApiClient(httpClient), ITransitProvider {
+) : BaseTransitApiClient(httpClient, locationSanitizer = locationSanitizer), ITransitProvider {
 
     override val sourceType: DataSourceType = DataSourceType.CUSTOM
 
@@ -133,7 +137,7 @@ class CustomTransitProvider(
                 val normalized = StandardCityCatalog.normalize(base, applyStandardHot = false)
                 if (normalized.province.isBlank() || normalized.province == "其他") {
                     normalized.copy(
-                        province = ProvinceCityCatalog.inferProvince(normalized.cityName, normalized.mygolbsCityCode)
+                        province = ProvinceCityCatalog.inferProvince(normalized.cityName, normalized.cityCode)
                     )
                 } else {
                     normalized
@@ -160,7 +164,8 @@ class CustomTransitProvider(
         val caps = capabilities()
         // 不支持附近站时位置雷达整体关闭，逆地理也不问（和 docs/provider-api.md 一致）
         if (!caps.nearby || !caps.geocode) return null
-        return request("geocode", GeocodeBody(lat, lng), GeocodeResponse.serializer())
+        val (safeLat, safeLng) = outboundUserLatLng(lat, lng, LocationPurpose.CITY_RESOLVE)
+        return request("geocode", GeocodeBody(safeLat, safeLng), GeocodeResponse.serializer())
     }
 
     override suspend fun search(
@@ -168,8 +173,18 @@ class CustomTransitProvider(
         keyword: String,
         userLat: Double?,
         userLng: Double?
-    ): TransitSearchResult =
-        request("search", SearchBody(city.toProtocol(), keyword, userLat, userLng), TransitSearchResult.serializer())
+    ): TransitSearchResult {
+        val outbound = if (userLat != null && userLng != null) {
+            outboundUserLatLng(userLat, userLng, LocationPurpose.TRANSIT_SEARCH)
+        } else {
+            null
+        }
+        return request(
+            "search",
+            SearchBody(city.toProtocol(), keyword, outbound?.first, outbound?.second),
+            TransitSearchResult.serializer()
+        )
+    }
 
     override suspend fun getNearbyStops(
         city: TransitCity,
@@ -179,11 +194,17 @@ class CustomTransitProvider(
     ): List<NearbyStop> {
         ensureManifest()
         if (!capabilities().nearby) return emptyList()
-        return request("nearby", NearbyBody(city.toProtocol(), wgsLat, wgsLng, limit), ListSerializer(NearbyStop.serializer()))
+        val (safeLat, safeLng) = outboundUserLatLng(wgsLat, wgsLng, LocationPurpose.NEARBY_QUERY)
+        return request("nearby", NearbyBody(city.toProtocol(), safeLat, safeLng, limit), ListSerializer(NearbyStop.serializer()))
     }
 
-    override suspend fun getStopDetail(city: TransitCity, request: StopDetailRequest): List<NearbyStop> =
-        request(
+    override suspend fun getStopDetail(city: TransitCity, request: StopDetailRequest): List<NearbyStop> {
+        val outbound = if (request.userLat != null && request.userLng != null) {
+            outboundUserLatLng(request.userLat, request.userLng, LocationPurpose.STOP_DETAIL)
+        } else {
+            null
+        }
+        return request(
             "stop",
             StopBody(
                 city = city.toProtocol(),
@@ -193,27 +214,34 @@ class CustomTransitProvider(
                 namesakeStId = request.namesakeStId,
                 stationLat = request.stationLat,
                 stationLng = request.stationLng,
-                userLat = request.userLat,
-                userLng = request.userLng
+                userLat = outbound?.first,
+                userLng = outbound?.second
             ),
             ListSerializer(NearbyStop.serializer())
         )
+    }
 
-    override suspend fun getLineDetail(city: TransitCity, request: LineDetailRequest): BusLineDetail =
-        request(
+    override suspend fun getLineDetail(city: TransitCity, request: LineDetailRequest): BusLineDetail {
+        val outbound = if (request.wgsLat != null && request.wgsLng != null) {
+            outboundUserLatLng(request.wgsLat, request.wgsLng, LocationPurpose.STOP_DETAIL)
+        } else {
+            null
+        }
+        return request(
             "line",
             LineBody(
                 city = city.toProtocol(),
                 lineId = request.lineId,
                 targetOrder = request.targetOrder,
                 stationId = request.stationId,
-                userLat = request.wgsLat,
-                userLng = request.wgsLng,
+                userLat = outbound?.first,
+                userLng = outbound?.second,
                 lineNameHint = request.lineNameHint,
                 directionHint = request.directionHint
             ),
             BusLineDetail.serializer()
         )
+    }
 
     override suspend fun getTimetable(
         city: TransitCity,
@@ -304,7 +332,7 @@ internal data class ProtocolCity(
     val pinyin: String = "",
     val supportSubway: Boolean = false,
     val isHot: Boolean = false,
-    @JsonNames("mygolbsCityCode")
+    @JsonNames("cityCode")
     val adcode: String? = null,
     val province: String = "",
     val parentCity: String? = null
@@ -315,7 +343,7 @@ internal data class ProtocolCity(
         pinyin = pinyin,
         supportSubway = supportSubway,
         isHot = isHot,
-        mygolbsCityCode = adcode,
+        cityCode = adcode,
         province = province,
         parentCity = parentCity
     )
@@ -327,7 +355,7 @@ private fun TransitCity.toProtocol(): ProtocolCity = ProtocolCity(
     pinyin = pinyin,
     supportSubway = supportSubway,
     isHot = isHot,
-    adcode = mygolbsCityCode,
+    adcode = cityCode,
     province = province,
     parentCity = parentCity
 )

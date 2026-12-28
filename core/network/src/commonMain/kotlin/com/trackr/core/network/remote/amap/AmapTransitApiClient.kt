@@ -95,7 +95,8 @@ class AmapTransitApiClient(
 
         /**
          * 构造公交算路 URL。坐标统一 6 位小数并做 URL 编码；
-         * [cityd] 非空时表示跨城，传给高德；[nightFlag] 为 1 时计算夜班车。
+         * [cityd] 非空时表示跨城，传给高德；[nightFlag] 为 1 时计算夜班车；
+         * [date]（`yyyy-MM-dd`）与 [time]（`HH:mm`）同时提供时为预约出发时间算路（高德要求两者配对传入）。
          */
         fun buildTransitIntegratedUrl(
             originLngLat: String,
@@ -103,7 +104,9 @@ class AmapTransitApiClient(
             city: String,
             key: String,
             cityd: String? = null,
-            nightFlag: Int = 0
+            nightFlag: Int = 0,
+            date: String? = null,
+            time: String? = null
         ): String {
             val origin = formatLngLat(originLngLat)
                 ?: throw IllegalArgumentException("起点经纬度格式错误")
@@ -116,7 +119,14 @@ class AmapTransitApiClient(
             cityd?.trim()?.ifBlank { null }?.let { sb.append("&cityd=").append(encode(it)) }
             sb.append("&strategy=0")
                 .append("&nightflag=").append(if (nightFlag == 1) 1 else 0)
-                .append("&key=").append(encode(key))
+            val normalizedDate = date?.trim()?.ifBlank { null }
+            val normalizedTime = time?.trim()?.ifBlank { null }
+            // 高德接口要求 date 与 time 必须成对出现，缺一个就不传，避免参数非法
+            if (normalizedDate != null && normalizedTime != null) {
+                sb.append("&date=").append(encode(normalizedDate))
+                    .append("&time=").append(encode(normalizedTime))
+            }
+            sb.append("&key=").append(encode(key))
             return sb.toString()
         }
     }
@@ -184,6 +194,8 @@ class AmapTransitApiClient(
      * @param city 城市名称或城市编码
      * @param cityd 跨城时的终点城市（adcode / 名称），同城传 null
      * @param nightFlag 是否计算夜班车（1 计算，0 不计算）
+     * @param date 预约出发日期 `yyyy-MM-dd`（目标城市本地时间），与 [time] 配对传
+     * @param time 预约出发时刻 `HH:mm`（目标城市本地时间），与 [date] 配对传
      */
     suspend fun planTransit(
         originLngLat: String,
@@ -193,7 +205,9 @@ class AmapTransitApiClient(
         city: String,
         apiKey: String? = null,
         cityd: String? = null,
-        nightFlag: Int = currentNightFlag()
+        nightFlag: Int = currentNightFlag(),
+        date: String? = null,
+        time: String? = null
     ): Result<List<AmapTransitSchemeResult>> = suspendRunCatching {
         val key = apiKey?.trim()?.ifBlank { null }
             ?: throw IllegalStateException("未配置高德 Web 服务 Key，请在设置中配置自备 Key")
@@ -203,7 +217,9 @@ class AmapTransitApiClient(
             city = city,
             key = key,
             cityd = cityd,
-            nightFlag = nightFlag
+            nightFlag = nightFlag,
+            date = date,
+            time = time
         )
 
         val rootJson = executeJson {

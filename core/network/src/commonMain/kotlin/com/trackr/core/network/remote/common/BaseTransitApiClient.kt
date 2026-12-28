@@ -1,6 +1,11 @@
 package com.trackr.core.network.remote.common
 
+import com.trackr.core.domain.math.GeoDatum
+import com.trackr.core.domain.math.NearbyLocationPolicy
 import com.trackr.core.domain.math.RouteProjectionMath
+import com.trackr.core.domain.privacy.LocationPrecision
+import com.trackr.core.domain.privacy.LocationPurpose
+import com.trackr.core.domain.privacy.LocationSanitizer
 import com.trackr.core.model.sanitizePlateOrFleetNo
 import com.trackr.core.network.json.JSONObject
 import io.ktor.client.HttpClient
@@ -21,13 +26,92 @@ import kotlinx.io.IOException
  * 封装 Ktor 请求、响应转 JSON、纯地铁站点过滤、测距与车牌清洗等通用算法。
  */
 abstract class BaseTransitApiClient(
-    protected val httpClient: HttpClient
+    protected val httpClient: HttpClient,
+    /**
+     * 附近站出网坐标的收敛策略（issue #71 隐私门控）。由 DI 传同一个实例给所有客户端，
+     * 用户在设置里改档位后下一次请求立刻生效；不传时按默认档（百米网格）。
+     */
+    private val nearbyLocationGate: NearbyLocationGate? = null,
+    /**
+     * 三层位置隐私防护的坐标拦截层（核心）。传入后所有用户坐标出网前都经它按用途收敛，
+     * 未同意 / 关闭定位时只发城市中心；不传时退回旧的 [nearbyLocationGate] 行为（仅测试 / 兼容）。
+     */
+    protected val locationSanitizer: LocationSanitizer? = null
 ) {
 
     /** 一次请求的结果：状态码 + 响应文本 + 去掉 query 的地址（只用于异常信息） */
     protected class TextResponse(val code: Int, val body: String, val safeUrl: String) {
         val isSuccessful: Boolean get() = code in 200..299
     }
+
+    /**
+     * 上游返回的站点 / 车辆坐标所用的坐标基准。子类按数据源实际情况覆盖。
+     *
+     * 领域层只认 WGS-84：发请求前用 [outboundLatLng] 换成本基准，解析响应后用
+     * [inboundLatLng] 换回 WGS-84。**新增数据源时必须先确认这一点**，写错的代价是
+     * 附近站点距离系统性偏差几百米（历史数据源踩过这个坑）。
+     */
+    protected open val stationDatum: GeoDatum = GeoDatum.WGS84
+
+    /** 领域层 WGS-84 入参 → 上游要求的坐标系（拼进请求参数前调用） */
+    protected fun outboundLatLng(wgsLat: Double, wgsLng: Double): Pair<Double, Double> =
+        stationDatum.fromWgs84(wgsLat, wgsLng)
+
+    /** 上游返回坐标 → 领域层 WGS-84（填进模型前调用）。无效坐标（≤0）原样返回 */
+    protected fun inboundLatLng(rawLat: Double, rawLng: Double): Pair<Double, Double> {
+        if (rawLat <= 0.0 || rawLng <= 0.0) return rawLat to rawLng
+        return stationDatum.toWgs84(rawLat, rawLng)
+    }
+
+    /**
+     * 附近站查询对外暴露的定位精度（隐私门控，见 issue #71）。默认收敛到约 110 米网格，
+     * 用户可在「我的 → 出行 → 位置精度」里改成精确或仅城市中心（经 [NearbyLocationGate] 传进来）。
+     *
+     * **只影响发出去的参数**：本地的距离计算、排序仍用调用方传入的精确坐标，所以站点距离数字与先后顺序不受影响。
+     */
+    protected val nearbyLocationPolicy: NearbyLocationPolicy
+        get() = nearbyLocationGate?.current ?: NearbyLocationPolicy.DEFAULT
+
+    /** 附近站查询要发出去的坐标：优先走 [LocationSanitizer]，没有时按旧 [nearbyLocationPolicy] 收敛 */
+    protected fun nearbyQueryLatLng(wgsLat: Double, wgsLng: Double): Pair<Double, Double> =
+        outboundUserLatLng(wgsLat, wgsLng, LocationPurpose.NEARBY_QUERY)
+
+    /**
+     * 用户坐标出网前的统一收敛入口（隐私拦截层）。
+     *
+     * - 配了 [locationSanitizer]：按 [purpose] 与用户当前隐私状态决定 `EXACT` / `FUZZED` / `CITY_CENTER`；
+     *   未同意或已关闭定位时**绝不返回真实 GPS**，一律城市中心。
+     * - 没配（旧测试 / 兼容路径）：位置类用途退回 [nearbyLocationPolicy] 收敛，其余原样。
+     */
+    protected fun outboundUserLatLng(
+        wgsLat: Double,
+        wgsLng: Double,
+        purpose: LocationPurpose,
+        cityCenter: Pair<Double, Double>? = null
+    ): Pair<Double, Double> {
+        val sanitizer = locationSanitizer
+        if (sanitizer != null) {
+            val safe = sanitizer.sanitize(wgsLat, wgsLng, purpose, cityCenter)
+            return safe.lat to safe.lng
+        }
+        // 兼容旧路径：只有附近站查询按旧 gate 收敛，其余用途保持历史行为（原样）
+        return when (purpose) {
+            LocationPurpose.NEARBY_QUERY -> nearbyLocationPolicy.converge(wgsLat, wgsLng)
+            LocationPurpose.LOCATION_LABEL,
+            LocationPurpose.CITY_RESOLVE,
+            LocationPurpose.WEATHER,
+            LocationPurpose.TRANSIT_SEARCH,
+            LocationPurpose.STOP_DETAIL -> wgsLat to wgsLng
+        }
+    }
+
+    /** 隐私拦截层要求的精度（便于测试断言 / 诊断） */
+    protected fun outboundPrecision(
+        wgsLat: Double,
+        wgsLng: Double,
+        purpose: LocationPurpose,
+        cityCenter: Pair<Double, Double>? = null
+    ): LocationPrecision? = locationSanitizer?.sanitize(wgsLat, wgsLng, purpose, cityCenter)?.precision
 
     /**
      * 发一次请求并读出响应文本。协程取消时底层请求一起取消（Ktor 自带）。
@@ -107,15 +191,13 @@ abstract class BaseTransitApiClient(
         userLng: Double?,
         stationLat: Double,
         stationLng: Double
-    ): Int? {
-        if (serverDistance != null && serverDistance > 0) {
-            return serverDistance
-        }
-        if (userLat != null && userLng != null && userLat > 0.0 && userLng > 0.0 && stationLat > 0.0 && stationLng > 0.0) {
-            return RouteProjectionMath.calculateDistanceMeters(userLat, userLng, stationLat, stationLng)
-        }
-        return null
-    }
+    ): Int? = RouteProjectionMath.resolveDistanceMeters(
+        serverDistance = serverDistance,
+        userLat = userLat,
+        userLng = userLng,
+        stationLat = stationLat,
+        stationLng = stationLng
+    )
 
     /**
      * 统一清洗车牌号与自编号，去除机器哈希与无效数据。

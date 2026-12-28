@@ -64,7 +64,7 @@ class NavigationKeyTest {
         val serialized = json.encodeToString(key)
         val deserialized = json.decodeFromString<ScreenKey>(serialized)
         assertTrue(deserialized is ScreenKey.LineDetail)
-        val detail = deserialized as ScreenKey.LineDetail
+        val detail = deserialized
         assertEquals("021", detail.cityId)
         assertEquals("line_999", detail.lineId)
         assertEquals(8, detail.targetOrder)
@@ -87,7 +87,7 @@ class NavigationKeyTest {
         val serialized = json.encodeToString(key)
         val deserialized = json.decodeFromString<ScreenKey>(serialized)
         assertTrue(deserialized is ScreenKey.StopDetail)
-        val detail = deserialized as ScreenKey.StopDetail
+        val detail = deserialized
         assertEquals("021", detail.cityId)
         assertEquals("stop_555", detail.stopId)
         assertEquals("陕西南路", detail.stopName)

@@ -71,13 +71,13 @@ class TransitProviderCoordinator(
             val effectiveProv = if (normalized.province.isNotBlank() && normalized.province != "其他") {
                 normalized.province
             } else {
-                ProvinceCityCatalog.inferProvince(normalized.cityName, normalized.mygolbsCityCode)
+                ProvinceCityCatalog.inferProvince(normalized.cityName, normalized.cityCode)
             }
             normalized.copy(province = effectiveProv)
         }.filter { city ->
             val cityKey = city.uniqueKey
             if (cityKey.isBlank()) return@filter false
-            val stdAdcode = StandardCityCatalog.findByAdcode(city.mygolbsCityCode)?.adcode
+            val stdAdcode = StandardCityCatalog.findByAdcode(city.cityCode)?.adcode
             if (stdAdcode != null && !seenAdcodes.add(stdAdcode)) return@filter false
             seenKeys.add(cityKey)
         }
@@ -85,14 +85,14 @@ class TransitProviderCoordinator(
         // 依据区划码补全县级城市的上级地级市，使县级市 / 县能按「省 → 地级市 → 县级」归组展示和定位校验
         val prefectureByCode = HashMap<String, String>()
         for (city in result) {
-            val code = city.mygolbsCityCode?.trim()?.takeIf { it.length == 6 && it.all(Char::isDigit) } ?: continue
+            val code = city.cityCode?.trim()?.takeIf { it.length == 6 && it.all(Char::isDigit) } ?: continue
             if (code.endsWith("00") && !prefectureByCode.containsKey(code)) {
                 prefectureByCode[code] = city.cityName
             }
         }
         val enriched = result.map { city ->
             if (!city.parentCity.isNullOrBlank()) return@map city
-            val prefCode = ProvinceCityCatalog.prefectureCodeOf(city.mygolbsCityCode)
+            val prefCode = ProvinceCityCatalog.prefectureCodeOf(city.cityCode)
             val parent = prefCode?.let { prefectureByCode[it] }
                 ?.takeIf { ProvinceCityCatalog.cleanCityName(it) != ProvinceCityCatalog.cleanCityName(city.cityName) }
             if (parent != null) city.copy(parentCity = parent) else city
@@ -122,7 +122,8 @@ class TransitProviderCoordinator(
      */
     suspend fun unreachableCities(cities: List<TransitCity>): Set<String> {
         val p = provider ?: return emptySet()
-        val candidates = cities.take(24)
+        // 最多探测 256 个城市，覆盖一个省下辖的县级市
+        val candidates = cities.take(256)
         if (candidates.isEmpty()) return emptySet()
         return coroutineScope {
             candidates.map { city ->

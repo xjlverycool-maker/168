@@ -20,8 +20,8 @@ interface LineStopsCache {
 
     companion object {
         /** 缓存 key：数据源 + 城市 + 行政区划码 + 线路 id（线路 id 已区分方向） */
-        fun keyOf(source: DataSourceType, cityId: String, mygolbsCityCode: String, lineId: String): String =
-            "${source.name}|$cityId|$mygolbsCityCode|$lineId"
+        fun keyOf(source: DataSourceType, cityId: String, cityCode: String, lineId: String): String =
+            "${source.name}|$cityId|$cityCode|$lineId"
     }
 }
 

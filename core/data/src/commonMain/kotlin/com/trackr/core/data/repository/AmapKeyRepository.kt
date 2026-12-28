@@ -32,7 +32,7 @@ interface AmapKeyRepository {
     /** 生效的 Web Key：用户填的 > 构建时注入的；都没有为空串。不读 Android 槽 */
     val effectiveWebKey: StateFlow<String>
 
-    /** 底栏是否显示「路线」页签（D2）：Android Key 或 Web Key 有一个（Q18：只有 Web Key 也显示） */
+    /** 是否配置了高德 Key（决定是否走高德算路、是否要求高德隐私说明；路线页签本身始终显示，无 Key 时只走本地站点搜索与本地直达线路规划） */
     val hasMapKey: StateFlow<Boolean>
 
     /** 路线页是否画地图：要 Android Key（地图 SDK 只认它）；没有 Android 地图 SDK 的平台恒为 false */
