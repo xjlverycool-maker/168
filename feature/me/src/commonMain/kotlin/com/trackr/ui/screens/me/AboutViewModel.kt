@@ -28,12 +28,15 @@ sealed interface AboutUpdateUiState {
 }
 
 /**
+ * @param versionCode 当前安装包的版本号（整数 code），与 [versionName] 一起组成品牌头版本胶囊
+ * @param versionName 当前安装包的版本名
  * @param canCheckUpdates 有没有应用内「检查更新」：只有 Android 有（§2.9，iOS 走 App Store）
  * @param showLiveUpdateNote 显示「实时通知支持哪些系统」那段说明（只对 Android 有意义，跟 [canCheckUpdates] 同一个平台条件）
  * @param betaUpdates 检查更新时也收测试版（beta 通道）；只在 [canCheckUpdates] 时显示开关
  * @param install 应用内下载安装的进度；iOS 不会变化
  */
 data class AboutUiState(
+    val versionCode: Int = 0,
     val versionName: String = "",
     val canCheckUpdates: Boolean = false,
     val showLiveUpdateNote: Boolean = false,
@@ -83,9 +86,12 @@ class AboutViewModel(
     private val versionProvider: () -> Pair<Int, String> = { 1 to "0.0.1" }
 ) : ViewModel() {
 
+    private val initialVersion = versionProvider()
+
     private val _uiState = MutableStateFlow(
         AboutUiState(
-            versionName = versionProvider().second,
+            versionCode = initialVersion.first,
+            versionName = initialVersion.second,
             canCheckUpdates = updateChecker != null,
             showLiveUpdateNote = updateChecker != null,
             betaUpdates = settings?.betaUpdates?.value ?: false
