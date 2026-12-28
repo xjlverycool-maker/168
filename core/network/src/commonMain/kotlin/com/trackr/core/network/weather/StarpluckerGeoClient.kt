@@ -18,7 +18,7 @@ import kotlinx.serialization.json.decodeFromJsonElement
 /**
  * Starplucker 只读地理编码客户端（纯 HTTPS + 零鉴权，不走彩云 ticket 代理）：
  *
- * - 正向地理编码：`GET https://starplucker.cyapi.cn/v3/geo/geocode?keyword={keyword}&limit=5&lang=zh_CN`
+ * - 正向地理编码：`GET https://starplucker.cyapi.cn/v3/geo/geocode?query={keyword}&limit=5&lang=zh_CN`
  *   返回 `{"items":[{"name":"滴道区","latitude":45.349068,"longitude":130.844193}]}`；
  * - 逆向地理编码：`GET https://starplucker.cyapi.cn/v3/geo/reverse?latitude={lat}&longitude={lng}&lang=zh_CN`
  *   返回 `{"name":"滴道区","address":"黑龙江省 鸡西市 滴道区"}`。
@@ -38,11 +38,11 @@ class StarpluckerGeoClient(
         limit: Int = DEFAULT_LIMIT,
         lang: String = DEFAULT_LANG,
     ): List<GeoPlace> {
-        val query = keyword.trim()
-        require(query.isNotEmpty()) { "地理编码关键词不能为空" }
+        val trimmed = keyword.trim()
+        require(trimmed.isNotEmpty()) { "地理编码关键词不能为空" }
         require(limit in 1..MAX_LIMIT) { "候选数量不合法：$limit" }
         val target = "$baseUrl/v3/geo/geocode" +
-            "?keyword=${query.encodeURLParameter()}&limit=$limit&lang=${lang.encodeURLParameter()}"
+            "?query=${trimmed.encodeURLParameter()}&limit=$limit&lang=${lang.encodeURLParameter()}"
         val root = request(target)
         val response = try {
             WeatherJson.decodeFromJsonElement<GeoCodeResponse>(root)

@@ -34,7 +34,7 @@ class StarpluckerGeoClientTest {
         assertEquals("https", parsed.protocol.name)
         assertEquals("starplucker.cyapi.cn", parsed.host)
         assertEquals("/v3/geo/geocode", parsed.encodedPath)
-        assertEquals("鸡西 滴道", parsed.parameters["keyword"])
+        assertEquals("鸡西 滴道", parsed.parameters["query"])
         assertEquals("5", parsed.parameters["limit"])
         assertEquals("zh_CN", parsed.parameters["lang"])
         val place = places.single()
