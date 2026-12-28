@@ -109,10 +109,12 @@ fun ColorPickerDialog(rgb: Int, onDismiss: () -> Unit, onColor: (Int) -> Unit) {
                 val hueTrackBrush = remember {
                     Brush.horizontalGradient((0..6).map { Color.hsv(it * 60f, 1f, 1f) })
                 }
+                // Material 3 1.5.0 起带自定义 track 的 Slider 必须走 SliderState 重载（value 重载已无 track 参数）
+                val hueSliderState = rememberSliderState(value = hue, trackRange = 0f..359.99f)
+                hueSliderState.value = hue
                 Slider(
-                    value = hue,
+                    state = hueSliderState,
                     onValueChange = { updateFromHsv(it, saturation, brightness) },
-                    valueRange = 0f..359.99f,
                     modifier = Modifier.fillMaxWidth().testTag("color_picker_hue").semantics { contentDescription = hueLabel },
                     track = {
                         Box(Modifier.fillMaxWidth().height(16.dp).background(

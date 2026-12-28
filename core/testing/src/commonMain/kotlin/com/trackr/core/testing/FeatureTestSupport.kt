@@ -23,6 +23,10 @@ class FakeUserLocationStore(initial: Pair<Double, Double>? = null) : UserLocatio
     override fun updateUserLocation(lat: Double, lng: Double) {
         _userLocation.value = lat to lng
     }
+
+    override fun clearUserLocation() {
+        _userLocation.value = null
+    }
 }
 
 /**

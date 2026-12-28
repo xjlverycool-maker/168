@@ -6,6 +6,7 @@ import com.trackr.core.database.entity.FavoriteGroupEntity
 import com.trackr.core.database.entity.FavoriteItemEntity
 import com.trackr.core.database.entity.FavoriteLineEntity
 import com.trackr.core.database.entity.LineStopsCacheEntity
+import com.trackr.core.database.entity.RemoteCacheEntity
 import com.trackr.core.database.entity.ReminderEntity
 import com.trackr.core.database.entity.RouteEntity
 import com.trackr.core.database.entity.RouteLegEntity
@@ -39,7 +40,7 @@ class DaoTest : PlatformDatabaseTest() {
         id = id, position = position, cityId = "051", cityName = "莆田", lineId = "L$id", lineName = "59",
         lineNo = "r1", direction = 1, startStop = "公交南站", endStop = "莆田学院", targetStopId = "s$id",
         targetStopName = "擢英中学", targetOrder = 7, totalStops = 36, wgsLat = 25.42, wgsLng = 119.0,
-        source = "LEGACY_SOURCE", mygolbsCityCode = "", addedAtMillis = 1_000L + position
+        source = "LEGACY_SOURCE", cityCode = "", addedAtMillis = 1_000L + position
     )
 
     private fun route(id: String, position: Int, groupId: String? = "home", legs: Int = 2): RouteRows {
@@ -59,7 +60,7 @@ class DaoTest : PlatformDatabaseTest() {
                 CandidateLineEntity(
                     routeId = id, legPosition = leg, position = c, cityId = "051", cityName = "莆田",
                     lineId = "line-$leg-$c", lineName = "${leg}${c}路", source = "LEGACY_SOURCE", direction = 0,
-                    fromStopOrder = 1, toStopOrder = 5, startStopName = "起", endStopName = "终", mygolbsCityCode = null
+                    fromStopOrder = 1, toStopOrder = 5, startStopName = "起", endStopName = "终", cityCode = null
                 )
             }
         }
@@ -70,7 +71,7 @@ class DaoTest : PlatformDatabaseTest() {
         id = id, position = position, enabled = true, hour = 7, minute = 30, daysOfWeek = "1,2,3,4,5",
         cityId = "051", cityName = "莆田", lineId = "L1", lineName = "59", direction = 1, endStopName = "终点",
         targetStopId = "s1", targetStopName = "擢英中学", targetOrder = 7, totalStops = 36,
-        dataSourceType = "LEGACY_SOURCE", mygolbsCityCode = null, autoStartLiveTracking = false,
+        dataSourceType = "LEGACY_SOURCE", cityCode = null, autoStartLiveTracking = false,
         lastScheduledTriggerAt = trigger
     )
 
@@ -176,6 +177,45 @@ class DaoTest : PlatformDatabaseTest() {
         assertEquals(1, dao.deleteOlderThan(100L))
         assertNull(dao.get("k2"))
         assertEquals(200L, dao.get("k1")?.fetchedAt)
+    }
+
+    @Test
+    fun remoteCache_upsertPruneCategoryAndStats() = runTest {
+        val dao = db.remoteCache()
+        assertNull(dao.get("k1"))
+
+        dao.upsert(RemoteCacheEntity("k1", "CITY_LINES", "{\"a\":1}", fetchedAt = 100L, sizeBytes = 7))
+        dao.upsert(RemoteCacheEntity("k2", "CITY_LINES", "{\"b\":2}", fetchedAt = 200L, sizeBytes = 7))
+        dao.upsert(RemoteCacheEntity("k3", "CITY_LIST", "[1]", fetchedAt = 50L, sizeBytes = 3))
+        dao.upsert(RemoteCacheEntity("k1", "CITY_LINES", "{\"a\":2}", fetchedAt = 300L, sizeBytes = 7))
+        assertEquals("{\"a\":2}", dao.get("k1")?.payloadJson)
+        assertEquals(300L, dao.get("k1")?.fetchedAt)
+
+        // 分类裁剪：只保留最新 1 条，旧条目删掉，别的分类不动
+        assertEquals(1, dao.pruneCategory("CITY_LINES", keep = 1))
+        assertNull(dao.get("k2"))
+        assertEquals("{\"a\":2}", dao.get("k1")?.payloadJson)
+        assertEquals("[1]", dao.get("k3")?.payloadJson)
+
+        val stats = dao.statsByCategory().associateBy { it.category }
+        assertEquals(1, stats.getValue("CITY_LINES").entryCount)
+        assertEquals(7L, stats.getValue("CITY_LINES").totalBytes)
+        assertEquals(300L, stats.getValue("CITY_LINES").oldestFetchedAt)
+        assertEquals(1, stats.getValue("CITY_LIST").entryCount)
+        assertEquals(50L, stats.getValue("CITY_LIST").oldestFetchedAt)
+
+        // 分类清空 / 按 key 删除 / 按时间清理
+        assertEquals(1, dao.deleteCategory("CITY_LINES"))
+        assertNull(dao.get("k1"))
+        assertTrue(dao.statsByCategory().none { it.category == "CITY_LINES" })
+        assertEquals(1, dao.delete("k3"))
+        assertTrue(dao.statsByCategory().isEmpty())
+
+        dao.upsert(RemoteCacheEntity("old", "CITY_LIST", "[]", fetchedAt = 10L, sizeBytes = 2))
+        dao.upsert(RemoteCacheEntity("new", "CITY_LIST", "[]", fetchedAt = 90L, sizeBytes = 2))
+        assertEquals(1, dao.deleteOlderThan(50L))
+        assertNull(dao.get("old"))
+        assertEquals(90L, dao.get("new")?.fetchedAt)
     }
 
     @Test

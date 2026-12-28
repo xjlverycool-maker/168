@@ -4,21 +4,26 @@ import androidx.room.ConstructedBy
 import androidx.room.Database
 import androidx.room.RoomDatabase
 import androidx.room.RoomDatabaseConstructor
+import com.trackr.core.database.dao.CityDataDao
 import com.trackr.core.database.dao.FavoriteGroupDao
 import com.trackr.core.database.dao.FavoriteLineDao
 import com.trackr.core.database.dao.FavoritesDao
 import com.trackr.core.database.dao.LegacyImportDao
 import com.trackr.core.database.dao.LineStopsCacheDao
+import com.trackr.core.database.dao.RemoteCacheDao
 import com.trackr.core.database.dao.ReminderDao
 import com.trackr.core.database.dao.RouteDao
 import com.trackr.core.database.dao.SearchHistoryDao
 import com.trackr.core.database.dao.StoreMetaDao
 import com.trackr.core.database.entity.CandidateLineEntity
+import com.trackr.core.database.entity.CitySnapshotEntity
+import com.trackr.core.database.entity.CitySyncAttemptEntity
 import com.trackr.core.database.entity.FavoriteGroupEntity
 import com.trackr.core.database.entity.FavoriteItemEntity
 import com.trackr.core.database.entity.FavoriteLineEntity
 import com.trackr.core.database.entity.FavoriteStationEntity
 import com.trackr.core.database.entity.LineStopsCacheEntity
+import com.trackr.core.database.entity.RemoteCacheEntity
 import com.trackr.core.database.entity.ReminderEntity
 import com.trackr.core.database.entity.RouteEntity
 import com.trackr.core.database.entity.RouteLegEntity
@@ -38,6 +43,9 @@ import kotlinx.coroutines.IO
  * - 版本 4（issue #47）：加 `favorite_station`（收藏的站），见 [MIGRATION_3_4]。
  * - 版本 5（issue #79）：`reminder` 加 `routeGroupId`（一起等 / 路线定时提醒），见 [MIGRATION_4_5]。
  * - 版本 6（issue #82）：`reminder` 加 `endHour`、`endMinute`（定时提醒自动结束时间），见 [MIGRATION_5_6]。
+ * - 版本 7（城市数据更新中心）：加 `city_snapshot`（快照元数据）、`city_sync_attempt`（同步记录），见 [MIGRATION_6_7]。
+ * - 版本 8（借鉴 wherebus 缓存韧性）：加 `remote_cache`（城市列表、全城线路等公开静态数据的磁盘缓存），见 [MIGRATION_7_8]。
+ * - 版本 9（合规收口）：历史列名（旧品牌城市码）统一改为 `cityCode`，见 [MIGRATION_8_9]。
  *
  * 新版本的包装到手机上之后，不能再装库版本更低的包（Room 不认更高的版本，会打不开库）。
  */
@@ -53,7 +61,10 @@ import kotlinx.coroutines.IO
         LineStopsCacheEntity::class,
         StoreMetaEntity::class,
         FavoriteItemEntity::class,
-        FavoriteStationEntity::class
+        FavoriteStationEntity::class,
+        CitySnapshotEntity::class,
+        CitySyncAttemptEntity::class,
+        RemoteCacheEntity::class
     ],
     version = TrackrDatabase.VERSION,
     exportSchema = true
@@ -67,15 +78,17 @@ abstract class TrackrDatabase : RoomDatabase() {
     abstract fun reminders(): ReminderDao
     abstract fun searchHistory(): SearchHistoryDao
     abstract fun lineStopsCache(): LineStopsCacheDao
+    abstract fun remoteCache(): RemoteCacheDao
     abstract fun storeMeta(): StoreMetaDao
     abstract fun legacyImport(): LegacyImportDao
+    abstract fun cityData(): CityDataDao
 
     companion object {
         /** Android 上的库文件名（`databases/` 下），备份规则按这个名字写 */
         const val FILE_NAME = "trackr.db"
 
-        /** 当前库版本（issue #82：6） */
-        const val VERSION = 6
+        /** 当前库版本（合规收口：列名 cityCode：9） */
+        const val VERSION = 9
     }
 }
 

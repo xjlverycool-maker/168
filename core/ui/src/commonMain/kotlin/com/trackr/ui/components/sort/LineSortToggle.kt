@@ -22,7 +22,7 @@ import com.trackr.core.designsystem.resources.ic_arrow_drop_down
 import com.trackr.core.ui.resources.Res as UiRes
 import com.trackr.core.ui.resources.ui_sort_by_arrival
 import com.trackr.core.ui.resources.ui_sort_default
-import com.trackr.ui.icons.TrackrIcons
+import com.trackr.core.designsystem.icon.TrackrIcons
 import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.resources.vectorResource
 

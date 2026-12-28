@@ -1,9 +1,9 @@
 /*
- * 车来了「公告页」的结构化模型。
+ * 公交「公告页」的结构化模型。
  *
- * 背景：公告详情实际是 `www.chelaile.net.cn/nt4web/<yyyymm>/<hash>.html` 的 WAP 页面，
- * 由运营在后台用富文本编辑器（西安那批是纯 <p>，乌鲁木齐那批是 135 编辑器的 <section> 嵌套）
- * 排版，没有 schema、没有 h2/h3、元信息 div 有时在 <p> 里有时根本不存在。
+ * 背景：公告详情实际是运营后台用富文本编辑器排版的 WAP 页面（有的只由纯 <p> 组成，
+ * 有的用编辑器生成多层 <section> 嵌套），没有 schema、没有 h2/h3、元信息 div
+ * 有时在 <p> 里有时根本不存在。
  * 因此这里只建模「稳定可抽取」的语义，解析不出正文时由解析器返回 null，页面降级为 WebView。
  *
  * 全部 @Serializable：公告缓存要把 sections 整段序列化进 SQLite 的单个 TEXT 列，
@@ -19,14 +19,14 @@ import kotlinx.serialization.Serializable
  *
  * @param url 原始公告地址（同时作为缓存主键）
  * @param title 标题：优先取页面 `<h1>`（正文里的标题比 `<title>` 更完整），取不到退 `<title>`
- * @param author 发布者，来自 `div.chelaile2022` 的前半段（通常是「车来了」）；该 div 缺失时为空
- * @param publishDate 发布日期文本，来自 `div.chelaile2022` 的后半段（如「2026年12月1日」）；缺失时为空
+ * @param author 发布者，来自页面元信息 div 的前半段；该 div 缺失时为空
+ * @param publishDate 发布日期文本，来自页面元信息 div 的后半段（如「2026年12月1日」）；缺失时为空
  * @param source 正文结尾「来源：…」里的发布机构（如「西安市公共交通集团有限公司」）。
- *   与 [author] 不同：author 是车来了这个转发平台，source 才是真正发文的公交集团，
+ *   与 [author] 不同：author 是转发平台，source 才是真正发文的公交集团，
  *   两者实测同时存在，且 source 缺失的公告（临时停运）确实没有这一行。
  * @param relatedLines 涉及线路，来自隐藏域 `input#hidzy` 的 `value`（顿号分隔），与列表页 summary 同源
  * @param shareImageUrl 分享缩略图，来自隐藏域 `input#icon4share` 的 `value`。
- *   官方 `cllforshare.js` 把它当作分享封面，为空时网页端回退到一张写死的 logo；
+ *   网页端把它当作分享封面，为空时回退到一张固定的 logo；
  *   这里为空就留空，由 [coverImageUrl] 按正文首图回退——比 logo 更有信息量。
  * @param sections 正文区块，按文档顺序（图片也在其中，与文字保持原始相对位置）
  */
@@ -63,7 +63,7 @@ data class NoticeArticle(
     /**
      * 分享描述。
      *
-     * 与官方 `cllforshare.js` 对齐：它把 `#hidzy`（涉及线路）当 `desc`，而不是正文摘要。
+     * 与网页端对齐：它把 `#hidzy`（涉及线路）当 `desc`，而不是正文摘要。
      * 微信分享卡片上「23路、50路、157路」比一段截断的正文更利于判断要不要点开。
      */
     val shareDescription: String
@@ -97,10 +97,8 @@ sealed interface NoticeSection {
     /**
      * 正文配图。
      *
-     * 不做域名白名单过滤：车来了的图床已经在 `chelaile.net.cn` 与 `smartimg.chelaile.net.cn`
-     * 之间漂移过，正文里还出现 `image.chelaile.net.cn/universe/`、`image3.chelaile.net.cn`、
-     * `cdn.smartimg.chelaile.net.cn` 三种来源。按域名筛会漏图（实测西安 23 路那篇
-     * 有 5 张可见图，旧实现只留下 3 张线路图）。
+     * 不做域名白名单过滤：公告正文的图床会随运营后台迁移，按域名筛会漏图；
+     * 只按结构过滤隐藏像素与不可请求地址，其余全部保留。
      *
      * @param url 绝对 https 地址（解析时已把 `http://` 与 `//` 统一升级）
      * @param isAnimated 是否 GIF。UI 用角标标出「动图」，也用于分享封面回退时优先静态图

@@ -12,6 +12,7 @@ import com.trackr.core.database.entity.FavoriteItemEntity
 import com.trackr.core.database.entity.FavoriteLineEntity
 import com.trackr.core.database.entity.FavoriteStationEntity
 import com.trackr.core.database.entity.LineStopsCacheEntity
+import com.trackr.core.database.entity.RemoteCacheEntity
 import com.trackr.core.database.entity.ReminderEntity
 import com.trackr.core.database.entity.RouteEntity
 import com.trackr.core.database.entity.RouteLegEntity
@@ -391,6 +392,45 @@ interface LineStopsCacheDao {
 
     @Query("DELETE FROM line_stops_cache WHERE fetchedAt < :before")
     suspend fun deleteOlderThan(before: Long): Int
+}
+
+/** `remote_cache` 按分类聚合的一行（缓存统计 / 清理页用） */
+data class RemoteCacheCategoryStatsRow(
+    val category: String,
+    val entryCount: Int,
+    val totalBytes: Long,
+    val oldestFetchedAt: Long
+)
+
+@Dao
+interface RemoteCacheDao {
+    @Query("SELECT * FROM remote_cache WHERE cacheKey = :key")
+    suspend fun get(key: String): RemoteCacheEntity?
+
+    @Upsert
+    suspend fun upsert(entry: RemoteCacheEntity)
+
+    @Query("DELETE FROM remote_cache WHERE cacheKey = :key")
+    suspend fun delete(key: String): Int
+
+    @Query("DELETE FROM remote_cache WHERE category = :category")
+    suspend fun deleteCategory(category: String): Int
+
+    @Query("DELETE FROM remote_cache WHERE fetchedAt < :before")
+    suspend fun deleteOlderThan(before: Long): Int
+
+    /** 只保留该分类下最新的 [keep] 条（按抓取时间倒序），多出来的旧条目删掉 */
+    @Query(
+        "DELETE FROM remote_cache WHERE category = :category AND cacheKey NOT IN " +
+            "(SELECT cacheKey FROM remote_cache WHERE category = :category ORDER BY fetchedAt DESC, cacheKey DESC LIMIT :keep)"
+    )
+    suspend fun pruneCategory(category: String, keep: Int): Int
+
+    @Query(
+        "SELECT category AS category, COUNT(*) AS entryCount, COALESCE(SUM(sizeBytes), 0) AS totalBytes, " +
+            "MIN(fetchedAt) AS oldestFetchedAt FROM remote_cache GROUP BY category"
+    )
+    suspend fun statsByCategory(): List<RemoteCacheCategoryStatsRow>
 }
 
 @Dao

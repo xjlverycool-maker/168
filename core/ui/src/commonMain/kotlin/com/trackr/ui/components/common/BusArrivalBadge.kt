@@ -13,7 +13,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.trackr.core.designsystem.theme.extendedColors
+import com.trackr.core.designsystem.theme.TrackrTheme
 import com.trackr.core.domain.arrival.ArrivalText
 import com.trackr.core.domain.arrival.ArrivalTone
 import com.trackr.core.model.LiveBus
@@ -63,10 +63,11 @@ fun computeArrivalStatus(
  */
 @Composable
 fun arrivalToneColor(tone: ArrivalTone): Color = when (tone) {
-    ArrivalTone.Go -> MaterialTheme.extendedColors.success
+    // 与 com.trackr.ui.components.arrival.arrivalToneColor 保持同一套语义色角色（TrackrTheme.colors）
+    ArrivalTone.Go -> TrackrTheme.colors.go
     ArrivalTone.Normal -> MaterialTheme.colorScheme.onSurface
     ArrivalTone.Mute -> MaterialTheme.colorScheme.onSurfaceVariant
-    ArrivalTone.Warn -> MaterialTheme.extendedColors.warning
+    ArrivalTone.Warn -> TrackrTheme.colors.warn
 }
 
 /**

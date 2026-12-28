@@ -26,7 +26,7 @@ data class FavoriteStation(
     val wgsLat: Double = 0.0,
     val wgsLng: Double = 0.0,
     val source: DataSourceType = DataSourceType.CUSTOM,
-    val mygolbsCityCode: String = "",
+    val cityCode: String = "",
     val addedAtMillis: Long = defaultNowMillis()
 ) {
     companion object {

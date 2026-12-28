@@ -2142,7 +2142,7 @@ class TrackingEngineTest {
     private val line2b = CandidateLine(
         cityId = "hz", lineId = "L2b", lineName = "K28路",
         fromStopOrder = 5, toStopOrder = 10, endStopName = "终点二B",
-        source = DataSourceType.CUSTOM, mygolbsCityCode = "0571", direction = 1
+        source = DataSourceType.CUSTOM, cityCode = "0571", direction = 1
     )
 
     private val leg0 = TransitLeg(
@@ -2179,7 +2179,7 @@ class TrackingEngineTest {
         totalStops = 20,
         alertThresholdStops = threshold,
         source = DataSourceType.CUSTOM,
-        mygolbsCityCode = "021",
+        cityCode = "021",
         direction = 1
     )
 
@@ -2233,7 +2233,7 @@ class TrackingEngineTest {
                 targetStopId = "S10",
                 targetOrder = 10,
                 source = DataSourceType.CUSTOM,
-                mygolbsCityCode = "021",
+                cityCode = "021",
                 direction = 1
             ),
             session.leg
@@ -2374,7 +2374,7 @@ class TrackingEngineTest {
         assertEquals(
             TrackingLegParams(
                 cityId = "hz", lineId = "L2b", lineName = "K28路", targetStopId = "C", targetOrder = 10,
-                source = DataSourceType.CUSTOM, mygolbsCityCode = "0571", direction = 1
+                source = DataSourceType.CUSTOM, cityCode = "0571", direction = 1
             ),
             result.session.leg
         )

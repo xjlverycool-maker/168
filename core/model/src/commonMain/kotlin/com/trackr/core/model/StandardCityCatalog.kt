@@ -33,7 +33,7 @@ data class StandardCityEntry(
         cityName = name,
         supportSubway = supportSubway,
         isHot = isHot,
-        mygolbsCityCode = adcode,
+        cityCode = adcode,
         province = province,
         parentCity = parentCity
     )
@@ -150,13 +150,13 @@ object StandardCityCatalog {
 
     /**
      * 用标准城市表补全一条 [TransitCity] 的省份、上级地级市与热门标记。
-     * 若 `mygolbsCityCode` 不在标准表中则原样返回。
+     * 若 `cityCode` 不在标准表中则原样返回。
      *
      * @param applyStandardHot 是否并入标准表的热门标记。数据源自己给了热门信息的列表应传 false，
      *   否则会把数据源没标热门的城市（如杭州）混进「热门城市」。
      */
     fun normalize(city: TransitCity, applyStandardHot: Boolean = true): TransitCity {
-        val entry = findByAdcode(city.mygolbsCityCode) ?: return city
+        val entry = findByAdcode(city.cityCode) ?: return city
         val effectiveName = city.cityName.ifBlank { entry.name }
         val effectiveProvince = city.province.takeIf { it.isNotBlank() && it != "其他" } ?: entry.province
         val effectiveParent = city.parentCity?.takeIf { it.isNotBlank() }

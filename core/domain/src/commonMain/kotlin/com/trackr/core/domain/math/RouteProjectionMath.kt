@@ -107,6 +107,21 @@ object RouteProjectionMath {
         return (earthRadius * c).roundToInt()
     }
 
+    /** 有用户坐标时本地重新算距离（WGS-84），没有才用上游给的米数。 */
+    fun resolveDistanceMeters(
+        serverDistance: Int?,
+        userLat: Double?,
+        userLng: Double?,
+        stationLat: Double,
+        stationLng: Double
+    ): Int? {
+        if (userLat != null && userLng != null) {
+            val local = calculateDistanceMeters(userLat, userLng, stationLat, stationLng)
+            if (local != null) return local
+        }
+        return serverDistance?.takeIf { it > 0 }
+    }
+
     /**
      * 格式化距离文本（小于1公里显示米，大于等于1公里显示公里）
      */

@@ -139,7 +139,7 @@ internal object WatchTogetherTracker {
             cityName = first?.cityName.orEmpty(),
             stopLat = wgsLat,
             stopLng = wgsLng,
-            mygolbsCityCode = leg.candidateLines.firstNotNullOfOrNull { it.mygolbsCityCode?.takeIf { c -> c.isNotBlank() } }.orEmpty(),
+            cityCode = leg.candidateLines.firstNotNullOfOrNull { it.cityCode?.takeIf { c -> c.isNotBlank() } }.orEmpty(),
             alertThresholdStops = session.state.alertThresholdStops,
             routeGroupId = route.group.id
         )
@@ -234,7 +234,7 @@ internal object WatchTogetherTracker {
                 targetStopId = if (hasDrop) leg.toStopId else leg.fromStopId,
                 targetOrder = dropOrder,
                 source = first.source,
-                mygolbsCityCode = first.mygolbsCityCode.orEmpty(),
+                cityCode = first.cityCode.orEmpty(),
                 direction = first.direction
             ),
             state = TrackingSessionState(
@@ -273,7 +273,7 @@ internal object WatchTogetherTracker {
             targetStopId = line.stopIdOnLine.ifBlank { target.stopId },
             targetOrder = targetOrder,
             source = line.source,
-            mygolbsCityCode = target.mygolbsCityCode,
+            cityCode = target.cityCode,
             direction = line.direction
         )
 
@@ -646,8 +646,8 @@ internal object WatchTogetherTracker {
         val routeLeg = ctx.routeLeg
         val primaryCandidate = routeLeg?.candidateLines?.firstOrNull { it.lineId == primary.line.lineId }
         val hasDrop = ctx.hasDropStop && routeLeg != null
-        val targetStopId = if (hasDrop) routeLeg!!.toStopId else target.stopId
-        val targetStopName = if (hasDrop) routeLeg!!.toStopName else target.stopName
+        val targetStopId = if (hasDrop) routeLeg.toStopId else target.stopId
+        val targetStopName = if (hasDrop) routeLeg.toStopName else target.stopName
         val targetOrder = if (hasDrop && primaryCandidate != null && primaryCandidate.toStopOrder > a) {
             primaryCandidate.toStopOrder
         } else {
@@ -746,8 +746,8 @@ internal object WatchTogetherTracker {
         val stopsRemaining: Int
         val summary: String
         if (hasDrop) {
-            targetOrder = candidate!!.toStopOrder
-            targetStopId = routeLeg!!.toStopId
+            targetOrder = candidate.toStopOrder
+            targetStopId = routeLeg.toStopId
             targetStopName = routeLeg.toStopName
             stopsRemaining = if (order > 0) (targetOrder - order).coerceAtLeast(0) else (targetOrder - a).coerceAtLeast(0)
             summary = when {
@@ -799,13 +799,13 @@ internal object WatchTogetherTracker {
         )
         val legParams = if (hasDrop) {
             TrackingLegParams(
-                cityId = candidate!!.cityId,
+                cityId = candidate.cityId,
                 lineId = candidate.lineId,
                 lineName = candidate.lineName,
                 targetStopId = targetStopId,
                 targetOrder = targetOrder,
                 source = candidate.source,
-                mygolbsCityCode = candidate.mygolbsCityCode.orEmpty(),
+                cityCode = candidate.cityCode.orEmpty(),
                 direction = candidate.direction
             )
         } else {

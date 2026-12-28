@@ -9,6 +9,7 @@ import com.trackr.core.data.repository.DefaultFavoritesRepository
 import com.trackr.core.model.AmapTipItem
 import com.trackr.core.model.AmapTransitSchemeResult
 import com.trackr.core.model.CandidateLine
+import com.trackr.core.model.DepartureTimeOption
 import com.trackr.core.model.FavoriteGroup
 import com.trackr.core.model.GroupCategory
 import com.trackr.core.model.TransitGroup
@@ -128,7 +129,8 @@ class FakeAmapRouteGateway : AmapRouteGateway {
         val destLngLat: String,
         val destName: String,
         val cityd: String?,
-        val cityName: String = ""
+        val cityName: String = "",
+        val departureTime: DepartureTimeOption = DepartureTimeOption.Now
     )
 
     var configured = true
@@ -157,9 +159,10 @@ class FakeAmapRouteGateway : AmapRouteGateway {
         originName: String,
         destName: String,
         cityName: String,
-        cityd: String?
+        cityd: String?,
+        departureTime: DepartureTimeOption
     ): Result<List<AmapTransitSchemeResult>> {
-        val call = PlanCall(originLngLat, destinationLngLat, destName, cityd, cityName)
+        val call = PlanCall(originLngLat, destinationLngLat, destName, cityd, cityName, departureTime)
         planCalls += call
         if (planDelayMs > 0) delay(planDelayMs)
         return Result.success(planResult(call))

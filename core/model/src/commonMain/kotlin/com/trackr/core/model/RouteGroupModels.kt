@@ -94,7 +94,7 @@ data class CandidateLine(
     val toStopOrder: Int = 1,
     val startStopName: String = "",
     val endStopName: String = "",
-    val mygolbsCityCode: String? = null
+    val cityCode: String? = null
 )
 
 /**

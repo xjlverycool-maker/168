@@ -23,7 +23,7 @@ data class ScheduledReminder(
     val targetOrder: Int,
     val totalStops: Int = targetOrder,
     val dataSourceType: DataSourceType = DataSourceType.CUSTOM,
-    val mygolbsCityCode: String? = null,
+    val cityCode: String? = null,
     val autoStartLiveTracking: Boolean = false,            // 到点是否直接开始追踪（前台服务）
     val routeGroupId: String? = null,                      // 非空 = 路线 / 一起等收藏定时提醒（对应 TransitGroup.id）
     val endHour: Int? = null,                              // 自动结束小时 (0..23)，null = 不设结束时间（沿用 3 小时兜底）

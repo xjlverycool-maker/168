@@ -1,6 +1,7 @@
 package com.trackr.core.testing
 
 import com.trackr.core.model.ThemeColors
+import com.trackr.core.data.repository.CacheFreshness
 import com.trackr.core.data.repository.FavoritesRepository
 import com.trackr.core.data.repository.LineDetailUpdate
 import com.trackr.core.data.repository.LocationRepository
@@ -20,8 +21,11 @@ import com.trackr.core.model.FavoriteItem
 import com.trackr.core.model.FavoriteStation
 import com.trackr.core.model.FavoriteStationLine
 import com.trackr.core.model.LineTimetable
+import com.trackr.core.model.LineStationPair
 import com.trackr.core.model.NearbyStop
+import com.trackr.core.model.TransitArrivalState
 import com.trackr.core.model.TransitCity
+import com.trackr.core.model.TransitSegmentRealtime
 import com.trackr.core.model.TransitCodeProvider
 import com.trackr.core.model.TransitGroup
 import com.trackr.core.model.TransitSearchResult
@@ -439,6 +443,10 @@ class FakeRealtimeRepository(
     var listAllLinesResult: Result<List<BusLineSummary>> = Result.success(emptyList())
     var listAllLinesResultProvider: ((TransitCity) -> Result<List<BusLineSummary>>)? = null
 
+    /** 静态缓存新鲜度（默认空 = 不显示「离线缓存」标注）；测试可推进 fromCache / 后台刷新完成 */
+    val cacheFreshnessFlow = MutableStateFlow<Map<String, CacheFreshness>>(emptyMap())
+    override val cacheFreshness: StateFlow<Map<String, CacheFreshness>> = cacheFreshnessFlow
+
     /** 每次 [listAllLines] 请求的城市（按调用顺序） */
     val listAllLinesCalls: MutableList<TransitCity> = mutableListOf()
 
@@ -520,12 +528,73 @@ class FakeRealtimeRepository(
         atTimeHHMM: String?
     ): Result<LineTimetable> = timetableResult
 
+    /** 批量到站请求记录（每次调用的去重前入参） */
+    val batchRealtimeCalls: MutableList<List<LineStationPair>> = mutableListOf()
+
+    /** 自定义批量到站返回；为 null 时按 [lineDetailsMap] 简单映射 */
+    var batchRealtimeResult: Result<Map<String, TransitSegmentRealtime>>? = null
+
+    override suspend fun batchFetchLineStationRealtime(
+        pairs: List<LineStationPair>
+    ): Result<Map<String, TransitSegmentRealtime>> {
+        batchRealtimeCalls += pairs
+        batchRealtimeResult?.let { return it }
+        return Result.success(
+            pairs.distinctBy { it.key }.associate { pair ->
+                val detail = lineDetailsMap[pair.lineId] ?: lineDetailResult?.getOrNull()
+                pair.key to if (detail == null) {
+                    TransitSegmentRealtime.offline(pair.lineId, pair.lineName, pair.stationId, pair.stationName)
+                } else {
+                    val targetOrder = pair.targetOrder ?: detail.targetOrder
+                    val nearest = detail.buses.filter { it.order <= targetOrder }
+                        .maxByOrNull { it.order + it.segmentProgress }
+                    if (nearest == null) {
+                        TransitSegmentRealtime(
+                            lineId = pair.lineId,
+                            lineName = pair.lineName.ifBlank { detail.line.name },
+                            stationId = pair.stationId,
+                            stationName = pair.stationName,
+                            state = TransitArrivalState.NoVehicle,
+                            text = "暂无车辆",
+                            shortText = "暂无车辆"
+                        )
+                    } else {
+                        val stopsLeft = (targetOrder - nearest.order).coerceAtLeast(0)
+                        val minutes = com.trackr.core.domain.arrival.ArrivalText.minutesOf(nearest.etaSeconds)
+                        TransitSegmentRealtime(
+                            lineId = pair.lineId,
+                            lineName = pair.lineName.ifBlank { detail.line.name },
+                            stationId = pair.stationId,
+                            stationName = pair.stationName,
+                            state = TransitArrivalState.OnTheWay,
+                            text = listOfNotNull(
+                                stopsLeft.takeIf { it > 0 }?.let { "$it 站" },
+                                minutes?.let { "约 $it 分钟" }
+                            ).joinToString(" · "),
+                            shortText = "${stopsLeft} 站",
+                            stopsAway = stopsLeft,
+                            etaMinutes = minutes ?: Int.MAX_VALUE,
+                            vehiclePlate = nearest.friendlyPlate
+                        )
+                    }
+                }
+            }
+        )
+    }
+
     /** 测试可改：站点接口带不带车辆明细（默认带） */
     var stopDetailIncludesBuses: Boolean = true
     override fun stopDetailIncludesBuses(source: DataSourceType): Boolean =
         stopDetailIncludesBuses
 
-    override suspend fun refreshFavoritesRealtime(): Result<Map<String, NearbyStop>> = favoritesRealtimeResult
+    /** [refreshFavoritesRealtime] 被调了几次 */
+    var favoritesRealtimeCalls: Int = 0
+        private set
+
+    override suspend fun refreshFavoritesRealtime(): Result<Map<String, NearbyStop>> {
+        favoritesRealtimeCalls++
+        return favoritesRealtimeResult
+    }
 }
 
 /**

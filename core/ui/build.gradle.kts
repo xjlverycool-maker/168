@@ -33,9 +33,9 @@ kotlin {
             implementation(project.dependencies.platform(libs.androidx.compose.bom))
             implementation(libs.androidx.compose.ui)
             implementation(libs.androidx.compose.material3)
-            implementation(libs.androidx.compose.material.icons.core)
-            implementation(libs.androidx.compose.material.icons.extended)
             implementation(libs.androidx.core.ktx)
+            // 庆祝彩带粒子（Android 专用产物；iOS 的 actual 不引用它）
+            implementation(libs.konfetti.compose)
         }
         commonTest.dependencies {
             implementation(kotlin("test"))

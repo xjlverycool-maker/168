@@ -48,19 +48,19 @@ class StandardCityCatalogTest {
     fun fallbackCities_includesCitiesAndCounties_excludesUrbanDistricts() {
         val fallback = StandardCityCatalog.fallbackCities()
         assertTrue(fallback.size > 2000)
-        assertTrue(fallback.any { it.mygolbsCityCode == "310100" && it.cityName == "上海" })
-        assertTrue(fallback.any { it.mygolbsCityCode == "450900" && it.cityName == "玉林" })
-        assertTrue(fallback.any { it.mygolbsCityCode == "450981" && it.cityName == "北流" && it.parentCity == "玉林" })
-        assertTrue(fallback.none { it.mygolbsCityCode == "440606" }, "兜底列表不铺开普通市辖区")
+        assertTrue(fallback.any { it.cityCode == "310100" && it.cityName == "上海" })
+        assertTrue(fallback.any { it.cityCode == "450900" && it.cityName == "玉林" })
+        assertTrue(fallback.any { it.cityCode == "450981" && it.cityName == "北流" && it.parentCity == "玉林" })
+        assertTrue(fallback.none { it.cityCode == "440606" }, "兜底列表不铺开普通市辖区")
     }
 
     @Test
     fun normalize_standardHotOnlyAppliedWhenRequested() {
-        val hangzhou = TransitCity(cityId = "004", cityName = "杭州", mygolbsCityCode = "330100")
+        val hangzhou = TransitCity(cityId = "004", cityName = "杭州", cityCode = "330100")
 
         // 数据源没标热门时补标准标记（老行为）
         assertTrue(StandardCityCatalog.normalize(hangzhou).isHot)
-        // 数据源自己给了热门列表时不能污染：杭州不是车来了的热门城市
+        // 数据源自己给了热门列表时不能污染：杭州不是该数据源的热门城市
         assertTrue(!StandardCityCatalog.normalize(hangzhou, applyStandardHot = false).isHot)
     }
 

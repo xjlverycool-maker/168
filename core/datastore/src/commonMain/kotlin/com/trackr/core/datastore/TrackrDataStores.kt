@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import kotlinx.coroutines.CoroutineScope
@@ -30,6 +31,51 @@ object TrackrDataStoreFiles {
     const val SETTINGS = "trackr_settings.preferences_pb"
     const val AMAP_KEYS = "trackr_amap_keys.preferences_pb"
     const val TRACKING_SESSION = "tracking_session.json"
+
+    /** 城市数据自动更新设置（自动开关、间隔、生效版本、最近同步时间等）；不含任何密钥，随备份走 */
+    const val CITY_UPDATE = "trackr_city_update.preferences_pb"
+
+    /** 位置隐私状态（首次第三方定位同意、定位模式、坐标精度档位）；不含坐标本身，随备份走 */
+    const val LOCATION_PRIVACY = "trackr_location_privacy.preferences_pb"
+}
+
+/**
+ * `trackr_location_privacy` 的键：位置隐私与出网坐标精度状态。
+ * 不存任何经纬度、不存定位历史；撤回同意时只改这里的状态并清内存里的最近定位。
+ */
+object LocationPrivacyKeys {
+    /** 第三方定位同意：`"granted"` / `"denied"`；没有 = 从未告知 */
+    val CONSENT = stringPreferencesKey("third_party_location_consent")
+
+    /** 用户同意时的告知版本 */
+    val CONSENT_VERSION = intPreferencesKey("consent_version")
+
+    /** 附近站点定位模式：`NearbyLocateMode` 的名字 */
+    val MODE = stringPreferencesKey("nearby_locate_mode")
+
+    /** 出网坐标精度档位：`NearbyLocationPolicy` 的名字 */
+    val POLICY = stringPreferencesKey("nearby_location_policy")
+
+    /** 行程追踪的独立明示告知（与附近站点定位模式无关）：`"granted"` / `"denied"` */
+    val TRACKING_CONSENT = stringPreferencesKey("tracking_location_consent")
+}
+
+/** `trackr_city_update` 的键：城市数据自动更新中心的设置与状态（不含 Token / 签名 / Cookie） */
+object CityUpdateKeys {
+    val AUTO_SYNC_ENABLED = booleanPreferencesKey("auto_sync_enabled")
+    val SYNC_INTERVAL_MINUTES = intPreferencesKey("sync_interval_minutes")
+
+    /** 当前生效版本：`baseline` 或某个快照的 versionId */
+    val ACTIVE_VERSION_ID = stringPreferencesKey("active_version_id")
+
+    /** 用户是否手动选过版本（是则后续新快照不静默覆盖，只提示） */
+    val MANUAL_SELECTION = booleanPreferencesKey("manual_selection")
+    val LAST_ATTEMPT_AT_MILLIS = longPreferencesKey("last_attempt_at_millis")
+    val LAST_SUCCESS_AT_MILLIS = longPreferencesKey("last_success_at_millis")
+    val NEXT_SCHEDULED_AT_MILLIS = longPreferencesKey("next_scheduled_at_millis")
+
+    /** 比当前生效版本更新、但尚未被采用的快照 id；null / 空 = 没有新版本提示 */
+    val PENDING_VERSION_ID = stringPreferencesKey("pending_version_id")
 }
 
 /**
@@ -122,7 +168,16 @@ fun createPreferencesDataStore(
     scope: CoroutineScope,
     migrations: List<DataMigration<Preferences>> = emptyList()
 ): DataStore<Preferences> = PreferenceDataStoreFactory.createWithPath(
-    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
+    corruptionHandler = ReplaceFileCorruptionHandler {
+        // 先删掉损坏文件再返回空内容：DataStore 会重读一次拿到默认值，后续写入直接新建文件。
+        // Windows 主机上的 JVM 单测里 Build.VERSION.SDK_INT = 0，DataStore 退回 File.renameTo 覆盖已存在文件会失败。
+        try {
+            systemFileSystem().delete(path.toPath())
+        } catch (_: Exception) {
+            // 文件本来就不存在等：不影响返回默认值
+        }
+        emptyPreferences()
+    },
     migrations = migrations,
     scope = scope,
     produceFile = { path.toPath() }

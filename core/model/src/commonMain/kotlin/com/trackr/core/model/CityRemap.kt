@@ -17,9 +17,9 @@ fun List<TransitCity>.findSameCity(old: TransitCity): TransitCity? {
     firstOrNull { it.cityId == old.cityId && it.cityName == old.cityName }?.let { return it }
 
     val oldName = ProvinceCityCatalog.cleanCityName(old.cityName)
-    val code = old.mygolbsCityCode?.trim()?.takeIf { it.isNotEmpty() }
+    val code = old.cityCode?.trim()?.takeIf { it.isNotEmpty() }
     if (code != null) {
-        val sameCode = filter { it.mygolbsCityCode?.trim() == code }
+        val sameCode = filter { it.cityCode?.trim() == code }
         if (oldName.isNotBlank()) {
             sameCode.firstOrNull { ProvinceCityCatalog.cleanCityName(it.cityName) == oldName }?.let { return it }
         }

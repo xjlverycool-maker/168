@@ -48,7 +48,7 @@ object WatchTogetherRoute {
                 toStopOrder = 0,
                 startStopName = extras[line.lineId]?.startStopName.orEmpty(),
                 endStopName = line.endStopName,
-                mygolbsCityCode = target.mygolbsCityCode.ifBlank { null }
+                cityCode = target.cityCode.ifBlank { null }
             )
         }
         return TransitGroup(
@@ -113,7 +113,7 @@ object WatchTogetherRoute {
             cityName = first.cityName,
             stopLat = wgsLat,
             stopLng = wgsLng,
-            mygolbsCityCode = leg.candidateLines.firstNotNullOfOrNull { it.mygolbsCityCode?.takeIf { c -> c.isNotBlank() } }.orEmpty(),
+            cityCode = leg.candidateLines.firstNotNullOfOrNull { it.cityCode?.takeIf { c -> c.isNotBlank() } }.orEmpty(),
             alertThresholdStops = alertThresholdStops,
             routeGroupId = routeGroupId
         )

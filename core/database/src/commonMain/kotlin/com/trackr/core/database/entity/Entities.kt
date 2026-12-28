@@ -35,7 +35,7 @@ data class FavoriteLineEntity(
     val wgsLat: Double,
     val wgsLng: Double,
     val source: String,
-    val mygolbsCityCode: String,
+    val cityCode: String,
     val addedAtMillis: Long
 )
 
@@ -57,7 +57,7 @@ data class FavoriteStationEntity(
     val wgsLat: Double,
     val wgsLng: Double,
     val source: String,
-    val mygolbsCityCode: String,
+    val cityCode: String,
     val addedAtMillis: Long
 )
 
@@ -176,7 +176,7 @@ data class CandidateLineEntity(
     val toStopOrder: Int,
     val startStopName: String,
     val endStopName: String,
-    val mygolbsCityCode: String?
+    val cityCode: String?
 )
 
 /**
@@ -205,7 +205,7 @@ data class ReminderEntity(
     val targetOrder: Int,
     val totalStops: Int,
     val dataSourceType: String,
-    val mygolbsCityCode: String?,
+    val cityCode: String?,
     val autoStartLiveTracking: Boolean,
     val lastScheduledTriggerAt: Long?,
     /** 非空 = 路线 / 一起等定时提醒，指向 `route.id`（库版本 5，issue #79） */
@@ -232,6 +232,20 @@ data class LineStopsCacheEntity(
     @PrimaryKey val cacheKey: String,
     val stopsJson: String,
     val fetchedAt: Long
+)
+
+/**
+ * 远程静态数据磁盘缓存（库版本 8）：城市列表、全城线路等公开的公交静态数据，
+ * 只存 JSON 原文 + 抓取墙钟时间 + 分类，不存定位、搜索历史等用户数据。
+ * `cacheKey` 带数据源隔离（见 `DefaultRealtimeRepository`），`sizeBytes` 用于分类统计占用。
+ */
+@Entity(tableName = "remote_cache", indices = [Index("category"), Index("fetchedAt")])
+data class RemoteCacheEntity(
+    @PrimaryKey val cacheKey: String,
+    val category: String,
+    val payloadJson: String,
+    val fetchedAt: Long,
+    val sizeBytes: Int
 )
 
 /**

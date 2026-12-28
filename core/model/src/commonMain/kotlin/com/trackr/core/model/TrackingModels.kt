@@ -28,7 +28,7 @@ sealed interface TrackingTarget {
         val totalStops: Int = targetOrder,
         val alertThresholdStops: Int = 2,
         val source: DataSourceType = DataSourceType.CUSTOM,
-        val mygolbsCityCode: String = "",
+        val cityCode: String = "",
         val direction: Int = 0,
         /**
          * 只追这一辆车（issue #52「下车提醒」）：线路页车辆卡上点「追这辆车」。空 = 不指定，照旧追离目标站最近的车。
@@ -83,7 +83,7 @@ sealed interface TrackingTarget {
         val namesakeStId: String? = null,
         val stopLat: Double = 0.0,
         val stopLng: Double = 0.0,
-        val mygolbsCityCode: String = "",
+        val cityCode: String = "",
         val alertThresholdStops: Int = 2,
         /** 从收藏的一起等路线启动时记录对应的路线 id，方便路线详情页认出这份追踪会话 */
         val routeGroupId: String = "",
@@ -177,7 +177,7 @@ data class TrackingLegParams(
     val targetStopId: String = "",
     val targetOrder: Int = 1,
     val source: DataSourceType = DataSourceType.CUSTOM,
-    val mygolbsCityCode: String = "",
+    val cityCode: String = "",
     val direction: Int = 0
 )
 

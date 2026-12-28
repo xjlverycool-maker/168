@@ -136,7 +136,7 @@ object TrackingEngine {
                     targetStopId = target.targetStopId,
                     targetOrder = target.targetOrder,
                     source = target.source,
-                    mygolbsCityCode = target.mygolbsCityCode,
+                    cityCode = target.cityCode,
                     direction = target.direction
                 ),
                 state = TrackingSessionState(
@@ -214,7 +214,7 @@ object TrackingEngine {
                 targetStopId = leg.toStopId,
                 targetOrder = targetOrder,
                 source = line.source,
-                mygolbsCityCode = line.mygolbsCityCode.orEmpty(),
+                cityCode = line.cityCode.orEmpty(),
                 direction = line.direction
             ),
             state = TrackingSessionState(
