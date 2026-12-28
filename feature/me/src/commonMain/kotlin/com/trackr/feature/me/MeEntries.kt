@@ -1,5 +1,6 @@
 package com.trackr.feature.me
 
+import coil3.ImageLoader
 import com.trackr.ui.screens.me.ThemeSettingsScreen
 import com.trackr.ui.screens.me.ThemeSettingsEvent
 import com.trackr.ui.screens.me.ThemeSettingsViewModel
@@ -24,9 +25,17 @@ import com.trackr.core.navigation.TrackrNavigator
 import com.trackr.core.navigation.ScreenKey
 import com.trackr.feature.me.resources.Res
 import com.trackr.feature.me.resources.theme_current
+import com.trackr.ui.screens.me.AboutDeviceEvent
+import com.trackr.ui.screens.me.AboutDeviceScreen
+import com.trackr.ui.screens.me.AboutDeviceViewModel
 import com.trackr.ui.screens.me.AboutEvent
 import com.trackr.ui.screens.me.AboutScreen
 import com.trackr.ui.screens.me.AboutViewModel
+import com.trackr.ui.screens.me.CITY_SNAPSHOT_EXPORT_FOLDER
+import com.trackr.ui.screens.me.CityUpdateEvent
+import com.trackr.ui.screens.me.CityUpdateScreen
+import com.trackr.ui.screens.me.CityUpdateViewModel
+import com.trackr.ui.screens.me.rememberJsonFileExporter
 import com.trackr.ui.screens.me.AmapKeyEvent
 import com.trackr.ui.screens.me.AmapKeyScreen
 import com.trackr.ui.screens.me.AmapKeyViewModel
@@ -41,6 +50,7 @@ import com.trackr.ui.screens.me.rememberJsonFilePicker
 import com.trackr.ui.screens.me.MeEvent
 import com.trackr.ui.screens.me.MeScreen
 import com.trackr.ui.screens.me.MeViewModel
+import com.trackr.ui.screens.me.PredictiveBackPreviewScreen
 import com.trackr.ui.screens.me.rememberBackgroundLocationRequester
 import com.trackr.ui.screens.me.ReminderEditEvent
 import com.trackr.ui.screens.me.ReminderEditScreen
@@ -52,7 +62,9 @@ import com.trackr.ui.screens.me.ThemeSchemesViewModel
 import com.trackr.ui.screens.me.exportFileName
 import com.trackr.ui.screens.me.loadBuiltInThemes
 import com.trackr.ui.screens.me.rememberThemeExporter
+import kotlinx.coroutines.delay
 import org.jetbrains.compose.resources.stringResource
+import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.parameter.parametersOf
 
@@ -105,6 +117,19 @@ fun EntryProviderScope<NavKey>.meEntries(navigator: TrackrNavigator) {
     entry<ScreenKey.About> {
         AboutRoute(viewModel = koinViewModel(), navigator = navigator)
     }
+
+    entry<ScreenKey.AboutDevice> {
+        AboutDeviceRoute(viewModel = koinViewModel(), navigator = navigator)
+    }
+
+    entry<ScreenKey.PredictiveBackPreview> {
+        // 复用应用级 ImageLoader（含 GIF 解码器与共享的 Ktor HttpClient）
+        PredictiveBackPreviewRoute(imageLoader = koinInject(), navigator = navigator)
+    }
+
+    entry<ScreenKey.CityDataUpdate> {
+        CityUpdateRoute(viewModel = koinViewModel(), navigator = navigator)
+    }
 }
 
 @Composable
@@ -133,8 +158,12 @@ private fun MeRoute(viewModel: MeViewModel, navigator: TrackrNavigator) {
                 MeEvent.OpenAmapKey -> whenResumed { navigator.open(ScreenKey.AmapKey) }
                 MeEvent.OpenDataSource -> whenResumed { navigator.open(ScreenKey.DataSource) }
                 MeEvent.OpenAbout -> whenResumed { navigator.open(ScreenKey.About) }
+                MeEvent.OpenAboutDevice -> whenResumed { navigator.open(ScreenKey.AboutDevice) }
+                MeEvent.OpenPredictiveBackPreview -> whenResumed { navigator.open(ScreenKey.PredictiveBackPreview) }
                 MeEvent.OpenThemeSettings -> whenResumed { navigator.open(ScreenKey.ThemeSettings) }
                 MeEvent.OpenWeather -> whenResumed { navigator.open(ScreenKey.Weather()) }
+                MeEvent.OpenCityDataUpdate -> whenResumed { navigator.open(ScreenKey.CityDataUpdate) }
+                MeEvent.OpenMetroCities -> whenResumed { navigator.open(ScreenKey.MetroCities) }
                 MeEvent.RequestBackgroundLocation -> bgLocationRequester?.request()
                 else -> viewModel.onEvent(event)
             }
@@ -226,6 +255,9 @@ private fun DataSourceRoute(viewModel: DataSourceViewModel, navigator: TrackrNav
     )
 }
 
+/** 规则导入成功后留在导入页的庆祝时长（毫秒），之后才回「数据源」页 */
+private const val RULE_IMPORT_CELEBRATION_VISIBLE_MS = 1_400L
+
 @Composable
 private fun RuleImportRoute(viewModel: RuleImportViewModel, navigator: TrackrNavigator) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -242,9 +274,12 @@ private fun RuleImportRoute(viewModel: RuleImportViewModel, navigator: TrackrNav
         },
     )
 
-    // 导入完回「数据源」页（提示在那边显示）
+    // 导入完回「数据源」页（提示在那边显示）；成功导入时短暂停留，让庆祝彩带完整播放
     LaunchedEffect(state.closed) {
-        if (state.closed) navigator.popChildPage()
+        if (state.closed) {
+            if (state.ruleImportCelebrationId > 0L) delay(RULE_IMPORT_CELEBRATION_VISIBLE_MS)
+            navigator.popChildPage()
+        }
     }
 
     RuleImportScreen(
@@ -277,6 +312,31 @@ private fun AboutRoute(viewModel: AboutViewModel, navigator: TrackrNavigator) {
             if (event == AboutEvent.Back) back() else viewModel.onEvent(event)
         }
     )
+}
+
+@Composable
+private fun AboutDeviceRoute(viewModel: AboutDeviceViewModel, navigator: TrackrNavigator) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val back = dropUnlessResumed { navigator.popChildPage() }
+
+    // 进入页面 / 旋转重建 / 从系统设置返回时重新采集（分辨率、刷新率等与当前配置一致）
+    LifecycleResumeEffect(viewModel) {
+        viewModel.onScreenResumed()
+        onPauseOrDispose { }
+    }
+
+    AboutDeviceScreen(
+        state = state,
+        onEvent = { event ->
+            if (event == AboutDeviceEvent.Back) back() else viewModel.onEvent(event)
+        }
+    )
+}
+
+@Composable
+private fun PredictiveBackPreviewRoute(imageLoader: ImageLoader, navigator: TrackrNavigator) {
+    val back = dropUnlessResumed { navigator.popChildPage() }
+    PredictiveBackPreviewScreen(imageLoader = imageLoader, onBack = back)
 }
 
 @Composable
@@ -328,6 +388,50 @@ private fun ThemeSchemesRoute(viewModel: ThemeSchemesViewModel, navigator: Track
                     ?.let { exporter?.invoke(it.exportFileName(), ThemeSchemeCodec.export(it)) }
                 else -> viewModel.onEvent(event)
             }
+        }
+    )
+}
+
+@Composable
+private fun CityUpdateRoute(viewModel: CityUpdateViewModel, navigator: TrackrNavigator) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val back = dropUnlessResumed { navigator.popChildPage() }
+
+    // 从系统设置或「数据源」页返回时静默刷新（数据源配置可能刚变过）
+    LifecycleResumeEffect(viewModel) {
+        viewModel.onScreenResumed()
+        onPauseOrDispose { }
+    }
+
+    val exporter = rememberJsonFileExporter(
+        folderRelative = CITY_SNAPSHOT_EXPORT_FOLDER,
+        onResult = { result ->
+            viewModel.onEvent(
+                when (result) {
+                    is ThemeExportResult.Saved ->
+                        CityUpdateEvent.ExportResult(result.location?.let { "已导出快照到 $it" } ?: "已导出快照")
+                    is ThemeExportResult.Failed -> CityUpdateEvent.ExportResult(result.message)
+                }
+            )
+        }
+    )
+
+    val exportRequest = state.exportRequest
+    LaunchedEffect(exportRequest?.id) {
+        if (exportRequest != null) {
+            if (exporter != null) {
+                exporter(exportRequest.fileName, exportRequest.content)
+            } else {
+                viewModel.onEvent(CityUpdateEvent.ExportUnavailable)
+            }
+            viewModel.onEvent(CityUpdateEvent.ExportLaunched(exportRequest.id))
+        }
+    }
+
+    CityUpdateScreen(
+        state = state,
+        onEvent = { event ->
+            if (event == CityUpdateEvent.Back) back() else viewModel.onEvent(event)
         }
     )
 }

@@ -1,6 +1,7 @@
 package com.trackr.feature.bus.citypicker
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -25,6 +26,9 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -33,9 +37,12 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -48,6 +55,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -79,6 +87,7 @@ import com.trackr.feature.bus.resources.bus_city_search_hint
 import com.trackr.feature.bus.resources.bus_city_selected_name
 import com.trackr.feature.bus.resources.bus_city_subtitle
 import com.trackr.feature.bus.resources.bus_city_title
+import com.trackr.ui.animation.LocalAnimationEnabled
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
@@ -203,7 +212,7 @@ fun CityPickerItemRow(
                     DataSourceBadge(
                         text = "离线",
                         containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                        contentColor = MaterialTheme.colorScheme.outline,
+                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                         shape = MaterialTheme.shapes.extraSmall,
                         contentPadding = PaddingValues(horizontal = 4.dp, vertical = 1.dp)
                     )
@@ -234,7 +243,7 @@ private fun PrefectureHeaderRow(name: String, province: String) {
             Text(
                 text = province,
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.outline
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
     }
@@ -412,17 +421,18 @@ private fun HotCityCard(
     val shape = RoundedCornerShape(22.dp)
     val art = rememberCityLogoArt(city.logoUrl, loadCityLogo)
     val fallbackContainer = MaterialTheme.colorScheme.surfaceContainerHigh
-    // 底色分析完成后淡入，避免首帧生硬跳变
+    val animationsEnabled = LocalAnimationEnabled.current
+    // 底色分析完成后淡入，避免首帧生硬跳变；动画关闭时直接落到最终底色
     val container by animateColorAsState(
         targetValue = art?.backdrop ?: fallbackContainer,
-        animationSpec = tween(durationMillis = 180),
+        animationSpec = if (animationsEnabled) tween(durationMillis = 180) else snap(),
         label = "hot_city_container"
     )
     val province = remember(city) {
         if (city.cityName in MUNICIPALITY_NAMES) {
             "直辖市"
         } else {
-            city.province.ifBlank { ProvinceCityCatalog.inferProvince(city.cityName, city.mygolbsCityCode) }
+            city.province.ifBlank { ProvinceCityCatalog.inferProvince(city.cityName, city.cityCode) }
         }
     }
     val accent = MaterialTheme.colorScheme.primary
@@ -500,7 +510,7 @@ private fun HotCityCard(
                     imageVector = vectorResource(Res.drawable.ic_my_location),
                     contentDescription = null,
                     modifier = Modifier.size(11.dp),
-                    tint = if (isCurrent) accent.copy(alpha = 0.8f) else MaterialTheme.colorScheme.outline
+                    tint = if (isCurrent) accent.copy(alpha = 0.8f) else MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(modifier = Modifier.width(3.dp))
                 Text(
@@ -513,6 +523,12 @@ private fun HotCityCard(
             }
         }
     }
+}
+
+/** 城市选择器的测试 tag */
+internal object CityPickerTags {
+    /** 城市列表来自离线缓存时的提示（「离线缓存 · 更新于…」） */
+    const val CACHE_NOTE = "city_picker_cache_note"
 }
 
 /**
@@ -537,7 +553,9 @@ fun CityPickerBottomSheet(
     /** 当前连不上数据源的城市名（标记为离线） */
     unreachableCityNames: Set<String> = emptySet(),
     /** 拉取城市图标（数据源声明了图片域名才有值）；为 null 时热门城市只显示文字 */
-    loadCityLogo: (suspend (String) -> ByteArray?)? = null
+    loadCityLogo: (suspend (String) -> ByteArray?)? = null,
+    /** 城市列表来自离线缓存时的提示（「离线缓存 · 更新于…」）；null = 不提示 */
+    cacheNote: String? = null
 ) {
     val effectiveCities = if (allCities.isNotEmpty()) allCities else cities
 
@@ -570,6 +588,15 @@ fun CityPickerBottomSheet(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    if (cacheNote != null) {
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = cacheNote,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.tertiary,
+                            modifier = Modifier.testTag(CityPickerTags.CACHE_NOTE)
+                        )
+                    }
                 }
                 IconButton(onClick = onDismiss) {
                     Icon(imageVector = vectorResource(Res.drawable.ic_close), contentDescription = stringResource(Res.string.action_close))
@@ -578,19 +605,30 @@ fun CityPickerBottomSheet(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // 搜索过滤框
+            // 搜索过滤框：内部用 TextFieldState（M3 1.5+ 现代输入 API），和外部 searchQuery 双向同步
+            val queryState = rememberTextFieldState(initialText = searchQuery)
+            val latestQuery by rememberUpdatedState(searchQuery)
+            LaunchedEffect(searchQuery) {
+                if (queryState.text.toString() != searchQuery) {
+                    queryState.setTextAndPlaceCursorAtEnd(searchQuery)
+                }
+            }
+            LaunchedEffect(queryState) {
+                snapshotFlow { queryState.text.toString() }.collect { current ->
+                    if (current != latestQuery) onSearchQueryChange(current)
+                }
+            }
             OutlinedTextField(
-                value = searchQuery,
-                onValueChange = onSearchQueryChange,
+                state = queryState,
                 modifier = Modifier.fillMaxWidth(),
                 placeholder = { Text(stringResource(BusRes.string.bus_city_search_hint)) },
-                singleLine = true,
+                lineLimits = TextFieldLineLimits.SingleLine,
                 shape = MaterialTheme.shapes.medium,
                 leadingIcon = {
                     Icon(imageVector = vectorResource(Res.drawable.ic_search), contentDescription = stringResource(BusRes.string.bus_city_search))
                 },
                 trailingIcon = {
-                    if (searchQuery.isNotEmpty()) {
+                    if (queryState.text.isNotEmpty()) {
                         IconButton(onClick = { onSearchQueryChange("") }) {
                             Icon(imageVector = vectorResource(Res.drawable.ic_close), contentDescription = stringResource(BusRes.string.bus_city_clear))
                         }
@@ -610,7 +648,7 @@ fun CityPickerBottomSheet(
                             // 搜地级市也能带出它下辖的县
                             it.effectivePrefecture.orEmpty().lowercase().contains(q) ||
                             (it.province.ifBlank {
-                                ProvinceCityCatalog.inferProvince(it.cityName, it.mygolbsCityCode)
+                                ProvinceCityCatalog.inferProvince(it.cityName, it.cityCode)
                             }).lowercase().contains(q)
                     }
                 }

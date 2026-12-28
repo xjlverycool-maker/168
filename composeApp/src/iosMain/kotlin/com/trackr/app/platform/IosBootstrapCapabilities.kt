@@ -24,6 +24,10 @@ class IosUserLocationStore : UserLocationStore {
             location.value = lat to lng
         }
     }
+
+    override fun clearUserLocation() {
+        location.value = null
+    }
 }
 
 object IosSystemSettingsLauncher : SystemSettingsLauncher {

@@ -5,11 +5,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.trackr.core.data.repository.LocationPrivacyRepository
 import com.trackr.core.designsystem.theme.LocalUiMode
 import com.trackr.core.model.UiMode
 import com.trackr.core.navigation.TrackrNavigator
@@ -17,9 +21,12 @@ import com.trackr.core.navigation.ScreenKey
 import com.trackr.feature.stop.resources.Res as StopRes
 import com.trackr.feature.stop.resources.stop_default_platform_accept
 import com.trackr.feature.stop.resources.stop_default_platform_prompt
+import com.trackr.ui.components.TrackingConsentDialog
 import com.trackr.ui.components.message.HostMessage
 import com.trackr.ui.components.message.UserMessageHost
+import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.getString
+import org.koin.compose.koinInject
 
 /**
  * 站点详情的有状态外壳：收集状态、轮询随 RESUMED 启停（§4.4）、一次性提示、导航。
@@ -40,6 +47,17 @@ internal fun StopDetailRoute(
     }
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val privacyRepository: LocationPrivacyRepository = koinInject()
+    val scope = rememberCoroutineScope()
+    // 首次开启「一起等」追踪的独立明示告知（与附近站点自动定位无关）
+    var pendingTrackingAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val runWithTrackingConsent: (() -> Unit) -> Unit = { action ->
+        if (privacyRepository.state.value.isTrackingConsentGranted) {
+            action()
+        } else {
+            pendingTrackingAction = action
+        }
+    }
 
     // 只在页面处于前台（RESUMED）时轮询；回桌面、锁屏或被其他页面覆盖时停止（重构计划 §4.4）
     LifecycleResumeEffect(viewModel) {
@@ -102,6 +120,7 @@ internal fun StopDetailRoute(
                         )
                     )
                 }
+                StopDetailEvent.StartWatching -> runWithTrackingConsent { viewModel.onEvent(event) }
                 else -> viewModel.onEvent(event)
             }
         },
@@ -119,6 +138,23 @@ internal fun StopDetailRoute(
             )
         }
     )
+
+    if (pendingTrackingAction != null) {
+        TrackingConsentDialog(
+            onAgree = {
+                val action = pendingTrackingAction
+                pendingTrackingAction = null
+                scope.launch {
+                    privacyRepository.setTrackingConsent(true)
+                    action?.invoke()
+                }
+            },
+            onDecline = {
+                pendingTrackingAction = null
+                scope.launch { privacyRepository.setTrackingConsent(false) }
+            },
+        )
+    }
 }
 
 /** 「默认方向改成 X？」提示条的 key（和普通提示区分开，回调时知道是它） */

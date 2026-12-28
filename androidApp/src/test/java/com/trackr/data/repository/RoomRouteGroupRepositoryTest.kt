@@ -66,7 +66,7 @@ class RoomRouteGroupRepositoryTest {
                 toStopLat = 25.41,
                 toStopLng = 119.02,
                 candidateLines = listOf(
-                    CandidateLine(cityId = "051", cityName = "莆田", lineId = "l23", lineName = "23路夜班", direction = 1, fromStopOrder = 3, toStopOrder = 9, startStopName = "起", endStopName = "终", mygolbsCityCode = "0"),
+                    CandidateLine(cityId = "051", cityName = "莆田", lineId = "l23", lineName = "23路夜班", direction = 1, fromStopOrder = 3, toStopOrder = 9, startStopName = "起", endStopName = "终", cityCode = "0"),
                     CandidateLine(cityId = "051", lineId = "l7", lineName = "7路", source = DataSourceType.CUSTOM)
                 ),
                 walkingDistanceMeters = 120,

@@ -17,6 +17,7 @@ import com.trackr.core.domain.platform.Announcer
 import com.trackr.core.domain.platform.AppSigningInfo
 import com.trackr.core.domain.platform.AppVersionInfo
 import com.trackr.core.domain.platform.BoardingTraceLog
+import com.trackr.core.domain.platform.DeviceInfoProvider
 import com.trackr.core.domain.platform.ExternalMapApp
 import com.trackr.core.domain.platform.ExternalMapNavigator
 import com.trackr.core.domain.platform.ExternalMapUris
@@ -25,6 +26,7 @@ import com.trackr.core.domain.platform.TransitCodeLauncher
 import com.trackr.core.model.TransitCodeProvider
 import com.trackr.data.diagnostics.AndroidBoardingTraceLog
 import com.trackr.data.repository.ITransitRepository
+import com.trackr.platform.device.AndroidDeviceInfoProvider
 import com.trackr.platform.speech.AndroidTtsAnnouncer
 import com.trackr.service.ArrivalAlertNotifier
 import com.trackr.service.LiveProgressNotifier
@@ -67,6 +69,8 @@ val platformBridgeModule: Module = module {
     single<UserLocationStore> { TransitUserLocationStore(get()) }
     // 判上车的判定记录（issue #49）：追踪服务写、「我的」页导出
     single<BoardingTraceLog> { AndroidBoardingTraceLog(androidContext(), get(AppScopeQualifier)) }
+    // 「我的 → 关于本机」：DeviceCompat 识别厂商系统 + 系统 API 采集机型 / 硬件 / 屏幕 / 应用信息
+    single<DeviceInfoProvider> { AndroidDeviceInfoProvider(androidContext()) }
     // 收藏分组一次性数据修复的版本号（原来在 viewModelModule 里给 FavoritesGroupViewModel 现建）
     single<LocalMigrationFlags> { StoreMigrationFlags(get()) }
     factory { androidAppVersion(androidContext()) }
@@ -223,6 +227,8 @@ class TransitUserLocationStore(private val repository: ITransitRepository) : Use
     override val userLocation: StateFlow<Pair<Double, Double>?> get() = repository.userLocation
 
     override fun updateUserLocation(lat: Double, lng: Double) = repository.updateUserLocation(lat, lng)
+
+    override fun clearUserLocation() = repository.clearUserLocation()
 }
 
 /** 当前安装包的版本号（原 `AboutViewModel.getDefaultAppVersion`，读不到时 1 / 0.0.1） */

@@ -164,7 +164,7 @@ actual class PlatformShareHandler(private val context: Context) {
             onSuccess = { SaveGalleryResult.Success(mediaUri = uri.toString()) },
             onFailure = { throwable ->
                 // 半截文件不能留在相册里：写失败时把刚插入的 MediaStore 行删掉
-                runCatching { resolver.delete(uri, null, null) }
+                runCatching { resolver.delete(uri, null, null) }.let { }
                 SaveGalleryResult.Failure(throwable.toSaveFailureReason())
             }
         )
@@ -183,7 +183,7 @@ actual class PlatformShareHandler(private val context: Context) {
         }
         runCatching {
             Toast.makeText(context.applicationContext, message, Toast.LENGTH_SHORT).show()
-        }
+        }.let { }
     }
 
     /**
@@ -257,14 +257,14 @@ actual class PlatformShareHandler(private val context: Context) {
             context.packageManager.getLaunchIntentForPackage(packageName)
                 ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 ?.let(context::startActivity)
-        }
+        }.let { }
     }
 
     private fun copyToClipboard(text: String) {
         runCatching {
             val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             manager.setPrimaryClip(ClipData.newPlainText("bus_notice", text))
-        }
+        }.let { }
     }
 
     /** 标题当文件名时去掉路径分隔符与 Windows/Android 都不接受的控制字符 */

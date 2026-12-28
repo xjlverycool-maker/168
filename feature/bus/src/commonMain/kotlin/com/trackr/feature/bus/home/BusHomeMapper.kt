@@ -223,13 +223,13 @@ internal object BusHomeMapper {
         is FavoriteItem.Stop -> matchesCity(
             cityId = item.stop.cityId,
             cityName = item.stop.cityName,
-            mygolbsCityCode = item.stop.mygolbsCityCode,
+            cityCode = item.stop.cityCode,
             currentCity = currentCity
         )
         is FavoriteItem.Station -> matchesCity(
             cityId = item.station.cityId,
             cityName = item.station.cityName,
-            mygolbsCityCode = item.station.mygolbsCityCode,
+            cityCode = item.station.cityCode,
             currentCity = currentCity
         )
         is FavoriteItem.Route -> {
@@ -240,7 +240,7 @@ internal object BusHomeMapper {
                 matchesCity(
                     cityId = primary.cityId,
                     cityName = primary.cityName,
-                    mygolbsCityCode = primary.mygolbsCityCode,
+                    cityCode = primary.cityCode,
                     currentCity = currentCity
                 )
             }
@@ -250,16 +250,16 @@ internal object BusHomeMapper {
     private fun matchesCity(
         cityId: String,
         cityName: String,
-        mygolbsCityCode: String?,
+        cityCode: String?,
         currentCity: TransitCity
     ): Boolean {
         val id = cityId.trim()
         val name = cityName.trim()
-        val mgCode = mygolbsCityCode?.trim().orEmpty()
+        val mgCode = cityCode?.trim().orEmpty()
         if (id.isEmpty() && name.isEmpty() && mgCode.isEmpty()) return true
 
         val curId = currentCity.cityId.trim()
-        val curMg = currentCity.mygolbsCityCode?.trim().orEmpty()
+        val curMg = currentCity.cityCode?.trim().orEmpty()
         if (id.isNotEmpty() && (id == curId || (curMg.isNotEmpty() && id == curMg))) {
             return true
         }
@@ -492,21 +492,24 @@ internal object BusHomeMapper {
         val text = status.statusText.trim()
         if (text.isNotEmpty()) {
             val tone = if (isEndedText(text)) ArrivalTone.Warn else ArrivalTone.Mute
-            // 数据源的状态字照写照读
+            // 数据源可能给两行状态：主行是 shortDesc（「末班时间已过」），第二行是 nextOperationTimeDesc
+            // （「末班 19:30」）。两行都照写照读，第二行落到小字（ArrivalUi.small）——和官方「末班时间已过 / 末班 19:30」一致
+            val detail = status.statusDetail.trim()
+            val base = format(ArrivalState.NoService(text))
             return ArrivalDisplay(
                 value = text,
                 unit = null,
-                detail = "",
-                short = text,
+                detail = detail,
+                short = listOf(text, detail).filter { it.isNotEmpty() }.joinToString(" · "),
                 tone = tone,
-                spoken = format(ArrivalState.NoService(text)).spoken
+                spoken = if (detail.isEmpty()) base.spoken else "${base.spoken}，$detail"
             )
         }
         return format(ArrivalState.NoService("暂无在途车辆"))
     }
 
     private fun isEndedText(text: String): Boolean =
-        END_WORDS.any { text.contains(it) }
+        END_WORDS.any { text.contains(it) } || (text.contains("末班") && text.contains("已过"))
 
     private val END_WORDS = listOf("末班已过", "停运", "不在运营", "未开通", "暂停")
 

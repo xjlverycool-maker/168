@@ -42,6 +42,7 @@ data class RuleSummaryUi(
  * @param libraryFull 规则已经存满，又不是替换已有的同一份
  * @param confirming 正在显示域名与定位确认弹框
  * @param closed 导入完了，Route 返回上一页
+ * @param ruleImportCelebrationId 规则通过校验并成功保存后递增的一次性庆祝事件 ID（0 表示还没成功导入过）
  */
 data class RuleImportUiState(
     val ruleJson: String = "",
@@ -54,7 +55,8 @@ data class RuleImportUiState(
     val alreadyApproved: Boolean = false,
     val libraryFull: Boolean = false,
     val confirming: Boolean = false,
-    val closed: Boolean = false
+    val closed: Boolean = false,
+    val ruleImportCelebrationId: Long = 0L
 ) {
     val canSubmit: Boolean get() = summary != null && !libraryFull && !closed
 }
@@ -87,7 +89,8 @@ private data class ImportInput(
     val fileName: String? = null,
     val fileError: String? = null,
     val confirming: Boolean = false,
-    val closed: Boolean = false
+    val closed: Boolean = false,
+    val celebrationId: Long = 0L
 )
 
 class RuleImportViewModel(
@@ -190,7 +193,14 @@ class RuleImportViewModel(
         if (state.closed || isLibraryFull(switcher.current, inspection)) return
         switcher.save(approvedRuleSource(switcher.current, state.token, state.ruleJson, inspection))
         notices.post("已导入「${inspection.ruleName}」，正在使用")
-        input.update { it.copy(confirming = false, closed = true) }
+        input.update {
+            it.copy(
+                confirming = false,
+                closed = true,
+                // 只有校验通过并真正写入成功才递增一次，供页面喷一次彩带
+                celebrationId = it.celebrationId + 1
+            )
+        }
     }
 
     private fun isLibraryFull(source: CustomSourceConfig, inspection: RuleInspection): Boolean {
@@ -213,7 +223,8 @@ class RuleImportViewModel(
             alreadyApproved = inspection != null && isRuleApproved(source.ruleLibrary, inspection),
             libraryFull = inspection != null && isLibraryFull(source, inspection),
             confirming = input.confirming && inspection != null,
-            closed = input.closed
+            closed = input.closed,
+            ruleImportCelebrationId = input.celebrationId
         )
     }
 }
@@ -229,6 +240,7 @@ internal fun RuleInspection.toSummary(): RuleSummaryUi = RuleSummaryUi(
         if (capabilities.geocode) add("定位选城")
         if (capabilities.timetable) add("时刻表")
         if (capabilities.listAllLines) add("全部线路")
+        if (capabilities.discovery) add("发现页")
     }
 )
 
@@ -243,5 +255,8 @@ private fun endpointLabel(endpoint: String): String = when (endpoint) {
     "geocode" -> "定位选城"
     "timetable" -> "时刻表"
     "lines" -> "全部线路"
+    "notice" -> "公告"
+    "weather" -> "天气"
+    "discovery" -> "发现页"
     else -> endpoint
 }

@@ -69,7 +69,7 @@ class BusStopWidgetUpdater(
                     city = TransitCity(
                         cityId = favorite.cityId,
                         cityName = favorite.cityName,
-                        mygolbsCityCode = favorite.mygolbsCityCode.takeIf { it.isNotBlank() }
+                        cityCode = favorite.cityCode.takeIf { it.isNotBlank() }
                     ),
                     lineId = favorite.lineId,
                     targetOrder = favorite.targetOrder,

@@ -56,7 +56,7 @@ private val SCROLL_COLUMN_WIDTH = 148.dp
 /**
  * 原生表格卡片。
  *
- * @param table 由 [com.trackr.core.network.chelaile.NoticeArticleParser] 解析出的表格区块；
+ * @param table 由 [com.trackr.core.network.notice.NoticeArticleParser] 解析出的表格区块；
  *   行列可能不等长（直接构造的模型），渲染前统一补齐到最大列数
  */
 @Composable

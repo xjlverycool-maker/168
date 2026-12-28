@@ -27,6 +27,15 @@ class XiaomiFocusAdapterTest {
     }
 
     @Test
+    fun testIsXiaomiRom_usesDeviceCompatOsNameInsteadOfBrand() {
+        assertTrue(XiaomiFocusAdapter.isXiaomiRom("HyperOS"))
+        assertTrue(XiaomiFocusAdapter.isXiaomiRom("MIUI"))
+        assertFalse(XiaomiFocusAdapter.isXiaomiRom("ColorOS"))
+        assertFalse(XiaomiFocusAdapter.isXiaomiRom("OneUI"))
+        assertFalse(XiaomiFocusAdapter.isXiaomiRom(""))
+    }
+
+    @Test
     fun testBuildJsonPayload_inTransitState() {
         val state = TrackingSessionState(
             isActive = true,

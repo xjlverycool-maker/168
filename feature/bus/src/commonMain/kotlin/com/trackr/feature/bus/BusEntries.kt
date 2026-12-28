@@ -10,7 +10,8 @@ import com.trackr.core.data.repository.NoticeArticleRepository
 import com.trackr.core.domain.platform.MonotonicClock
 import com.trackr.core.navigation.TrackrNavigator
 import com.trackr.core.navigation.ScreenKey
-import com.trackr.core.network.chelaile.NoticeArticleLoader
+import com.trackr.core.data.repository.SettingsRepository
+import com.trackr.core.network.notice.NoticeArticleLoader
 import com.trackr.feature.bus.elder.ArrivalAlertViewModel
 import com.trackr.feature.bus.elder.ElderBusHomeScreen
 import com.trackr.feature.bus.home.BusHomeRoute
@@ -86,7 +87,7 @@ fun EntryProviderScope<NavKey>.elderBusEntries(navigator: TrackrNavigator) {
     entry<ScreenKey.Home> {
         val viewModel: BusHomeViewModel = koinViewModel(viewModelStoreOwner = LocalAppViewModelStoreOwner.current)
         BusHomeRoute(viewModel = viewModel, navigator = navigator) { state, onEvent ->
-            ElderBusHomeScreen(state = state, onEvent = onEvent)
+            ElderBusHomeScreen(state = state, onEvent = onEvent, sideEffects = viewModel.sideEffects)
         }
     }
 }
@@ -108,7 +109,9 @@ val busModule = module {
             systemSettings = get(),
             elapsedRealtimeMillis = { clock.elapsedMillis() },
             homeCoordinates = get(),
-            announcer = get()
+            announcer = get(),
+            cityRepository = get(),
+            locationPrivacy = get()
         )
     }
     // 长辈版到站整屏提醒（第 34 步），长辈导航最上层取一个
@@ -123,7 +126,13 @@ val busModule = module {
 
     // 公告正文：HttpClient 由 :androidApp 的 AppModule 提供（createTrackrHttpClient）。
     // 加载器自带 10 分钟 TTL + 同 URL 请求合并，所以这里保持单例，不要每个页面 new 一个。
-    single { NoticeArticleLoader(get()) }
+    single {
+        val settings: SettingsRepository = get()
+        NoticeArticleLoader(
+            httpClient = get(),
+            approvedHosts = { settings.customSource.value.approvedHosts },
+        )
+    }
     single<NoticeArticleRepository> { DefaultNoticeArticleRepository(get()) }
     viewModel { (url: String) -> NoticeDetailViewModel(url = url, repository = get()) }
 

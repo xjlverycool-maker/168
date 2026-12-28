@@ -4,12 +4,28 @@ import com.trackr.core.data.local.FavoritesStore
 import com.trackr.core.data.local.LineStopsCache
 import com.trackr.core.data.local.ReminderStore
 import com.trackr.core.data.local.TransitLocalStore
+import com.trackr.core.data.city.CityDataMetaStore
+import com.trackr.core.data.city.CityRemoteDataSource
+import com.trackr.core.data.city.CitySnapshotFileStore
+import com.trackr.core.data.city.CitySnapshotStore
+import com.trackr.core.data.city.CitySyncScheduler
+import com.trackr.core.data.city.CityUpdateSettingsStore
+import com.trackr.core.data.city.ConfiguredCityRemoteDataSource
+import com.trackr.core.data.city.DataStoreCityUpdateSettingsStore
+import com.trackr.core.data.city.DefaultCityRepository
+import com.trackr.core.data.city.InMemoryCityDataMetaStore
+import com.trackr.core.data.city.RoomCityDataMetaStore
+import com.trackr.core.data.repository.CityRepository
 import com.trackr.core.data.provider.TransitProviderCoordinator
 import com.trackr.core.data.repository.AmapKeyRepository
 import com.trackr.core.data.repository.DefaultFavoritesRepository
 import com.trackr.core.data.repository.DefaultLocationRepository
 import com.trackr.core.data.repository.FavoritesRepository
 import com.trackr.core.data.repository.LocationRepository
+import com.trackr.core.data.repository.LocationPrivacyRepository
+import com.trackr.core.data.repository.DataStoreLocationPrivacyRepository
+import com.trackr.core.domain.privacy.LocationSanitizer
+import com.trackr.core.model.ProvinceCityCatalog
 import com.trackr.core.data.repository.RealtimeRepository
 import com.trackr.core.data.repository.SearchHistoryRepository
 import com.trackr.core.data.repository.SettingsRepository
@@ -30,7 +46,11 @@ import com.trackr.core.network.weather.WeatherConfig
 import com.trackr.BuildConfig
 import com.trackr.core.network.remote.common.createRuleHttpClient
 import com.trackr.core.network.remote.common.createTrackrHttpClient
+import com.trackr.core.datastore.TrackrDataStoreFiles
+import com.trackr.core.datastore.createPreferencesDataStore
+import com.trackr.core.datastore.trackrDataStorePath
 import com.trackr.app.di.trackrModules
+import com.trackr.service.city.AndroidCitySyncScheduler
 import com.trackr.data.local.StorageBackend
 import com.trackr.data.location.AndroidLocationSource
 import com.trackr.data.location.AndroidMonotonicClock
@@ -51,10 +71,13 @@ import com.trackr.util.ReminderScheduleState
 import com.trackr.widget.BusStopWidgetUpdater
 import com.trackr.widget.FavoritesShortcutWidgetSync
 import io.ktor.client.HttpClient
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import java.io.File
 import org.koin.android.ext.koin.androidContext
 import org.koin.core.module.Module
 import org.koin.core.qualifier.named
@@ -67,6 +90,12 @@ val AppScopeQualifier = named("app")
 
 /** 本地 JSON 规则数据源专用 HttpClient（双层禁重定向） */
 val RuleHttpClientQualifier = named("rule_http")
+
+/** 城市数据自动更新设置专用的 DataStore（`trackr_city_update.preferences_pb`） */
+val CityUpdateDataStoreQualifier = named("city_update_settings")
+
+/** 位置隐私状态专用的 DataStore（`trackr_location_privacy.preferences_pb`） */
+val LocationPrivacyDataStoreQualifier = named("location_privacy")
 
 /**
  * 应用级依赖。
@@ -82,17 +111,42 @@ val appModule: Module = module {
     single<HttpClient>(RuleHttpClientQualifier) { createRuleHttpClient() } onClose { it?.close() }
     // 数据源：Trackr 不内置任何第三方数据源，支持标准协议 v1 与本地声明式 JSON 规则两种用户自行接入模式。
     // 配置每次请求时现读，改完立即生效；SettingsRepository 依赖协调器，所以这里用 lambda 延迟取，避免循环依赖。
-    single {
-        val koin = getKoin()
-        CustomTransitProvider(get()) { koin.get<SettingsRepository>().customSource.value }
+    // 位置隐私：独立 DataStore + 仅负责状态；坐标拦截层 LocationSanitizer 是出网坐标的唯一收敛入口
+    single<DataStore<Preferences>>(LocationPrivacyDataStoreQualifier) {
+        createPreferencesDataStore(
+            path = androidContext().trackrDataStorePath(TrackrDataStoreFiles.LOCATION_PRIVACY),
+            scope = get(AppScopeQualifier)
+        )
+    }
+    single<LocationPrivacyRepository> {
+        DataStoreLocationPrivacyRepository(get(LocationPrivacyDataStoreQualifier), get(AppScopeQualifier))
     }
     single {
         val koin = getKoin()
-        RuleBasedTransitProvider(get(RuleHttpClientQualifier)) { koin.get<SettingsRepository>().customSource.value }
+        LocationSanitizer(get<LocationPrivacyRepository>().state) {
+            koin.getOrNull<SettingsRepository>()?.selectedCity?.value
+                ?.let { ProvinceCityCatalog.getCityCenterCoordinates(it.cityName) }
+        }
     }
     single {
         val koin = getKoin()
-        DelegatingCustomTransitProvider(get(), get()) { koin.get<SettingsRepository>().customSource.value }
+        CustomTransitProvider(get(), locationSanitizer = get(), configProvider = { koin.get<SettingsRepository>().customSource.value })
+    }
+    single {
+        val koin = getKoin()
+        RuleBasedTransitProvider(
+            httpClient = get(RuleHttpClientQualifier),
+            locationSanitizer = get(),
+            configProvider = { koin.get<SettingsRepository>().customSource.value }
+        )
+    }
+    single {
+        val koin = getKoin()
+        DelegatingCustomTransitProvider(
+            protocolProvider = get(),
+            ruleProvider = get(),
+            configProvider = { koin.get<SettingsRepository>().customSource.value }
+        )
     }
     single { TransitProviderCoordinator(get<DelegatingCustomTransitProvider>()) }
     single { AmapTransitApiClient(get()) }
@@ -106,6 +160,8 @@ val appModule: Module = module {
     single<AmapKeyRepository> { get<StorageBackend>().amapKeys }
     // 线路站表磁盘缓存（第 20 步，只用来先显示）
     single<LineStopsCache> { get<StorageBackend>().lineStopsCache }
+    // 远程静态数据磁盘缓存（城市列表、全城线路，库版本 8）
+    single<com.trackr.core.data.local.RemoteCacheStore> { get<StorageBackend>().remoteCacheStore }
 
     single<ITransitRepository> {
         TransitRepository(
@@ -114,7 +170,46 @@ val appModule: Module = module {
             store = get(),
             favoritesRepository = get(),
             writeScope = get(AppScopeQualifier),
-            fetchScope = get(AppScopeQualifier)
+            fetchScope = get(AppScopeQualifier),
+            remoteCacheStore = get()
+        )
+    }
+
+    // 城市数据自动更新中心（第 35 步）：快照文件写 App 私有 files/city_snapshots，元数据走 Room v7，
+    // 设置走独立 DataStore；远端数据源完全复用「我的 → 数据源」配置（不硬编码 URL / 令牌 / 签名）。
+    single<DataStore<Preferences>>(CityUpdateDataStoreQualifier) {
+        createPreferencesDataStore(
+            path = androidContext().trackrDataStorePath(TrackrDataStoreFiles.CITY_UPDATE),
+            scope = get(AppScopeQualifier)
+        )
+    }
+    single<CityUpdateSettingsStore> { DataStoreCityUpdateSettingsStore(get(CityUpdateDataStoreQualifier)) }
+    single<CitySnapshotStore> {
+        CitySnapshotFileStore(directory = File(androidContext().filesDir, "city_snapshots").absolutePath)
+    }
+    single<CityDataMetaStore> {
+        val database = get<StorageBackend>().database
+        // 旧存储兜底模式下没有 Room 库：记录退化为进程内内存，其余功能照常
+        if (database != null) RoomCityDataMetaStore(database.cityData()) else InMemoryCityDataMetaStore()
+    }
+    single<CityRemoteDataSource> {
+        val koin = getKoin()
+        ConfiguredCityRemoteDataSource(
+            httpClient = get(),
+            configProvider = { koin.get<SettingsRepository>().customSource.value },
+            ruleProvider = get<DelegatingCustomTransitProvider>()
+        )
+    }
+    single<CitySyncScheduler> { AndroidCitySyncScheduler(androidContext()) }
+    single<CityRepository> {
+        DefaultCityRepository(
+            metaStore = get(),
+            snapshotStore = get(),
+            settingsStore = get(),
+            remote = get(),
+            scheduler = get(),
+            remoteCacheStore = get(),
+            swrScope = get<CoroutineScope>(AppScopeQualifier)
         )
     }
     // 收藏合一（第 14 步）：唯一一份，TransitRepository 和 RouteGroupRepository 都转调它

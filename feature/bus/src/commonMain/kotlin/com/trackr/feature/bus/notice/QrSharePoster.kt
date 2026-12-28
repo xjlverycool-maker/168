@@ -20,7 +20,7 @@
  *    导出的海报里不会出现点了没反应的按钮。
  *
  * 海报里不出现完整 URL：那串 `nt4web/202612/<32 位 hash>.html` 既点不了、单行又放不下；
- * 现在只展示干净域名（`www.chelaile.net.cn`），完整链接交给二维码与复制胶囊。
+ * 现在只展示干净域名（从公告链接里取 host），完整链接交给二维码与复制胶囊。
  */
 package com.trackr.feature.bus.notice
 
@@ -87,10 +87,11 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.trackr.core.designsystem.resources.Res as DsRes
-import com.trackr.core.designsystem.resources.ic_bus
+import com.trackr.core.designsystem.resources.ic_directions_bus
 import com.trackr.core.designsystem.resources.ic_check
 import com.trackr.core.designsystem.resources.ic_close
 import com.trackr.core.designsystem.resources.ic_copy
+import com.trackr.core.designsystem.resources.ic_download
 import com.trackr.core.designsystem.resources.ic_share
 import com.trackr.core.designsystem.resources.ic_warning
 import com.trackr.core.model.NoticeArticle
@@ -107,8 +108,7 @@ import com.trackr.feature.bus.resources.bus_notice_qr_save_failure
 import com.trackr.feature.bus.resources.bus_notice_qr_save_success
 import com.trackr.feature.bus.resources.bus_notice_qr_send
 import com.trackr.feature.bus.resources.bus_notice_qr_title
-import com.trackr.feature.bus.resources.ic_chelaile_logo
-import com.trackr.feature.bus.resources.ic_download
+import com.trackr.feature.bus.resources.ic_notice_logo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -381,7 +381,7 @@ fun QrSharePosterDialog(
                                             horizontalArrangement = Arrangement.spacedBy(5.dp)
                                         ) {
                                             Icon(
-                                                imageVector = vectorResource(DsRes.drawable.ic_bus),
+                                                imageVector = vectorResource(DsRes.drawable.ic_directions_bus),
                                                 contentDescription = null,
                                                 tint = MaterialTheme.colorScheme.onPrimaryContainer,
                                                 modifier = Modifier.size(14.dp)
@@ -566,8 +566,8 @@ fun QrSharePosterDialog(
                                                 shadowElevation = 1.dp
                                             ) {
                                                 Image(
-                                                    painter = painterResource(BusRes.drawable.ic_chelaile_logo),
-                                                    contentDescription = "车来了",
+                                                    painter = painterResource(BusRes.drawable.ic_notice_logo),
+                                                    contentDescription = "公告发布者",
                                                     contentScale = ContentScale.Fit,
                                                     modifier = Modifier.fillMaxSize().padding(1.dp)
                                                 )
@@ -704,7 +704,7 @@ fun QrSharePosterDialog(
                             )
                         } else {
                             Icon(
-                                imageVector = vectorResource(BusRes.drawable.ic_download),
+                                imageVector = vectorResource(DsRes.drawable.ic_download),
                                 contentDescription = null,
                                 modifier = Modifier.size(18.dp)
                             )

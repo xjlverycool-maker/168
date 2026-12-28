@@ -19,6 +19,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.trackr.core.designsystem.resources.Res
@@ -49,10 +50,28 @@ internal fun LazyListScope.cityLinesSection(
     if (state.cityLines.isEmpty() && !state.isLoadingCityLines) return
 
     item(key = "city_lines_header", contentType = "section_header") {
-        SectionHeader(
-            title = stringResource(BusRes.string.bus_city_lines_title) +
-                " · " + stringResource(BusRes.string.bus_city_lines_count, state.cityLines.size)
-        )
+        Column {
+            SectionHeader(
+                title = stringResource(BusRes.string.bus_city_lines_title) +
+                    " · " + stringResource(BusRes.string.bus_city_lines_count, state.cityLines.size)
+            )
+            // 离线缓存（磁盘种子 / 内存旧值）时在标题下加一行小字：后台刷新成功后 freshness 变 fresh，这行自动消失
+            val cacheNote = offlineCacheNote(state.cityLinesFreshness)
+            if (cacheNote != null) {
+                Text(
+                    text = cacheNote,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.tertiary,
+                    modifier = Modifier
+                        .padding(
+                            start = TrackrTheme.dimens.screenPadding + 4.dp,
+                            end = TrackrTheme.dimens.screenPadding,
+                            top = 2.dp
+                        )
+                        .testTag(BusHomeTags.CITY_LINES_CACHE_NOTE)
+                )
+            }
+        }
     }
 
     if (state.cityLines.isEmpty()) {

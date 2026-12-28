@@ -22,6 +22,8 @@ kotlin {
             implementation(project(":feature:favorites"))
             implementation(project(":feature:me"))
             implementation(project(":feature:weather"))
+            implementation(project(":feature:metro"))
+    implementation(project(":feature:discover"))
             api(project(":core:navigation"))
             implementation(project(":core:model"))
             implementation(project(":core:domain"))
@@ -36,7 +38,7 @@ kotlin {
             implementation(libs.jetbrains.lifecycle.viewmodel)
             implementation(libs.jetbrains.lifecycle.runtime.compose)
             implementation(libs.jetbrains.lifecycle.viewmodel.compose)
-            // iOS 底栏图标用设计系统的 Compose 资源（Android 仍用原来的 material 图标）
+            // 底栏图标统一用 :core:designsystem 的 Compose 资源（TrackrIcons）
             implementation(libs.compose.mp.components.resources)
             implementation(libs.kotlinx.coroutines.core)
             implementation(project.dependencies.platform(libs.koin.bom))
@@ -48,8 +50,6 @@ kotlin {
             implementation(project.dependencies.platform(libs.androidx.compose.bom))
             implementation(libs.androidx.compose.ui)
             implementation(libs.androidx.compose.material3)
-            implementation(libs.androidx.compose.material.icons.core)
-            implementation(libs.androidx.compose.material.icons.extended)
             implementation(libs.androidx.activity.compose)
             implementation(libs.androidx.core.ktx)
         }

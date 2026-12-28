@@ -27,8 +27,14 @@ internal fun isTrustedNoticeUrl(url: String): Boolean {
         trimmed.startsWith("http://", ignoreCase = true) -> "https://" + trimmed.substring(7)
         else -> trimmed
     }
-    // 不解析 URI：KMP 的 commonMain 没有统一 URL 解析，这里用前缀判断已足够严格
-    if (!normalized.startsWith("https://")) return false
-    if (!normalized.contains("chelaile.net.cn/nt4web/")) return false
+    // 不解析 URI：KMP 的 commonMain 没有统一 URL 解析，这里做结构校验：
+    // 只允许 https、带真实域名（不是 localhost / IP 字面量）的地址
+    if (!normalized.startsWith("https://", ignoreCase = true)) return false
+    val hostAndPath = normalized.substring(8)
+    val slash = hostAndPath.indexOf('/')
+    if (slash <= 0) return false
+    val host = hostAndPath.substring(0, slash).substringBefore(':').lowercase()
+    if (host.isBlank() || host == "localhost" || !host.contains('.')) return false
+    if (host.any { it.isWhitespace() || it.isISOControl() }) return false
     return true
 }

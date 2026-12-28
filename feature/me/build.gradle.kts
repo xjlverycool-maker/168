@@ -16,6 +16,8 @@ kotlin {
             implementation(libs.compose.mp.components.resources)
             // 本地 JSON 规则静态校验与域名隐私审计（RuleValidator）
             implementation(project(":core:network"))
+            // 返回手势动画预览：Coil 3 多平台渲染远程 GIF（ImageLoader 复用应用级单例）
+            implementation(libs.coil.compose)
         }
     }
 }

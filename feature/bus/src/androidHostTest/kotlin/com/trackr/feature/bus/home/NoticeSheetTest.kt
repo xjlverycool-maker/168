@@ -39,9 +39,9 @@ class NoticeSheetTest {
             id = "n$i",
             title = "公告标题 $i",
             summary = "公告摘要 $i",
-            author = "车来了",
+            author = "公交集团",
             timeText = "2026年12月0${i}日",
-            link = "https://www.chelaile.net.cn/nt4web/202612/$i.html"
+            link = "https://notice.example.org/news/$i.html"
         )
     }
 

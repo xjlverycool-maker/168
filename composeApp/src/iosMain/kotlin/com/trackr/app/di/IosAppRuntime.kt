@@ -2,13 +2,22 @@
 package com.trackr.app.di
 
 import com.trackr.app.platform.*
+import com.trackr.core.data.city.CitySyncScheduler
+import com.trackr.core.data.city.CitySnapshotFileStore
+import com.trackr.core.data.city.ConfiguredCityRemoteDataSource
+import com.trackr.core.data.city.DataStoreCityUpdateSettingsStore
+import com.trackr.core.data.city.DefaultCityRepository
+import com.trackr.core.data.city.RoomCityDataMetaStore
 import com.trackr.core.data.local.*
+import com.trackr.core.data.repository.CityRepository
 import com.trackr.core.data.provider.TransitProviderCoordinator
 import com.trackr.core.data.repository.*
 import com.trackr.core.data.route.WebAmapRouteGateway
 import com.trackr.core.database.createTrackrDatabase
 import com.trackr.core.datastore.*
 import com.trackr.core.domain.platform.*
+import com.trackr.core.domain.privacy.LocationSanitizer
+import com.trackr.core.model.ProvinceCityCatalog
 import com.trackr.core.network.remote.amap.AmapTransitApiClient
 import com.trackr.core.network.provider.custom.CustomTransitProvider
 import com.trackr.core.network.provider.rule.DelegatingCustomTransitProvider
@@ -60,6 +69,10 @@ internal class IosAppRuntime(val module: Module, val resolveFavorite: (String) -
                             NSApplicationSupportDirectory, NSUserDomainMask, null, true, null
                         )?.path)
                         val privateDir = prepareIosPrivateDirectory(root)
+                        // 进程内共享的远程静态数据磁盘缓存（城市快照 / 天气快照离线 SWR）；同时注册进 Koin 供 weatherModule 等使用
+                        val remoteCacheStore = com.trackr.core.data.local.RoomRemoteCacheStore(db.remoteCache()) {
+                            Clock.System.now().toEpochMilliseconds()
+                        }
                         val store = RoomDataStoreTransitStore(db, createPreferencesDataStore("$root/datastore/trackr_settings.preferences_pb", scope))
                         val writer = SerialWriter(scope)
                         val settings = DefaultSettingsRepository.create(store, writer)
@@ -73,14 +86,35 @@ internal class IosAppRuntime(val module: Module, val resolveFavorite: (String) -
                             DataStoreAmapKeyStore(createPreferencesDataStore("$privateDir/trackr_amap_keys.preferences_pb", scope)), writer, defaults
                         )
                         val locationStore = IosUserLocationStore()
+                        // 位置隐私：独立 DataStore 存同意 / 模式 / 精度档位；LocationSanitizer 统一收敛出网坐标
+                        val privacyRepository = DataStoreLocationPrivacyRepository(
+                            createPreferencesDataStore("$root/datastore/trackr_location_privacy.preferences_pb", scope),
+                            scope
+                        )
+                        val locationSanitizer = LocationSanitizer(privacyRepository.state) {
+                            settings.selectedCity.value.let { ProvinceCityCatalog.getCityCenterCoordinates(it.cityName) }
+                        }
                         // Trackr 不内置任何数据源：支持标准协议 v1 与本地 JSON 规则两种用户自行接入模式（配置每次请求现读）
                         val readConfig = { settings.customSource.value }
-                        val coordinator = TransitProviderCoordinator(
-                            DelegatingCustomTransitProvider(
-                                protocolProvider = CustomTransitProvider(http, readConfig),
-                                ruleProvider = RuleBasedTransitProvider(ruleHttp, readConfig),
-                                configProvider = readConfig
-                            )
+                        val delegatingProvider = DelegatingCustomTransitProvider(
+                            protocolProvider = CustomTransitProvider(http, locationSanitizer = locationSanitizer, configProvider = readConfig),
+                            ruleProvider = RuleBasedTransitProvider(ruleHttp, locationSanitizer = locationSanitizer, configProvider = readConfig),
+                            configProvider = readConfig
+                        )
+                        val coordinator = TransitProviderCoordinator(delegatingProvider)
+                        // 城市数据自动更新中心：设置走独立 DataStore，快照文件写 Application Support 私有目录，
+                        // 元数据走 Room v7；iOS 没有周期后台调度，靠前台到期补齐
+                        val cityRepository = DefaultCityRepository(
+                            metaStore = RoomCityDataMetaStore(db.cityData()),
+                            snapshotStore = CitySnapshotFileStore(directory = "$privateDir/city_snapshots"),
+                            settingsStore = DataStoreCityUpdateSettingsStore(
+                                createPreferencesDataStore("$root/datastore/trackr_city_update.preferences_pb", scope)
+                            ),
+                            remote = ConfiguredCityRemoteDataSource(http, readConfig, delegatingProvider),
+                            scheduler = CitySyncScheduler.Noop,
+                            remoteCacheStore = remoteCacheStore,
+                            swrScope = scope,
+                            monotonicClock = IosMonotonicClock
                         )
                         val tracking = DefaultTrackingRepository(
                             DataStoreTrackingSessionStore(createTrackingSessionDataStore("$privateDir/tracking_session.json", scope)),
@@ -88,7 +122,8 @@ internal class IosAppRuntime(val module: Module, val resolveFavorite: (String) -
                         )
                         val location = withContext(Dispatchers.Main) { IosLocationSource() }
                         val baseRealtime = DefaultRealtimeRepository(coordinator, settings, favorites, history,
-                            userLocation = { locationStore.userLocation.value }, clock = IosMonotonicClock, fetchScope = scope)
+                            userLocation = { locationStore.userLocation.value }, clock = IosMonotonicClock, fetchScope = scope,
+                            remoteCacheStore = remoteCacheStore)
                         val favoriteSnapshot = MutableStateFlow(IosFavoriteSnapshot())
                         var active = false
                         val realtime = object : RealtimeRepository by baseRealtime {
@@ -122,7 +157,13 @@ internal class IosAppRuntime(val module: Module, val resolveFavorite: (String) -
                                 controller.setActive(active)
                                 if (!active) announcer.stop()
                                 if (active) {
-                                    mainScope.launch { notifications.refreshAuthorization() }
+                                    mainScope.launch {
+                                        notifications.refreshAuthorization()
+                                        runCatching {
+                                            cityRepository.ensureLoaded()
+                                            cityRepository.checkCatchUp()
+                                        }
+                                    }
                                     notifications.rescheduleAll(reminders.reminders.value)
                                 }
                                 publish()
@@ -134,7 +175,11 @@ internal class IosAppRuntime(val module: Module, val resolveFavorite: (String) -
                         }
                         IosAppRuntime(module {
                             single<SettingsRepository> { settings }
+                            single<com.trackr.core.data.local.RemoteCacheStore> { remoteCacheStore }
+                            single<LocationPrivacyRepository> { privacyRepository }
+                            single { locationSanitizer }
                             single<SearchHistoryRepository> { history }
+                            single<CityRepository> { cityRepository }
                             single<FavoritesRepository> { favorites }
                             single<IRouteGroupRepository> { DefaultRouteGroupRepository(favorites) }
                             single { coordinator }

@@ -31,9 +31,9 @@ class NoticeDetailShareInWebViewTest {
     val composeTestRule = createComposeRule()
 
     private val article = NoticeArticle(
-        url = "https://www.chelaile.net.cn/nt4web/202612/666b.html",
+        url = "https://notice.example.org/news/666b.html",
         title = "12月05日，惠阳666B路开通试运行",
-        author = "车来了",
+        author = "公交集团",
         publishDate = "2026年12月3日",
         sections = listOf(NoticeSection.Paragraph("12月5日起，666B路公交线路开通试运行。"))
     )

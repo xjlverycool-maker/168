@@ -14,9 +14,12 @@ import com.trackr.ui.screens.search.SearchViewModel
 import com.trackr.ui.screens.stopdetail.ChooseBoardedBusViewModel
 import com.trackr.ui.screens.stopdetail.StopDetailViewModel
 import com.trackr.feature.bus.busModule
+import com.trackr.feature.discover.discoverModule
 import com.trackr.feature.favorites.favoritesModule
 import com.trackr.feature.line.lineModule
 import com.trackr.feature.me.meModule
+import com.trackr.feature.metro.metroModule
+import com.trackr.feature.metro.MetroViewModel
 import com.trackr.feature.route.routeAndroidModule
 import com.trackr.feature.route.routeModule
 import com.trackr.feature.search.searchModule
@@ -27,6 +30,7 @@ import com.trackr.feature.weather.weatherModule
 import com.trackr.feature.bus.notice.NoticeDetailViewModel
 import com.trackr.util.MainDispatcherRule
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.flow.StateFlow
 import io.ktor.client.HttpClientConfig
 import io.ktor.client.engine.HttpClientEngine
 import org.junit.Assert.assertEquals
@@ -77,9 +81,13 @@ class KoinGraphVerifyTest {
         // 第 17 步拆出来的 ViewModel / 数据层对象：IO 调度器用构造参数默认值
         CoroutineDispatcher::class,
         // 第 23 步：entry 级 ViewModel 的 SavedStateHandle 由 koinViewModel() 从导航 entry 取
-        SavedStateHandle::class
+        SavedStateHandle::class,
+        // LocationSanitizer 的状态流参数在模块 lambda 里现取 LocationPrivacyRepository.state，
+        // 不是独立的 Koin 定义（verify 会把构造参数里的 StateFlow 当成缺绑定）
+        StateFlow::class
     )
 
+    @OptIn(org.koin.core.annotation.KoinExperimentalAPI::class)
     /** 静态校验某个模块：别的模块的定义也算可用绑定 */
     private fun verifyModule(target: Module) {
         val others = appModules.filter { it !== target }
@@ -128,6 +136,12 @@ class KoinGraphVerifyTest {
     fun weatherModule_verify() = verifyModule(weatherModule)
 
     @Test
+    fun metroModule_verify() = verifyModule(metroModule)
+
+    @Test
+    fun discoverModule_verify() = verifyModule(discoverModule)
+
+    @Test
     fun platformUiModule_verify() = verifyModule(platformUiModule)
 
     @Test
@@ -136,7 +150,7 @@ class KoinGraphVerifyTest {
         assertEquals(
             listOf(
                 appModule, platformBridgeModule, routeDataModule, appShellModule, busModule, searchModule, stopModule,
-                lineModule, routeModule, favoritesModule, meModule, weatherModule, routeAndroidModule, platformUiModule
+                lineModule, routeModule, favoritesModule, meModule, weatherModule, metroModule, discoverModule, routeAndroidModule, platformUiModule
             ),
             appModules
         )
@@ -169,8 +183,10 @@ class KoinGraphVerifyTest {
         SearchViewModel::class -> parametersOf(SavedStateHandle())
         ChooseBoardedBusViewModel::class -> parametersOf(ScreenKey.ChooseBoardedBus(sessionId = "s-1"))
         ReminderEditViewModel::class -> parametersOf(ScreenKey.ReminderEdit(reminderId = "rem-1"))
-        NoticeDetailViewModel::class -> parametersOf("https://www.chelaile.net.cn/nt4web/202612/fbb4c571.html")
+        NoticeDetailViewModel::class -> parametersOf("https://notice.example.org/news/fbb4c571.html")
         WeatherViewModel::class -> parametersOf(WeatherArgs())
+        // 地铁城市目录点进来带 citycode 的限定 ViewModel；无参的默认 MetroViewModel 忽略该参数
+        MetroViewModel::class -> parametersOf("021")
         else -> emptyParametersHolder()
     }
 

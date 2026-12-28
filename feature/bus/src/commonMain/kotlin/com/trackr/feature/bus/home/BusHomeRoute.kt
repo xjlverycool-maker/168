@@ -24,7 +24,8 @@ fun BusHomeRoute(
         BusHomeScreen(
             state = state,
             onEvent = onEvent,
-            loadCityLogo = { url -> viewModel.loadCityLogoBytes(url) }
+            loadCityLogo = { url -> viewModel.loadCityLogoBytes(url) },
+            sideEffects = viewModel.sideEffects
         )
     }
 ) {
@@ -47,6 +48,7 @@ fun BusHomeRoute(
             val canNavigate = lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
             when (event) {
                 BusHomeEvent.OpenSearch -> if (canNavigate) navigator.open(ScreenKey.Search)
+                BusHomeEvent.OpenMetro -> if (canNavigate) navigator.open(ScreenKey.Metro)
                 is BusHomeEvent.OpenLine -> if (canNavigate) navigator.open(event.target.toKey())
                 is BusHomeEvent.OpenStop -> if (canNavigate) navigator.open(event.target.toKey())
                 // 「编辑」进编辑收藏页；「新建路线」进自定义多段路线编辑页；路线卡进路线详情
@@ -54,6 +56,7 @@ fun BusHomeRoute(
                 BusHomeEvent.CreateRoute -> if (canNavigate) navigator.open(ScreenKey.RouteEdit(null))
                 is BusHomeEvent.OpenRoute -> if (canNavigate) navigator.open(ScreenKey.RouteDetail(event.routeId))
                 BusHomeEvent.OpenSettings -> if (canNavigate) navigator.open(ScreenKey.More)
+                BusHomeEvent.OpenDataSource -> if (canNavigate) navigator.open(ScreenKey.DataSource)
                 // 顶栏「公告」进列表页；点横幅仍是弹层（OpenNotices 走 ViewModel）
                 BusHomeEvent.OpenNoticeList -> if (canNavigate) navigator.open(ScreenKey.NoticeList)
                 else -> viewModel.onEvent(event)

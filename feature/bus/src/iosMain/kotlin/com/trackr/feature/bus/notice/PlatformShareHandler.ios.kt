@@ -14,9 +14,7 @@ import coil3.ComponentRegistry
 import coil3.ImageLoader
 import coil3.PlatformContext
 import kotlinx.cinterop.BetaInteropApi
-import kotlinx.cinterop.COpaquePointer
 import kotlinx.cinterop.ExperimentalForeignApi
-import kotlinx.cinterop.ObjCAction
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.usePinned
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -24,19 +22,18 @@ import org.koin.core.module.Module
 import org.koin.dsl.module
 import platform.Foundation.NSData
 import platform.Foundation.NSError
-import platform.Foundation.NSSelectorFromString
 import platform.Foundation.NSURL
 import platform.Foundation.create
+import platform.Photos.PHAssetChangeRequest
+import platform.Photos.PHPhotoLibrary
 import platform.UIKit.UIActivityViewController
 import platform.UIKit.UIApplication
 import platform.UIKit.UIImage
 import platform.UIKit.UINotificationFeedbackGenerator
 import platform.UIKit.UINotificationFeedbackType
-import platform.UIKit.UIImageWriteToSavedPhotosAlbum
 import platform.UIKit.UIPasteboard
 import platform.UIKit.UIViewController
 import platform.UIKit.popoverPresentationController
-import platform.darwin.NSObject
 import kotlin.coroutines.resume
 
 actual class PlatformShareHandler {
@@ -80,16 +77,10 @@ actual class PlatformShareHandler {
     }
 
     /**
-     * 挂起保存回调期间强引用 target 对象：`UIImageWriteToSavedPhotosAlbum` 不保证强持有
-     * completionTarget，局部对象若先被回收，回调就永远等不到。UI 侧同一时刻只会有一个保存任务。
-     */
-    private var pendingSaveCallback: NSObject? = null
-
-    /**
      * 保存海报到系统照片库。
      *
-     * `UIImageWriteToSavedPhotosAlbum` 是回调式 API，这里用 `suspendCancellableCoroutine`
-     * 把「写完 / 失败」的 delegate 回调挂起为 [SaveGalleryResult]；Info.plist 必须带
+     * 使用 Photos 的 `performChanges` 异步写库（避免 `UIImageWriteToSavedPhotosAlbum`
+     * 的 3 参数 Objective-C selector 回调在 Kotlin/Native 下无法声明）；Info.plist 必须带
      * `NSPhotoLibraryAddUsageDescription`，否则系统会直接终止进程。
      * iOS 没有公开的单张照片深链，成功时 mediaUri 返回 null，「去相册查看」统一打开照片 App。
      */
@@ -105,33 +96,23 @@ actual class PlatformShareHandler {
             ?: return SaveGalleryResult.Failure("海报图片解码失败")
 
         return suspendCancellableCoroutine { continuation ->
-            val callback = object : NSObject() {
-                @ObjCAction
-                fun imageDidFinishSavingWithError(
-                    image: UIImage?,
-                    error: NSError?,
-                    contextInfo: COpaquePointer?
-                ) {
-                    pendingSaveCallback = null
+            PHPhotoLibrary.sharedPhotoLibrary().performChanges(
+                changeBlock = {
+                    PHAssetChangeRequest.creationRequestForAssetFromImage(image)
+                },
+                completionHandler = { success, error ->
                     if (continuation.isActive) {
                         continuation.resume(
-                            if (error == null) {
+                            if (success) {
                                 SaveGalleryResult.Success(mediaUri = null)
                             } else {
-                                SaveGalleryResult.Failure(error.toSaveFailureReason())
+                                SaveGalleryResult.Failure(
+                                    error?.toSaveFailureReason() ?: "无法写入系统相册，请重试"
+                                )
                             }
                         )
                     }
                 }
-            }
-            pendingSaveCallback = callback
-            UIImageWriteToSavedPhotosAlbum(
-                image = image,
-                completionTarget = callback,
-                completionSelector = NSSelectorFromString(
-                    "imageDidFinishSavingWithError:error:contextInfo:"
-                ),
-                contextInfo = null
             )
         }
     }

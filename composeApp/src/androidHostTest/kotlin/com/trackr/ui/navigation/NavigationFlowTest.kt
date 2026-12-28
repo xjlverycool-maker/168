@@ -26,8 +26,8 @@ import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 
 /**
- * D2（第 11 步）：高德 Key 两槽 → `hasMapKey` → 底栏页签 → [Navigator]，走的是 MainActivity 用的同一个 [rememberVisibleTabs]。
- * 有 / 无 Key、只有 Web Key、只有 Android Key，以及停在「路线规划」时 Key 被清空。
+ * 底栏页签：[rememberVisibleTabs] 始终给出全部顶层页签（公交、路线、发现、我的）。
+ * 路线规划不再依赖高德 Key：没有 Key 时仍可用站名提示 + 本地直达线路规划，只是不画地图。
  */
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [34])
@@ -68,58 +68,53 @@ class NavigationFlowTest {
         return state
     }
 
-    /** 第 17 步起底栏只有 3 个页签（首页、路线规划、更多），「收藏」不再是页签；没 Key 时只剩首页、更多 */
-    private fun assertRouteTabShown(shown: Boolean) {
-        val node = composeTestRule.onNodeWithTag("tab_${ScreenKey.RoutePlan}")
-        if (shown) node.assertExists() else node.assertDoesNotExist()
-        composeTestRule.onNodeWithTag("tab_${ScreenKey.Home}").assertExists()
-        composeTestRule.onNodeWithTag("tab_${ScreenKey.More}").assertExists()
-        composeTestRule.onNodeWithTag("tab_${ScreenKey.FavoritesGroup}").assertDoesNotExist()
-        val expected = if (shown) {
-            listOf(ScreenKey.Home, ScreenKey.RoutePlan, ScreenKey.More)
-        } else {
-            listOf(ScreenKey.Home, ScreenKey.More)
+    /** 底栏始终是这四个页签：公交、路线、发现、我的；「收藏」不是页签 */
+    private fun assertAllTabsShown() {
+        listOf(ScreenKey.Home, ScreenKey.RoutePlan, ScreenKey.Discover, ScreenKey.More).forEach { key ->
+            composeTestRule.onNodeWithTag("tab_$key").assertExists()
         }
-        composeTestRule.runOnIdle { assertEquals(expected, visibleTabs) }
+        composeTestRule.onNodeWithTag("tab_${ScreenKey.FavoritesGroup}").assertDoesNotExist()
+        composeTestRule.runOnIdle {
+            assertEquals(listOf(ScreenKey.Home, ScreenKey.RoutePlan, ScreenKey.Discover, ScreenKey.More), visibleTabs)
+        }
     }
 
     @Test
-    fun noKey_hidesRoutePlanTab() {
+    fun noKey_stillShowsRoutePlanTab() {
         render(FakeAmapKeyRepository())
-        assertRouteTabShown(false)
+        assertAllTabsShown()
     }
 
     @Test
-    fun bothKeys_showRoutePlanTab() {
+    fun bothKeys_showAllTabs() {
         render(FakeAmapKeyRepository(androidKey = "and", webKey = "web"))
-        assertRouteTabShown(true)
+        assertAllTabsShown()
     }
 
     @Test
-    fun onlyWebKey_showsRoutePlanTab() {
-        // Q18：只有 Web Key 也显示（能搜能算，不画地图）
+    fun onlyWebKey_showsAllTabs() {
         val keys = FakeAmapKeyRepository(webKey = "web")
         render(keys)
-        assertRouteTabShown(true)
+        assertAllTabsShown()
         assertEquals(false, keys.canShowMap.value)
     }
 
     @Test
-    fun onlyAndroidKey_showsRoutePlanTab() {
+    fun onlyAndroidKey_showsAllTabs() {
         val keys = FakeAmapKeyRepository(androidKey = "and")
         render(keys)
-        assertRouteTabShown(true)
+        assertAllTabsShown()
         assertEquals(true, keys.canShowMap.value)
     }
 
     @Test
-    fun buildTimeKeyOnly_showsRoutePlanTab() {
+    fun buildTimeKeyOnly_showsAllTabs() {
         render(FakeAmapKeyRepository(defaults = AmapKeyDefaults(webKey = "build_web")))
-        assertRouteTabShown(true)
+        assertAllTabsShown()
     }
 
     @Test
-    fun keyClearedWhileOnRoutePlan_tabDisappears_andReturnsHomeWithRouteStackCleared() {
+    fun keyClearedWhileOnRoutePlan_keepsRouteTabAndCurrentPage() {
         val keys = FakeAmapKeyRepository(webKey = "web")
         val state = newState()
         Navigator(state).run {
@@ -128,37 +123,63 @@ class NavigationFlowTest {
             open(line)
         }
         render(keys, state)
-        assertRouteTabShown(true)
+        assertAllTabsShown()
         assertEquals(ScreenKey.RoutePlan, state.topLevel)
 
         composeTestRule.runOnIdle { keys.setWebKey(null) }
         composeTestRule.waitForIdle()
 
-        assertRouteTabShown(false)
-        assertEquals(ScreenKey.Home, state.topLevel)
-        assertEquals(listOf<NavKey>(ScreenKey.RoutePlan), state.stacks.getValue(ScreenKey.RoutePlan).toList())
-        assertEquals("首页的栈保留", ScreenKey.Search, state.currentKey)
+        assertAllTabsShown()
+        // 页签没有消失：当前停在路线页，栈也保留
+        assertEquals(ScreenKey.RoutePlan, state.topLevel)
+        assertEquals(line, state.currentKey)
+        assertEquals(
+            listOf<NavKey>(ScreenKey.RoutePlan, line),
+            state.stacks.getValue(ScreenKey.RoutePlan).toList()
+        )
     }
 
     @Test
-    fun savedOnRoutePlanButNoKeyAtStart_opensHome() {
-        // 进程重建时恢复到「路线规划」，但 Key 已经没了：第一次组合就回首页
+    fun savedOnRoutePlanWithoutKeyAtStart_staysOnRoutePlan() {
+        // 进程重建恢复到「路线规划」且没有高德 Key：路线页仍可进入（走本地规划）
         val state = newState()
         Navigator(state).selectTab(ScreenKey.RoutePlan)
         render(FakeAmapKeyRepository(), state)
-        assertEquals(ScreenKey.Home, state.topLevel)
+        assertAllTabsShown()
+        assertEquals(ScreenKey.RoutePlan, state.topLevel)
     }
 
     @Test
-    fun keyAddedLater_showsTabWithoutSwitching() {
+    fun discoverTab_keepsOwnBackStackWithWeatherDetail_acrossTabSwitches() {
+        val state = newState()
+        val navigator = Navigator(state)
+        val weather = ScreenKey.Weather(cityId = "076", name = "西安")
+
+        navigator.selectTab(ScreenKey.Discover)
+        navigator.open(weather)
+        assertEquals(weather, state.currentKey)
+
+        // 切去「我的」再切回「发现」：发现页签的返回栈（含天气详情）完整保留
+        navigator.selectTab(ScreenKey.More)
+        assertEquals(ScreenKey.More, state.currentKey)
+        navigator.selectTab(ScreenKey.Discover)
+        assertEquals(weather, state.currentKey)
+
+        // 子页返回回到发现页签根
+        navigator.popChildPage()
+        assertEquals(ScreenKey.Discover, state.currentKey)
+    }
+
+    @Test
+    fun keyAddedLater_keepsTabsAndCurrentPage() {
         val keys = FakeAmapKeyRepository()
         val state = render(keys)
-        assertRouteTabShown(false)
+        assertAllTabsShown()
 
         composeTestRule.runOnIdle { keys.setAndroidKey("and") }
         composeTestRule.waitForIdle()
 
-        assertRouteTabShown(true)
+        assertAllTabsShown()
         assertEquals(ScreenKey.Home, state.topLevel)
     }
 }

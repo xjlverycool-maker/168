@@ -304,12 +304,14 @@ class GithubUpdateCheckerTest {
         val requested = java.util.concurrent.atomic.AtomicInteger(0)
         val cancelled = java.util.concurrent.atomic.AtomicInteger(0)
         val entered = CompletableDeferred<Unit>()
+        val allCancelled = CompletableDeferred<Unit>()
         val client = HttpClient(MockEngine { _ ->
             if (requested.incrementAndGet() == 2) entered.complete(Unit)
             try {
                 awaitCancellation()
             } finally {
-                cancelled.incrementAndGet()
+                // MockEngine 的处理器跑在引擎自己的协程里，cancelAndJoin 返回时 finally 可能还没执行
+                if (cancelled.incrementAndGet() == 2) allCancelled.complete(Unit)
             }
         })
         try {
@@ -323,6 +325,7 @@ class GithubUpdateCheckerTest {
             job.cancelAndJoin()
 
             assertTrue(job.isCancelled)
+            withTimeout(2_000L) { allCancelled.await() }
             assertEquals(2, requested.get())
             assertEquals(2, cancelled.get())
         } finally {

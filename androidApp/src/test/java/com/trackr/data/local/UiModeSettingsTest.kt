@@ -92,7 +92,7 @@ class UiModeSettingsTest {
     fun oldVersionSettingsWithoutKey_readStandard() {
         // 旧版本的设置：有别的键，没有 ui_mode / font_scale_prompt_dismissed
         context.getSharedPreferences("trackr_prefs", Context.MODE_PRIVATE).edit()
-            .putString("engine_mode", "MYGOLBS")
+            .putString("engine_mode", "CUSTOM")
             .putInt("nearby_stops_count", 6)
             .putBoolean("is_live_notification_enabled", false)
             .commit()

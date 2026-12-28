@@ -1,5 +1,6 @@
 package com.trackr.feature.bus.home
 
+import com.trackr.core.data.repository.CacheFreshness
 import com.trackr.core.model.CityWeather
 import com.trackr.core.model.DataSourceType
 import com.trackr.core.model.EngineMode
@@ -66,11 +67,17 @@ data class BusHomeUiState(
     val trackingSessions: List<TrackingSession> = emptyList(),
     val isRefreshing: Boolean = false,
     val engineMode: EngineMode = EngineMode.CUSTOM,
+    /** 是否已配置数据来源（本地规则或自建服务）；false 时首页展示空状态引导卡片 */
+    val isSourceConfigured: Boolean = true,
     /** 当前连不上数据源的城市名（支持 `cityReachability` 能力时填充） */
     val unreachableCityNames: Set<String> = emptySet(),
     /** 当前城市能整体列出来的线路（支持 `listAllLines` 能力时填充）；不支持时为空 */
     val cityLines: List<CityLineUi> = emptyList(),
     val isLoadingCityLines: Boolean = false,
+    /** 城市列表的缓存新鲜度：fromCache=true 时城市选择器提示「离线缓存 · 更新于…」；null = 未接入 / 无标注 */
+    val citiesFreshness: CacheFreshness? = null,
+    /** 当前城市全城线路的缓存新鲜度：fromCache=true 时「本城线路」标「离线缓存 · 更新于…」 */
+    val cityLinesFreshness: CacheFreshness? = null,
     /** 「每次询问」时点乘车码弹出的平台选择 */
     val isTransitCodeSheetOpen: Boolean = false,
     /** 右下角「乘车码」悬浮按钮显不显示（「我的」里可以关掉，用 NFC 的嫌它挡列表） */
@@ -107,7 +114,7 @@ data class BusHomeUiState(
                     // 搜上级地级市也能搜到下面的县（搜「濮阳」出范县 / 清丰 / 台前，搜「玉林」出北流）
                     it.effectivePrefecture.orEmpty().lowercase().contains(q) ||
                     (it.province.ifBlank {
-                        ProvinceCityCatalog.inferProvince(it.cityName, it.mygolbsCityCode)
+                        ProvinceCityCatalog.inferProvince(it.cityName, it.cityCode)
                     }).lowercase().contains(q)
             }
         }
@@ -122,7 +129,7 @@ data class BusHomeUiState(
             pinyin = "shanghai",
             supportSubway = true,
             isHot = true,
-            mygolbsCityCode = "310100",
+            cityCode = "310100",
             province = "直辖市"
         )
     }

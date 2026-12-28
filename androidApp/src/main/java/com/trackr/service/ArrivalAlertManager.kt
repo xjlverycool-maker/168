@@ -95,7 +95,7 @@ class ArrivalAlertNotifier(
             requestCode = NOTIFICATION_ID_EXPIRED,
             timeoutMillis = TIMEOUT_STATUS_MILLIS
         )
-        runCatching { NotificationManagerCompat.from(context).notify(NOTIFICATION_ID_EXPIRED, notification) }
+        runCatching { NotificationManagerCompat.from(context).notify(NOTIFICATION_ID_EXPIRED, notification) }.let { }
     }
 
     fun triggerTrackingInterrupted(context: Context, state: TrackingSessionState) {
@@ -108,7 +108,7 @@ class ArrivalAlertNotifier(
             requestCode = NOTIFICATION_ID_INTERRUPTED,
             timeoutMillis = TIMEOUT_STATUS_MILLIS
         )
-        runCatching { NotificationManagerCompat.from(context).notify(NOTIFICATION_ID_INTERRUPTED, notification) }
+        runCatching { NotificationManagerCompat.from(context).notify(NOTIFICATION_ID_INTERRUPTED, notification) }.let { }
     }
 
     /**
@@ -129,7 +129,7 @@ class ArrivalAlertNotifier(
             requestCode = NOTIFICATION_ID_BOARDED,
             timeoutMillis = TIMEOUT_STATUS_MILLIS
         )
-        runCatching { NotificationManagerCompat.from(context).notify(NOTIFICATION_ID_BOARDED, notification) }
+        runCatching { NotificationManagerCompat.from(context).notify(NOTIFICATION_ID_BOARDED, notification) }.let { }
     }
 
     /** 最长追踪时长写成文案（「3 小时」），常量改了文案自动跟着变 */

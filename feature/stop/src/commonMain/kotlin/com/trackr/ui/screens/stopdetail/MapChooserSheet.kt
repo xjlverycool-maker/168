@@ -21,7 +21,7 @@ import com.trackr.core.designsystem.theme.TrackrTheme
 import com.trackr.core.domain.platform.ExternalMapApp
 import com.trackr.feature.stop.resources.Res as StopRes
 import com.trackr.feature.stop.resources.stop_choose_map
-import com.trackr.ui.icons.TrackrIcons
+import com.trackr.core.designsystem.icon.TrackrIcons
 import org.jetbrains.compose.resources.stringResource
 
 /**

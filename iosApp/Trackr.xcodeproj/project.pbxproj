@@ -21,6 +21,7 @@
 		ED912F2E38D377F0043D4702 /* TrackrSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5410650B401FA89D4018806D /* TrackrSnapshot.swift */; };
 		F1026DD8DDDFE5738ED5DD7E /* TrackrSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5410650B401FA89D4018806D /* TrackrSnapshot.swift */; };
 		F9918E85868C8121B5FD2B96 /* StartupTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 82437377B69DEC1D5BAF8D2A /* StartupTests.swift */; };
+		A1B2C3D4E5F60718293A4B5D /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F60718293A4B5E /* Assets.xcassets */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -74,6 +75,7 @@
 		F7912B5B6B689965C49551BE /* TrackrWidgets.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = TrackrWidgets.swift; path = TrackrWidgets/TrackrWidgets.swift; sourceTree = "<group>"; };
 		FE5231E396AC561A77578671 /* Pods-Trackr.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-Trackr.release.xcconfig"; path = "Target Support Files/Pods-Trackr/Pods-Trackr.release.xcconfig"; sourceTree = "<group>"; };
 		FE5F9E2AEFAD587F6CBD1A34 /* Shared.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = Shared.xcconfig; path = Configuration/Shared.xcconfig; sourceTree = "<group>"; };
+		A1B2C3D4E5F60718293A4B5E /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Trackr/Assets.xcassets; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -117,6 +119,7 @@
 			children = (
 				000000000000000000000005 /* AppDelegate.swift */,
 				000000000000000000000006 /* Info.plist */,
+				A1B2C3D4E5F60718293A4B5E /* Assets.xcassets */,
 				000000000000000000000003 /* Products */,
 				386D6CFD8884BB7C51283F42 /* Debug.xcconfig */,
 				E6962B901BA0B31A2C252648 /* Release.xcconfig */,
@@ -181,6 +184,7 @@
 				000000000000000000000008 /* Build shared CMP framework */,
 				000000000000000000000009 /* Sources */,
 				00000000000000000000000A /* Frameworks */,
+				A1B2C3D4E5F60718293A4B5C /* Resources */,
 				B6F8EED0487B7D9D3410EDCD /* [CP] Copy Pods Resources */,
 				7397C7168F3E117D1F00E1E4 /* Embed App Extensions */,
 			);
@@ -295,6 +299,14 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A1B2C3D4E5F60718293A4B5C /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A1B2C3D4E5F60718293A4B5D /* Assets.xcassets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -440,6 +452,7 @@
 			baseConfigurationReference = 386D6CFD8884BB7C51283F42 /* Debug.xcconfig */;
 			buildSettings = {
 				ARCHS = arm64;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = Trackr/Trackr.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 25;
@@ -480,6 +493,7 @@
 			baseConfigurationReference = E6962B901BA0B31A2C252648 /* Release.xcconfig */;
 			buildSettings = {
 				ARCHS = arm64;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = Trackr/Trackr.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 25;

@@ -68,7 +68,9 @@ class TransitRepository(
     /** 线路详情合并请求的执行作用域；测试可注入 */
     fetchScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
     /** 数据源逆地理拿不到城市时的兜底；默认用系统 Geocoder */
-    geocoder: PlatformGeocoder = AndroidGeocoder(context)
+    geocoder: PlatformGeocoder = AndroidGeocoder(context),
+    /** 远程静态数据磁盘缓存（城市列表、全城线路）；旧存储模式 / 测试可不传 */
+    remoteCacheStore: com.trackr.core.data.local.RemoteCacheStore = com.trackr.core.data.local.NoRemoteCacheStore
 ) : ITransitRepository, FavoritesRepository by favoritesRepository {
 
     private val json = Json {
@@ -171,6 +173,10 @@ class TransitRepository(
         }
     }
 
+    override fun clearUserLocation() {
+        _userLocation.value = null
+    }
+
     /** 实时查询部分（commonMain） */
     private val realtime = DefaultRealtimeRepository(
         coordinator = coordinator,
@@ -180,19 +186,20 @@ class TransitRepository(
         userLocation = { _userLocation.value },
         geocoder = geocoder,
         clock = clock,
-        fetchScope = fetchScope
+        fetchScope = fetchScope,
+        remoteCacheStore = remoteCacheStore
     )
 
     private fun loadInitialCity(): TransitCity {
         val cityJson = initial.selectedCityJson
         if (!cityJson.isNullOrBlank()) {
             try {
-                val city = json.decodeFromString<TransitCity>(cityJson)
+                val city = json.decodeFromString<TransitCity>(com.trackr.core.model.normalizeLegacyCityCodeJson(cityJson))
                 val prov = if (city.province.isNotBlank()) city.province else ProvinceCityCatalog.inferProvince(city.cityName)
                 return city.copy(province = prov)
             } catch (_: Exception) {}
         }
-        return TransitCity(cityId = "", cityName = "上海", pinyin = "ShangHai", supportSubway = true, isHot = true, mygolbsCityCode = "310100", province = "直辖市")
+        return TransitCity(cityId = "", cityName = "上海", pinyin = "ShangHai", supportSubway = true, isHot = true, cityCode = "310100", province = "直辖市")
     }
 
     override fun setNearbyStopsCount(count: Int) {

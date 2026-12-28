@@ -8,6 +8,7 @@ sealed interface BusHomeEvent {
 
     // ---- 导航（Route 处理）----
     data object OpenSearch : BusHomeEvent
+    data object OpenMetro : BusHomeEvent
     data class OpenLine(val target: LineTarget) : BusHomeEvent
     data class OpenStop(val target: StopTarget) : BusHomeEvent
 
@@ -22,6 +23,7 @@ sealed interface BusHomeEvent {
 
     /** 顶栏右上角「设置」（只有长辈版首页有：没有底部页签，从这里进「我的」） */
     data object OpenSettings : BusHomeEvent
+    data object OpenDataSource : BusHomeEvent
 
     // ---- 交给 ViewModel ----
     data object Refresh : BusHomeEvent

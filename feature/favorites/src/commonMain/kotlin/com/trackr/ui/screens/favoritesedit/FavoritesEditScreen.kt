@@ -87,7 +87,7 @@ import com.trackr.core.designsystem.resources.ic_delete
 import com.trackr.core.designsystem.resources.ic_drag
 import com.trackr.core.designsystem.resources.ic_edit
 import com.trackr.core.designsystem.resources.ic_plus
-import com.trackr.core.designsystem.resources.ic_place
+import com.trackr.core.designsystem.resources.ic_location_on
 import com.trackr.core.designsystem.theme.TrackrTheme
 import com.trackr.core.designsystem.resources.ic_route
 import com.trackr.core.model.FavoriteGroup
@@ -491,7 +491,7 @@ private fun FavoriteRow(
             )
             // 收藏的站（issue #47）：绿色图钉，和首页一样
             is FavoriteItem.Station -> Icon(
-                imageVector = vectorResource(Res.drawable.ic_place),
+                imageVector = vectorResource(Res.drawable.ic_location_on),
                 contentDescription = null,
                 tint = TrackrTheme.colors.go,
                 modifier = Modifier.size(20.dp)

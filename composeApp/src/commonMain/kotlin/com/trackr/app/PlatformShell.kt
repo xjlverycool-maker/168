@@ -19,7 +19,7 @@ internal expect fun PlatformHost(enabled: Boolean, content: @Composable () -> Un
 @Composable
 internal expect fun PermissionOnboarding(afterOnboarding: @Composable () -> Unit)
 
-/** 底栏图标。Android 照旧用 Material 图标；iOS 用设计系统的 Compose 资源 */
+/** 底栏图标：选中用 Filled、未选中用 Outlined（Android Material 图标 / iOS 设计系统 Compose 资源） */
 @Composable
-internal expect fun bottomTabIcon(key: ScreenKey): ImageVector
+internal expect fun bottomTabIcon(key: ScreenKey, selected: Boolean): ImageVector
 

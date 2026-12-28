@@ -76,5 +76,5 @@ private fun openAppSettings(context: Context) {
                 Uri.fromParts("package", context.packageName, null)
             ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         )
-    }
+    }.let { }
 }

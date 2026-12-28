@@ -1,8 +1,19 @@
 package com.trackr.feature.bus.home
 
+import app.cash.turbine.test
+import com.trackr.core.data.repository.CacheFreshness
+import com.trackr.core.data.repository.CacheFreshnessKeys
+import com.trackr.core.data.repository.CityRepository
 import com.trackr.core.data.repository.DefaultLocationRepository
 import com.trackr.core.data.repository.DefaultTrackingRepository
+import com.trackr.core.data.repository.InMemoryLocationPrivacyRepository
 import com.trackr.core.data.repository.InMemoryTrackingSessionStore
+import com.trackr.core.data.repository.LocationPrivacyRepository
+import com.trackr.core.data.repository.grantedLocationPrivacyRepository
+import com.trackr.core.domain.math.NearbyLocationPolicy
+import com.trackr.core.domain.privacy.LocationPrivacyDefaults
+import com.trackr.core.domain.privacy.LocationPrivacyState
+import com.trackr.core.domain.privacy.NearbyLocateMode
 import com.trackr.core.model.CustomSourceConfig
 import com.trackr.core.model.DataSourceType
 import com.trackr.core.model.BusLineDirection
@@ -109,7 +120,9 @@ class BusHomeViewModelTest {
     private fun createViewModel(
         enableAutoPolling: Boolean = false,
         elapsedRealtimeMillis: (() -> Long)? = null,
-        announcer: FakeAnnouncer = FakeAnnouncer()
+        announcer: FakeAnnouncer = FakeAnnouncer(),
+        cityRepository: CityRepository? = null,
+        locationPrivacy: LocationPrivacyRepository = grantedLocationPrivacyRepository(mode = NearbyLocateMode.MANUAL)
     ): BusHomeViewModel {
         val f = fakeRepository
         return if (elapsedRealtimeMillis == null) {
@@ -124,7 +137,9 @@ class BusHomeViewModelTest {
                 transitCodeLauncher = transitCodeLauncher,
                 systemSettings = systemSettings,
                 enableAutoPolling = enableAutoPolling,
-                announcer = announcer
+                announcer = announcer,
+                cityRepository = cityRepository,
+                locationPrivacy = locationPrivacy
             )
         } else {
             BusHomeViewModel(
@@ -139,7 +154,9 @@ class BusHomeViewModelTest {
                 systemSettings = systemSettings,
                 enableAutoPolling = enableAutoPolling,
                 elapsedRealtimeMillis = elapsedRealtimeMillis,
-                announcer = announcer
+                announcer = announcer,
+                cityRepository = cityRepository,
+                locationPrivacy = locationPrivacy
             )
         }
     }
@@ -156,6 +173,28 @@ class BusHomeViewModelTest {
 
         assertEquals("上海", viewModel.uiState.value.currentCity.cityName)
         assertEquals("034", viewModel.uiState.value.currentCity.cityId)
+    }
+
+    @Test
+    fun testCities_followCityRepositoryActiveVersion() = runTest(main.dispatcher) {
+        // 首页城市选择器改为读 CityRepository.activeCities：切换生效版本 / 同步生成新快照后立即刷新
+        val cityRepo = FakeBusCityRepository(listOf(shanghai, beijing))
+        val viewModel = createViewModel(cityRepository = cityRepo)
+        testScheduler.runCurrent()
+
+        assertEquals(1, cityRepo.ensureLoadedCalls)
+        assertEquals(listOf("034", "001"), viewModel.uiState.value.cities.map { it.cityId })
+
+        // 数据源变化/版本切换后仓库发出新列表（例如切到只含杭州的快照）
+        cityRepo.cities.value = listOf(hangzhou)
+        testScheduler.runCurrent()
+        assertEquals(listOf("杭州"), viewModel.uiState.value.cities.map { it.cityName })
+
+        // 数据源配置变化时改为刷新仓库，而不是绕开仓库直接读静态 asset
+        val before = cityRepo.refreshCalls
+        fakeRepository.settings.setCustomSource(CustomSourceConfig())
+        testScheduler.runCurrent()
+        assertTrue(cityRepo.refreshCalls > before)
     }
 
     @Test
@@ -293,6 +332,69 @@ class BusHomeViewModelTest {
     }
 
     @Test
+    fun testOfflineCacheFreshness_showsOnCitiesAndCityLines_thenClearsAfterRefresh() = runTest(main.dispatcher) {
+        val viewModel = createViewModel()
+        testScheduler.runCurrent()
+        val linesKey = CacheFreshnessKeys.cityLines(shanghai)
+        val fetchedAt = 1_700_000_000_000L
+
+        // 磁盘种子 / 内存旧值：城市列表与本城线路都标成「离线缓存」
+        fakeRepository.realtime.cacheFreshnessFlow.value = mapOf(
+            CacheFreshnessKeys.CITIES to CacheFreshness(fromCache = true, fetchedAtMillis = fetchedAt),
+            linesKey to CacheFreshness(fromCache = true, fetchedAtMillis = fetchedAt)
+        )
+        testScheduler.runCurrent()
+        assertEquals(CacheFreshness(true, fetchedAt), viewModel.uiState.value.citiesFreshness)
+        assertEquals(CacheFreshness(true, fetchedAt), viewModel.uiState.value.cityLinesFreshness)
+
+        // 后台刷新完成：仓库推 fromCache=false 与新时间戳，标注应撤掉
+        val refreshedAt = fetchedAt + 60_000L
+        fakeRepository.realtime.cacheFreshnessFlow.value = mapOf(
+            CacheFreshnessKeys.CITIES to CacheFreshness(fromCache = false, fetchedAtMillis = refreshedAt),
+            linesKey to CacheFreshness(fromCache = false, fetchedAtMillis = refreshedAt)
+        )
+        testScheduler.runCurrent()
+        assertEquals(CacheFreshness(false, refreshedAt), viewModel.uiState.value.citiesFreshness)
+        assertEquals(CacheFreshness(false, refreshedAt), viewModel.uiState.value.cityLinesFreshness)
+
+        // 切到另一个城市：不沿用上一个城市的线路缓存标注
+        fakeRepository.realtime.cacheFreshnessFlow.value = mapOf(
+            CacheFreshnessKeys.CITIES to CacheFreshness(fromCache = false, fetchedAtMillis = refreshedAt),
+            linesKey to CacheFreshness(fromCache = true, fetchedAtMillis = fetchedAt)
+        )
+        testScheduler.runCurrent()
+        viewModel.selectCity(beijing)
+        testScheduler.runCurrent()
+        assertNull(viewModel.uiState.value.cityLinesFreshness)
+    }
+
+    @Test
+    fun testCityRepositoryFreshness_drivesCityPickerNote_andIsNotOverwrittenByStaticTable() = runTest(main.dispatcher) {
+        val cityRepo = FakeBusCityRepository(listOf(shanghai, beijing))
+        val viewModel = createViewModel(cityRepository = cityRepo)
+        testScheduler.runCurrent()
+        val fetchedAt = 1_700_000_000_000L
+
+        // 生效数据来自本地快照 / 离线目录：城市选择器标「离线缓存 · 更新于…」
+        cityRepo.freshness.value = CacheFreshness(fromCache = true, fetchedAtMillis = fetchedAt)
+        testScheduler.runCurrent()
+        assertEquals(CacheFreshness(true, fetchedAt), viewModel.uiState.value.citiesFreshness)
+
+        // 远端同步成功：仓库推 fromCache = false 与新时间戳，标注自动撤掉
+        val refreshedAt = fetchedAt + 60_000L
+        cityRepo.freshness.value = CacheFreshness(fromCache = false, fetchedAtMillis = refreshedAt)
+        testScheduler.runCurrent()
+        assertEquals(CacheFreshness(false, refreshedAt), viewModel.uiState.value.citiesFreshness)
+
+        // 静态线路表（RealtimeRepository）的城市 key 变化不能覆盖 CityRepository 发布的城市列表新鲜度
+        fakeRepository.realtime.cacheFreshnessFlow.value = mapOf(
+            CacheFreshnessKeys.CITIES to CacheFreshness(fromCache = true, fetchedAtMillis = 1L)
+        )
+        testScheduler.runCurrent()
+        assertEquals(CacheFreshness(false, refreshedAt), viewModel.uiState.value.citiesFreshness)
+    }
+
+    @Test
     fun testNearbyStops_alwaysRequestsSixStops_ignoringOldSetting() = runTest(main.dispatcher) {
         // v3：附近站固定 6 个，「附近站数」设置不再影响首页，改了也不重新请求
         fakeRepository.nearbyStopsResult = Result.success(listOf(NearbyStop(stopId = "stop_1", name = "站点1")))
@@ -313,9 +415,9 @@ class BusHomeViewModelTest {
 
     @Test
     fun testFilteredCities_listsAllCitiesOfDataSource() = runTest(main.dispatcher) {
-        val a = TransitCity(cityId = "sh", cityName = "上海", mygolbsCityCode = null)
-        val b = TransitCity(cityId = "", cityName = "玉林", mygolbsCityCode = "450900")
-        val c = TransitCity(cityId = "sz", cityName = "深圳", mygolbsCityCode = "440300")
+        val a = TransitCity(cityId = "sh", cityName = "上海", cityCode = null)
+        val b = TransitCity(cityId = "", cityName = "玉林", cityCode = "450900")
+        val c = TransitCity(cityId = "sz", cityName = "深圳", cityCode = "440300")
         fakeRepository.supportedCitiesResult = Result.success(listOf(a, b, c))
 
         val viewModel = createViewModel()
@@ -438,7 +540,7 @@ class BusHomeViewModelTest {
         val beiliu = TransitCity(
             cityId = "",
             cityName = "北流",
-            mygolbsCityCode = "450981",
+            cityCode = "450981",
             province = "广西",
             parentCity = "玉林"
         )
@@ -541,14 +643,17 @@ class BusHomeViewModelTest {
         val clock = FakeClock()
         val viewModel = createViewModel(elapsedRealtimeMillis = clock::elapsedMillis)
         testScheduler.runCurrent()
-        val callsBefore = fakeRepository.nearbyStopsCalls.size
+        val callsBefore = fakeRepository.realtime.favoritesRealtimeCalls
+        val nearbyBefore = fakeRepository.nearbyStopsCalls.size
 
-        // 离开首页超过一个轮询周期后回来：立即补刷一次，而不是再等一个周期
+        // 离开首页超过一个轮询周期后回来：立即补刷一次收藏实时，而不是再等一个周期
         clock.advanceBy((BusHomeViewModel.POLLING_INTERVAL_MS + 1).milliseconds)
         viewModel.setPollingActive(true)
         testScheduler.runCurrent()
 
-        assertEquals(callsBefore + 1, fakeRepository.nearbyStopsCalls.size)
+        assertEquals(callsBefore + 1, fakeRepository.realtime.favoritesRealtimeCalls)
+        // 实时到站轮询不再顺带查附近站
+        assertEquals(nearbyBefore, fakeRepository.nearbyStopsCalls.size)
         viewModel.setPollingActive(false)
         assertFalse(viewModel.isPollingActive)
     }
@@ -558,14 +663,14 @@ class BusHomeViewModelTest {
         val clock = FakeClock()
         val viewModel = createViewModel(elapsedRealtimeMillis = clock::elapsedMillis)
         testScheduler.runCurrent()
-        val callsBefore = fakeRepository.nearbyStopsCalls.size
+        val callsBefore = fakeRepository.realtime.favoritesRealtimeCalls
 
         // 边界：距上次刷新正好一个轮询周期也算到期，补刷一次
         clock.advanceBy(BusHomeViewModel.POLLING_INTERVAL_MS.milliseconds)
         viewModel.setPollingActive(true)
         testScheduler.runCurrent()
 
-        assertEquals(callsBefore + 1, fakeRepository.nearbyStopsCalls.size)
+        assertEquals(callsBefore + 1, fakeRepository.realtime.favoritesRealtimeCalls)
         viewModel.setPollingActive(false)
         assertFalse(viewModel.isPollingActive)
     }
@@ -575,13 +680,13 @@ class BusHomeViewModelTest {
         val clock = FakeClock()
         val viewModel = createViewModel(elapsedRealtimeMillis = clock::elapsedMillis)
         testScheduler.runCurrent()
-        val callsBefore = fakeRepository.nearbyStopsCalls.size
+        val callsBefore = fakeRepository.realtime.favoritesRealtimeCalls
 
         clock.advanceBy(1_000L.milliseconds)
         viewModel.setPollingActive(true)
         testScheduler.runCurrent()
 
-        assertEquals(callsBefore, fakeRepository.nearbyStopsCalls.size)
+        assertEquals(callsBefore, fakeRepository.realtime.favoritesRealtimeCalls)
         viewModel.setPollingActive(false)
     }
 
@@ -1075,7 +1180,7 @@ class BusHomeViewModelTest {
             targetStopName = "静安寺",
             targetOrder = 4,
             source = DataSourceType.CUSTOM,
-            mygolbsCityCode = "310000"
+            cityCode = "310000"
         )
         val bjRoute = TransitGroup(
             id = "r_bj",
@@ -1211,6 +1316,196 @@ class BusHomeViewModelTest {
         assertEquals(hangzhou, fakeRepository.nearbyStopsCalls.last().first)
         assertEquals("杭州的站", viewModel.uiState.value.nearbyStops.single().name)
         assertEquals("杭州", viewModel.uiState.value.currentCity.cityName)
+    }
+
+    @Test
+    fun testCitySwitchSideEffect_guangzhouToBeijing_emitsOnce_andSameCityIsSilent() = runTest(main.dispatcher) {
+        val guangzhou = TransitCity(cityId = "020", cityName = "广州", pinyin = "guangzhou", province = "广东省")
+        fakeRepository = HomeFakes(guangzhou)
+        fakeRepository.supportedCitiesResult = Result.success(listOf(guangzhou, beijing))
+        val viewModel = createViewModel()
+        testScheduler.runCurrent()
+        assertEquals("广州", viewModel.uiState.value.currentCity.cityName)
+
+        viewModel.sideEffects.test {
+            viewModel.selectCity(beijing)
+            testScheduler.runCurrent()
+            assertEquals("北京", viewModel.uiState.value.currentCity.cityName)
+            assertEquals(BusSideEffect.CitySwitched("北京"), awaitItem())
+
+            // 再次选择当前已选中的北京：只关闭弹窗，不重复弹提示
+            viewModel.setCityPickerOpen(true)
+            testScheduler.runCurrent()
+            viewModel.selectCity(beijing)
+            testScheduler.runCurrent()
+            assertEquals(false, viewModel.uiState.value.isCityPickerOpen)
+            expectNoEvents()
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun testRelocateSwitch_emitsCitySwitchedOnlyWhenCityActuallyChanges() = runTest(main.dispatcher) {
+        val viewModel = createViewModel()
+        testScheduler.runCurrent()
+        assertEquals("上海", viewModel.uiState.value.currentCity.cityName)
+
+        grantFreshGpsLocation(39.9042, 116.4074)
+        fakeRepository.resolveCityResult = Result.success(beijing)
+
+        viewModel.sideEffects.test {
+            viewModel.refreshLocationAndNearby(switchCity = true)
+            testScheduler.runCurrent()
+            assertEquals("北京", viewModel.uiState.value.currentCity.cityName)
+            assertEquals(BusSideEffect.CitySwitched("北京"), awaitItem())
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    // ---- 位置隐私（M1）：3 秒轮询不带坐标、AUTO 90s/100m、关闭定位只发城市中心 ----
+
+    @Test
+    fun testRealtimePolling_onlyRefreshesFavorites_andNeverCarriesLocationCoordinates() = runTest(main.dispatcher) {
+        grantFreshGpsLocation(31.2200, 121.4700)
+        val viewModel = createViewModel(enableAutoPolling = true)
+        try {
+            testScheduler.runCurrent()
+            val nearbyBefore = fakeRepository.nearbyStopsCalls.size
+            val favBefore = fakeRepository.realtime.favoritesRealtimeCalls
+
+            // 推进 9 秒 = 3 个实时轮询周期（不到 AUTO 的 90 秒附近站周期）
+            testScheduler.advanceTimeBy(9_001)
+            testScheduler.runCurrent()
+
+            assertEquals(favBefore + 3, fakeRepository.realtime.favoritesRealtimeCalls)
+            // 实时到站轮询不再查附近站，更不会携带任何定位坐标
+            assertEquals(nearbyBefore, fakeRepository.nearbyStopsCalls.size)
+        } finally {
+            viewModel.pausePolling()
+        }
+    }
+
+    @Test
+    fun testAutoMode_refreshesNearbyAt90sInterval_andOnlyWhenMoved100Meters() = runTest(main.dispatcher) {
+        val baseLat = 31.2200
+        val baseLng = 121.4700
+        grantFreshGpsLocation(baseLat, baseLng)
+        val privacy = grantedLocationPrivacyRepository(mode = NearbyLocateMode.AUTO, policy = NearbyLocationPolicy.NEIGHBORHOOD)
+        val viewModel = createViewModel(enableAutoPolling = true, locationPrivacy = privacy)
+        try {
+            testScheduler.runCurrent()
+            val callsAfterInit = fakeRepository.nearbyStopsCalls.size
+
+            // 90 秒内不自动查附近站
+            testScheduler.advanceTimeBy(LocationPrivacyDefaults.NEARBY_AUTO_REFRESH_INTERVAL_MS - 1_000L)
+            testScheduler.runCurrent()
+            assertEquals(callsAfterInit, fakeRepository.nearbyStopsCalls.size)
+
+            // 满 90 秒前用户移动了约 220 米（≥ 100 米）：到点后取一次定位并刷新附近站、携带新坐标
+            val movedLat = baseLat + 0.0020
+            grantFreshGpsLocation(movedLat, baseLng)
+            testScheduler.advanceTimeBy(1_001L)
+            testScheduler.runCurrent()
+            assertEquals(callsAfterInit + 1, fakeRepository.nearbyStopsCalls.size)
+            assertTrue(abs(fakeRepository.nearbyStopsCalls.last().second - movedLat) < 1e-6)
+
+            // 又过 90 秒但相对上次请求锚点只移动了约 11 米（< 100 米）：不再请求附近站
+            grantFreshGpsLocation(movedLat + 0.0001, baseLng)
+            testScheduler.advanceTimeBy(LocationPrivacyDefaults.NEARBY_AUTO_REFRESH_INTERVAL_MS + 1L)
+            testScheduler.runCurrent()
+            assertEquals(callsAfterInit + 1, fakeRepository.nearbyStopsCalls.size)
+
+            // 再过 90 秒且相对锚点移动约 220 米（≥ 100 米）：重新请求，并携带新坐标
+            val movedAgainLat = movedLat + 0.0020
+            grantFreshGpsLocation(movedAgainLat, baseLng)
+            testScheduler.advanceTimeBy(LocationPrivacyDefaults.NEARBY_AUTO_REFRESH_INTERVAL_MS + 1L)
+            testScheduler.runCurrent()
+            assertEquals(callsAfterInit + 2, fakeRepository.nearbyStopsCalls.size)
+            val last = fakeRepository.nearbyStopsCalls.last()
+            assertTrue(abs(last.second - movedAgainLat) < 1e-6)
+        } finally {
+            // 断言失败时也必须停止无限轮询，否则 runTest 清理会一直推进虚拟时间
+            viewModel.pausePolling()
+        }
+    }
+
+    @Test
+    fun testLocationDenied_neverCallsBestFix_andNearbyUsesCityCenterOnly() = runTest(main.dispatcher) {
+        grantFreshGpsLocation(31.2200, 121.4700)
+        val privacy = InMemoryLocationPrivacyRepository(LocationPrivacyDefaults.INITIAL) // consent=null
+        val viewModel = createViewModel(enableAutoPolling = true, locationPrivacy = privacy)
+        try {
+            testScheduler.runCurrent()
+
+            // 从未同意：绝不调用定位、绝不上报真实 GPS；附近站只用当前城市中心
+            assertTrue(fakeRepository.location.bestFixCalls.isEmpty())
+            val center = ProvinceCityCatalog.getCityCenterCoordinates("上海")
+            val call = fakeRepository.nearbyStopsCalls.last()
+            assertEquals(center.first, call.second)
+            assertEquals(center.second, call.third)
+            assertNull(fakeRepository.userLocationStore.userLocation.value)
+            assertNull(viewModel.uiState.value.locationIssue)
+
+            // 手动刷新同样不定位、不带真实坐标
+            viewModel.refresh()
+            testScheduler.runCurrent()
+            assertTrue(fakeRepository.location.bestFixCalls.isEmpty())
+            assertEquals(center.first, fakeRepository.nearbyStopsCalls.last().second)
+            assertNull(fakeRepository.userLocationStore.userLocation.value)
+        } finally {
+            viewModel.pausePolling()
+        }
+    }
+
+    @Test
+    fun testLocationOff_revokingClearsStoredPreciseLocation_andFallsBackToCityCenter() = runTest(main.dispatcher) {
+        grantFreshGpsLocation(31.2200, 121.4700)
+        val privacy = grantedLocationPrivacyRepository(mode = NearbyLocateMode.AUTO)
+        val viewModel = createViewModel(locationPrivacy = privacy)
+        testScheduler.runCurrent()
+        // 已同意时正常写入本地精确定位
+        assertEquals(31.2200 to 121.4700, fakeRepository.userLocationStore.userLocation.value)
+        assertEquals(31.2200, viewModel.uiState.value.currentLat)
+
+        // 用户在设置里切换为「关闭」
+        privacy.setMode(NearbyLocateMode.OFF)
+        testScheduler.runCurrent()
+
+        // 本地精确定位立即清除，坐标退回城市中心，附近站按城市中心查询
+        assertNull(fakeRepository.userLocationStore.userLocation.value)
+        val center = ProvinceCityCatalog.getCityCenterCoordinates("上海")
+        assertEquals(center.first, viewModel.uiState.value.currentLat)
+        assertEquals(center.second, viewModel.uiState.value.currentLng)
+        assertEquals(center.first, fakeRepository.nearbyStopsCalls.last().second)
+
+        // 关闭后再刷新也不调用 bestFix
+        val bestFixBefore = fakeRepository.location.bestFixCalls.size
+        viewModel.refresh()
+        testScheduler.runCurrent()
+        assertEquals(bestFixBefore, fakeRepository.location.bestFixCalls.size)
+    }
+
+    @Test
+    fun testManualMode_onlyLocatesOnManualRefresh() = runTest(main.dispatcher) {
+        grantFreshGpsLocation(31.2200, 121.4700)
+        val privacy = grantedLocationPrivacyRepository(mode = NearbyLocateMode.MANUAL)
+        val viewModel = createViewModel(enableAutoPolling = true, locationPrivacy = privacy)
+        try {
+            testScheduler.runCurrent()
+            val callsAfterInit = fakeRepository.nearbyStopsCalls.size
+
+            // MANUAL：90 秒周期不自动查附近站
+            testScheduler.advanceTimeBy(LocationPrivacyDefaults.NEARBY_AUTO_REFRESH_INTERVAL_MS * 2 + 1L)
+            testScheduler.runCurrent()
+            assertEquals(callsAfterInit, fakeRepository.nearbyStopsCalls.size)
+
+            // 手动刷新才定位一次
+            viewModel.refresh()
+            testScheduler.runCurrent()
+            assertEquals(callsAfterInit + 1, fakeRepository.nearbyStopsCalls.size)
+        } finally {
+            viewModel.pausePolling()
+        }
     }
 
     private companion object {

@@ -1,3 +1,5 @@
+import com.android.build.api.variant.HasHostTestsBuilder
+import com.android.build.api.variant.HostTestBuilder
 import java.io.RandomAccessFile
 import java.util.Properties
 
@@ -133,6 +135,27 @@ android {
     }
 }
 
+// baselineprofile 插件会在 beforeVariants 里关掉 nonMinifiedRelease / benchmarkRelease 的单元测试；
+// 而 AGP 9.5 的 generate<Variant>ComposePreviewRunfiles 要求变体开着单元测试，任务一被实例化
+// （IDE Sync 预热全部任务）就抛 IllegalStateException。这里注册在插件之后，统一重新打开。
+androidComponents {
+    beforeVariants { variantBuilder ->
+        (variantBuilder as HasHostTestsBuilder).hostTests[HostTestBuilder.UNIT_TEST_TYPE]?.enable = true
+    }
+}
+
+// 只有 debug 变体合并了 ui-test-manifest（见下方 debugImplementation），其它变体的 Compose / Robolectric
+// 测试无法解析 ComponentActivity；而 release 系变体本就默认不跑入口层单测（baselineprofile 插件行为）。
+// 上面的 beforeVariants 只用于满足 AGP 任务实例化要求，这里保持非 debug 变体的单测不实际执行。
+val nonDebugUnitTestTasks = setOf(
+    "testReleaseUnitTest",
+    "testNonMinifiedReleaseUnitTest",
+    "testBenchmarkReleaseUnitTest",
+)
+tasks.matching { it is org.gradle.api.tasks.testing.Test && it.name in nonDebugUnitTestTasks }.configureEach {
+    enabled = false
+}
+
 dependencies {
     implementation(project(":core:designsystem"))
     implementation(project(":core:model"))
@@ -144,12 +167,12 @@ dependencies {
     implementation(project(":composeApp"))
     implementation(project(":core:ui"))
     implementation(platform(libs.androidx.compose.bom))
+    // 设备兼容框架：识别厂商定制系统类型与版本（小米/OPPO/vivo/华为等），用于实时活动等厂商适配
+    implementation(libs.device.compat)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
     implementation(libs.google.material)
     implementation(libs.androidx.compose.ui)
-    implementation(libs.androidx.compose.material.icons.core)
-    implementation(libs.androidx.compose.material.icons.extended)
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.graphics.shapes)
     implementation(libs.androidx.compose.ui.tooling.preview)
@@ -187,6 +210,8 @@ dependencies {
     testImplementation(project(":feature:favorites"))
     testImplementation(project(":feature:me"))
     testImplementation(project(":feature:weather"))
+    testImplementation(project(":feature:metro"))
+    testImplementation(project(":feature:discover"))
     testImplementation(libs.ktor.client.mock)
     testImplementation(platform(libs.koin.bom))
     testImplementation(libs.koin.test)

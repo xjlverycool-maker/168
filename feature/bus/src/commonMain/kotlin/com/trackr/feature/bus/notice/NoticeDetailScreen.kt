@@ -1,8 +1,8 @@
 /*
  * 公告详情页：结构化渲染为主，WebView 兜底。
  *
- * 这一版补齐了三件之前缺的事（对照车来了官方 App 与网页端）：
- * 1. **作者与日期显式可见**：顶栏标题下固定一行「车来了 · 2026年12月1日」，正文底部再给来源机构。
+ * 这一版补齐了三件之前缺的事（公告详情与分享体验完善）：
+ * 1. **作者与日期显式可见**：顶栏标题下固定一行「发布者 · 2026年12月1日」，正文底部再给来源机构。
  * 2. **图片全量渲染**：不再按 `/universe/` 过滤，头部 banner、正文线路图、尾部 GIF 都进内容流；
  *    GIF 由 coil-gif 播动图，并标「动图」角标。
  * 3. **官方分享能力**：右上角分享进入 M3 底栏（朋友圈 / 微信 / QQ / QQ空间 / 二维码 / 系统分享 / 取消），
@@ -116,7 +116,7 @@ import org.jetbrains.compose.resources.vectorResource
  * @param shareHandler 平台分享（Android Intent / iOS UIActivityViewController）
  * @param imageLoader 公告图片加载器（Coil，复用 Ktor HttpClient）
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun NoticeDetailScreen(
     state: NoticeDetailUiState,
@@ -299,7 +299,7 @@ fun NoticeDetailScreen(
                     onSaveImage = { bytes ->
                         shareHandler.saveImageToGallery(
                             pngBytes = bytes,
-                            fileName = "车来了公告_${article.title}.png"
+                            fileName = "公交公告_${article.title}.png"
                         )
                     },
                     onNotifySaveResult = { result -> shareHandler.notifySaveResult(result) },
@@ -697,7 +697,7 @@ private fun ZoomableImage(
     // 在组合期回调父级会触发「写状态→重组→再写」的循环，放到副作用里
     androidx.compose.runtime.LaunchedEffect(isZoomed) { onZoomChanged(isZoomed) }
 
-    val transformState = rememberTransformableState { zoomChange, panChange, _ ->
+    val transformState = rememberTransformableState { _, zoomChange, panChange, _ ->
         val next = (targetScale * zoomChange).coerceIn(1f, 4.5f)
         targetScale = next
         offset = if (next > 1f) {

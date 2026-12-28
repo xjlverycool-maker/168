@@ -4,7 +4,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -60,5 +60,18 @@ class PredictiveBackSettingsTest {
 
         rule.onNodeWithTag("row_predictive_back_gesture").performClick()
         assertEquals(listOf(MeEvent.SetPredictiveBackGesture(false)), events)
+    }
+
+    @Test
+    fun previewRow_isShownInInteractionGroup_andOpensPreview_once() {
+        val events = mutableListOf<MeEvent>()
+        render(checked = true, events = events)
+
+        rule.onNode(hasScrollAction()).performScrollToNode(hasTestTag("row_predictive_back_preview"))
+        rule.onNodeWithText("返回手势动画预览").assertIsDisplayed()
+        rule.onNodeWithText("查看预测性返回手势在手机上的动画示意（官方文档图 1）").assertIsDisplayed()
+
+        rule.onNodeWithTag("row_predictive_back_preview").performClick()
+        assertEquals(listOf(MeEvent.OpenPredictiveBackPreview), events)
     }
 }

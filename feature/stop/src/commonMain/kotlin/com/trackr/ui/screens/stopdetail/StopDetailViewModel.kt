@@ -39,8 +39,8 @@ import kotlinx.coroutines.launch
 import kotlin.concurrent.Volatile
 import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
-import kotlin.concurrent.atomics.decrementAndFetch
-import kotlin.concurrent.atomics.incrementAndFetch
+import kotlin.concurrent.atomics.minusAssign
+import kotlin.concurrent.atomics.plusAssign
 
 /**
  * 站点详情 ViewModel（第 21 步，v3）：
@@ -252,7 +252,7 @@ class StopDetailViewModel(
      * 挂起执行一次站点详情请求并更新 UI 状态
      */
     private suspend fun fetchStopDetail(isInitial: Boolean) {
-        activeLoads.incrementAndFetch()
+        activeLoads += 1
         lastRefreshAtMillis = clockMillis()
         try {
             if (isInitial) {
@@ -330,7 +330,7 @@ class StopDetailViewModel(
             _uiState.update { it.copy(isLoading = false, isRefreshing = false) }
             throw ce
         } finally {
-            activeLoads.decrementAndFetch()
+            activeLoads -= 1
         }
     }
 
@@ -346,7 +346,7 @@ class StopDetailViewModel(
         val favStation = matchedStation(_uiState.value)
         val isSameAsSelected = when {
             cityId.isNotBlank() && currentCity.cityId.isNotBlank() -> currentCity.cityId == cityId
-            cityId.isNotBlank() && !currentCity.mygolbsCityCode.isNullOrBlank() -> currentCity.mygolbsCityCode == cityId
+            cityId.isNotBlank() && !currentCity.cityCode.isNullOrBlank() -> currentCity.cityCode == cityId
             favStation != null && favStation.cityName.isNotBlank() && currentCity.cityName.isNotBlank() ->
                 com.trackr.core.model.ProvinceCityCatalog.cleanCityName(favStation.cityName) ==
                     com.trackr.core.model.ProvinceCityCatalog.cleanCityName(currentCity.cityName)
@@ -356,7 +356,7 @@ class StopDetailViewModel(
         return TransitCity(
             cityId = cityId,
             cityName = favStation?.cityName.orEmpty(),
-            mygolbsCityCode = favStation?.mygolbsCityCode?.takeIf { it.isNotBlank() }
+            cityCode = favStation?.cityCode?.takeIf { it.isNotBlank() }
         )
     }
 
@@ -398,7 +398,7 @@ class StopDetailViewModel(
             val favItem = FavoriteStationLine(
                 id = favoriteIdOf(cityId, lineStatus),
                 cityId = cityId,
-                cityName = city.cityName.ifBlank { lineStatus.line.mygolbsCityName },
+                cityName = city.cityName.ifBlank { lineStatus.line.displayCityName },
                 lineId = lineStatus.line.lineId,
                 // 数据源偶尔只给线路号不给名字：收藏里存兜底后的名字，首页徽标才不会空白（issue #20）
                 lineName = lineStatus.line.displayLineName,
@@ -410,7 +410,7 @@ class StopDetailViewModel(
                 targetStopName = lineStatus.targetStopName.ifBlank { stop.name },
                 targetOrder = lineStatus.targetOrder,
                 source = lineStatus.line.source,
-                mygolbsCityCode = lineStatus.line.mygolbsCityCode.ifBlank { city.mygolbsCityCode.orEmpty() }
+                cityCode = lineStatus.line.cityCode.ifBlank { city.cityCode.orEmpty() }
             )
             favorites.toggleFavorite(favItem)
         }
@@ -463,8 +463,8 @@ class StopDetailViewModel(
         val label = if (state.stops.size > 1) state.platformLabels.getOrNull(state.selectedStopIndex).orEmpty() else ""
         val lat = stop.wgsLat.takeIf { it > 0.0 } ?: stationLat
         val lng = stop.wgsLng.takeIf { it > 0.0 } ?: stationLng
-        val mygolbsCode = stop.lines.firstNotNullOfOrNull { s -> s.line.mygolbsCityCode.takeIf { it.isNotBlank() } }
-            ?: city.mygolbsCityCode.orEmpty()
+        val cityCodeValue = stop.lines.firstNotNullOfOrNull { s -> s.line.cityCode.takeIf { it.isNotBlank() } }
+            ?: city.cityCode.orEmpty()
         val fresh = FavoriteStation(
             id = id,
             cityId = cityId,
@@ -477,7 +477,7 @@ class StopDetailViewModel(
             wgsLat = lat,
             wgsLng = lng,
             source = stop.source,
-            mygolbsCityCode = mygolbsCode
+            cityCode = cityCodeValue
         )
         return if (base != null) fresh.copy(addedAtMillis = base.addedAtMillis) else fresh
     }
@@ -582,8 +582,8 @@ class StopDetailViewModel(
             namesakeStId = stop.namesakeStId?.takeIf { it.isNotBlank() },
             stopLat = stop.wgsLat,
             stopLng = stop.wgsLng,
-            mygolbsCityCode = statuses.firstNotNullOfOrNull { s -> s.line.mygolbsCityCode.takeIf { it.isNotBlank() } }
-                ?: city.mygolbsCityCode.orEmpty()
+            cityCode = statuses.firstNotNullOfOrNull { s -> s.line.cityCode.takeIf { it.isNotBlank() } }
+                ?: city.cityCode.orEmpty()
         )
     }
 

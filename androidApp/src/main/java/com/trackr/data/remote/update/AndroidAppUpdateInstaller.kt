@@ -89,7 +89,7 @@ class AndroidAppUpdateInstaller(
             Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
             Uri.parse("package:${appContext.packageName}")
         ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        runCatching { appContext.startActivity(intent) }
+        runCatching { appContext.startActivity(intent) }.let { }
     }
 
     override fun discardPending() {

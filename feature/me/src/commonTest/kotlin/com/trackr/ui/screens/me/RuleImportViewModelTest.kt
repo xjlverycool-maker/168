@@ -214,6 +214,48 @@ class RuleImportViewModelTest {
     }
 
     @Test
+    fun successfulImport_bumpsRuleImportCelebrationId() = runTest(main.dispatcher) {
+        val vm = viewModel()
+        vm.onEvent(RuleImportEvent.EditJson(SAMPLE_RULE_JSON))
+        testScheduler.advanceUntilIdle()
+        assertEquals(0L, vm.uiState.value.ruleImportCelebrationId)
+
+        vm.onEvent(RuleImportEvent.Submit)
+        testScheduler.advanceUntilIdle()
+        assertEquals(0L, vm.uiState.value.ruleImportCelebrationId)
+
+        vm.onEvent(RuleImportEvent.ConfirmHosts)
+        testScheduler.advanceUntilIdle()
+
+        assertTrue(vm.uiState.value.closed)
+        assertEquals(1L, vm.uiState.value.ruleImportCelebrationId)
+        assertEquals(CustomSourceMode.LOCAL_RULE, settings.customSource.value.mode)
+    }
+
+    @Test
+    fun failedOrUnconfirmedImport_doesNotBumpRuleImportCelebrationId() = runTest(main.dispatcher) {
+        val vm = viewModel()
+        // 校验不通过：不能提交、不能触发庆祝
+        vm.onEvent(RuleImportEvent.EditJson(SAMPLE_RULE_JSON.replace("https://bus.example.org/api", "http://bus.example.org/api")))
+        testScheduler.advanceUntilIdle()
+        vm.onEvent(RuleImportEvent.Submit)
+        testScheduler.advanceUntilIdle()
+        assertEquals(0L, vm.uiState.value.ruleImportCelebrationId)
+        assertFalse(settings.customSource.value.isConfigured)
+
+        // 校验通过但用户返回修改：还没写入，不触发庆祝
+        vm.onEvent(RuleImportEvent.EditJson(SAMPLE_RULE_JSON))
+        testScheduler.advanceUntilIdle()
+        vm.onEvent(RuleImportEvent.Submit)
+        testScheduler.advanceUntilIdle()
+        assertTrue(vm.uiState.value.confirming)
+        vm.onEvent(RuleImportEvent.DismissConfirm)
+        testScheduler.advanceUntilIdle()
+        assertEquals(0L, vm.uiState.value.ruleImportCelebrationId)
+        assertFalse(settings.customSource.value.isConfigured)
+    }
+
+    @Test
     fun pendingImport_error_setsFileError() = runTest(main.dispatcher) {
         val holder = PendingRuleImportHolder()
         holder.offer(PendingRuleImport.Error("规则文件超过 256 KB 上限"))

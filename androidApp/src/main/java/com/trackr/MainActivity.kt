@@ -13,6 +13,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.lifecycleScope
 import com.trackr.app.TrackrRoot
 import com.trackr.core.data.repository.AmapKeyRepository
+import com.trackr.core.data.repository.CityRepository
 import com.trackr.core.data.repository.PendingRuleImportHolder
 import com.trackr.core.domain.platform.MapSdkInitializer
 import com.trackr.core.domain.platform.TrackingController
@@ -61,7 +62,7 @@ class MainActivity : ComponentActivity() {
                     val keys = get<AmapKeyRepository>()
                     runCatching {
                         get<MapSdkInitializer>().initialize(keys.androidKey.value)
-                    }
+                    }.let { }
                 }
             )
         }
@@ -76,6 +77,14 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         get<TrackingController>().resumeInterrupted()
+        // 回到前台：自动更新开启且距上次同步超过间隔时补齐一次（与后台 WorkManager 互斥）
+        lifecycleScope.launch(Dispatchers.IO) {
+            runCatching {
+                val cityRepository = get<CityRepository>()
+                cityRepository.ensureLoaded()
+                cityRepository.checkCatchUp()
+            }.let { }
+        }
     }
 
     private fun handleIntent(intent: Intent?, navigate: Boolean) {

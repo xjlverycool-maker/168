@@ -159,4 +159,5 @@ class DataSourceViewModelTest {
         testScheduler.advanceUntilIdle()
         assertFalse(vm.uiState.value.canAddRule)
     }
+
 }

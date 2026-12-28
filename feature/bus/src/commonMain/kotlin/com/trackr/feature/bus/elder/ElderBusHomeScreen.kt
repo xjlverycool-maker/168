@@ -53,6 +53,8 @@ import com.trackr.feature.bus.citypicker.CityPickerBottomSheet
 import com.trackr.feature.bus.home.BusHomeEvent
 import com.trackr.feature.bus.home.BusHomeMapper
 import com.trackr.feature.bus.home.BusHomeUiState
+import com.trackr.feature.bus.home.BusSideEffect
+import com.trackr.feature.bus.home.BusSideEffectSnackbarHost
 import com.trackr.feature.bus.home.FavoriteRowUi
 import com.trackr.feature.bus.home.StationStatus
 import com.trackr.feature.bus.home.LocationIssue
@@ -62,6 +64,7 @@ import com.trackr.feature.bus.home.TrackingCardUi
 import com.trackr.feature.bus.home.actionEvent
 import com.trackr.feature.bus.home.actionRes
 import com.trackr.feature.bus.home.messageRes
+import com.trackr.feature.bus.home.offlineCacheNote
 import com.trackr.feature.bus.resources.Res as BusRes
 import com.trackr.feature.bus.resources.bus_elder_favorites_empty
 import com.trackr.feature.bus.resources.bus_elder_favorites_title
@@ -88,6 +91,8 @@ import com.trackr.ui.components.elder.ShowTransitCodeButton
 import com.trackr.ui.components.message.HostMessage
 import com.trackr.ui.components.message.UserMessageHost
 import com.trackr.ui.components.transitcode.TransitCodeChooserSheet
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.resources.vectorResource
 
@@ -120,7 +125,8 @@ internal const val ELDER_NEARBY_STOPS = 3
 fun ElderBusHomeScreen(
     state: BusHomeUiState,
     onEvent: (BusHomeEvent) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    sideEffects: Flow<BusSideEffect> = emptyFlow()
 ) {
     // 长辈版没有分组 chips：总是列全部收藏。标准版选过分组时（ViewModel 是同一个）按「全部」重算，不改标准版的选择
     val favorites = remember(state.favoriteRows, state.selectedGroupId, state.favoriteItems, state.favoritesRealtime) {
@@ -140,7 +146,8 @@ fun ElderBusHomeScreen(
                 onSettingsClick = { onEvent(BusHomeEvent.OpenSettings) }
             )
         },
-        bottomBar = { ShowTransitCodeButton(onClick = { onEvent(BusHomeEvent.TransitCodeClicked) }) }
+        bottomBar = { ShowTransitCodeButton(onClick = { onEvent(BusHomeEvent.TransitCodeClicked) }) },
+        snackbarHost = { BusSideEffectSnackbarHost(sideEffects = sideEffects) }
     ) { innerPadding ->
         val dimens = TrackrTheme.dimens
         LazyColumn(
@@ -214,7 +221,8 @@ fun ElderBusHomeScreen(
             onSelectProvince = { onEvent(BusHomeEvent.ProvinceSelected(it)) },
             onSelectCity = { onEvent(BusHomeEvent.CitySelected(it)) },
             onRelocate = { onEvent(BusHomeEvent.RelocateCity) },
-            onDismiss = { onEvent(BusHomeEvent.CloseCityPicker) }
+            onDismiss = { onEvent(BusHomeEvent.CloseCityPicker) },
+            cacheNote = offlineCacheNote(state.citiesFreshness)
         )
     }
 

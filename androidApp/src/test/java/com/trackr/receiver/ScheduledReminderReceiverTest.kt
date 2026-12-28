@@ -174,7 +174,7 @@ class ScheduledReminderReceiverTest {
 
     @Test
     fun testTryStartTracking_whenStarterSucceeds_passesSingleLineTarget() {
-        val reminder = autoStartReminder("auto-3").copy(totalStops = 12, mygolbsCityCode = "350300")
+        val reminder = autoStartReminder("auto-3").copy(totalStops = 12, cityCode = "350300")
         var passed: TrackingTarget? = null
         val started = receiver.tryStartTracking(reminder) { target ->
             passed = target
@@ -191,7 +191,7 @@ class ScheduledReminderReceiverTest {
         assertEquals(5, single.targetOrder)
         assertEquals(12, single.totalStops)
         assertEquals(2, single.alertThresholdStops)
-        assertEquals("350300", single.mygolbsCityCode)
+        assertEquals("350300", single.cityCode)
     }
 
     // ---------------------------------------------------------------- 降级（8e0c41e）

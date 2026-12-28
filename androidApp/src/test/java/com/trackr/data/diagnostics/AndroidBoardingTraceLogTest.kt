@@ -3,6 +3,7 @@ package com.trackr.data.diagnostics
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.core.content.FileProvider
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -33,7 +34,22 @@ class AndroidBoardingTraceLogTest {
     }
 
     private fun TestScope.log(maxBytes: Long = 1_000_000L) = AndroidBoardingTraceLog(
-        context, scope = this, io = StandardTestDispatcher(testScheduler), maxBytes = maxBytes, launchShare = { shared += it }
+        context,
+        scope = this,
+        io = StandardTestDispatcher(testScheduler),
+        maxBytes = maxBytes,
+        launchShare = { shared += it },
+        fileUriFor = { ctx, authority, file ->
+            // androidx FileProvider 以 `rootPath + '/'` 比较 canonical path；Windows 主机上路径含反斜杠，
+            // Robolectric 里必然抛 IllegalArgumentException，此时按 update_paths.xml 的 diagnostics/ 根模拟映射。
+            if (System.getProperty("os.name").orEmpty().startsWith("Windows", ignoreCase = true)) {
+                assertEquals("${ctx.packageName}.fileprovider", authority)
+                assertEquals(File(ctx.cacheDir, "diagnostics"), file.parentFile)
+                Uri.parse("content://$authority/diagnostics/${file.name}")
+            } else {
+                FileProvider.getUriForFile(ctx, authority, file)
+            }
+        }
     )
 
     @Test

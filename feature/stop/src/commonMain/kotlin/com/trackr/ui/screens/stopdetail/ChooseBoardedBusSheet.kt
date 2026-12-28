@@ -27,7 +27,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.trackr.feature.stop.resources.Res as StopRes
 import com.trackr.feature.stop.resources.stop_choose_title
 import com.trackr.feature.stop.resources.stop_not_yet
-import com.trackr.ui.icons.TrackrIcons
+import com.trackr.core.designsystem.icon.TrackrIcons
 import org.jetbrains.compose.resources.stringResource
 
 /**

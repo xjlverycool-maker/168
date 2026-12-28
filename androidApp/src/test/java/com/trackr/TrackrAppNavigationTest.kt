@@ -201,13 +201,15 @@ class TrackrAppNavigationTest {
         composeTestRule.waitForIdle()
         assertFalse("切到「我的」后首页停轮询", homeViewModel.isPollingActive)
 
-        val callsBefore = realtime.nearbyStopsCalls.size
+        val callsBefore = realtime.favoritesRealtimeCalls
+        val nearbyBefore = realtime.nearbyStopsCalls.size
         now += 16_000L
         clickTab("公交")
         composeTestRule.waitForIdle()
 
         assertTrue("回到首页恢复轮询", homeViewModel.isPollingActive)
-        assertEquals("离上次刷新超过一个周期（3 秒）：立即补刷一次", callsBefore + 1, realtime.nearbyStopsCalls.size)
+        assertEquals("离上次刷新超过一个周期（3 秒）：立即补刷一次收藏实时", callsBefore + 1, realtime.favoritesRealtimeCalls)
+        assertEquals("3 秒实时轮询不携带坐标：不补查附近站", nearbyBefore, realtime.nearbyStopsCalls.size)
     }
 
     @Test
@@ -217,12 +219,14 @@ class TrackrAppNavigationTest {
         composeTestRule.waitForIdle()
         assertFalse("进搜索页（首页栈上的子页）后首页停轮询", homeViewModel.isPollingActive)
 
-        val callsBefore = realtime.nearbyStopsCalls.size
+        val callsBefore = realtime.favoritesRealtimeCalls
+        val nearbyBefore = realtime.nearbyStopsCalls.size
         now += 1_000L
         pressBack()
 
         assertTrue("返回首页恢复轮询", homeViewModel.isPollingActive)
-        assertEquals("不到 3 秒：不补刷", callsBefore, realtime.nearbyStopsCalls.size)
+        assertEquals("不到 3 秒：不补刷收藏实时", callsBefore, realtime.favoritesRealtimeCalls)
+        assertEquals("附近站不随实时轮询发送", nearbyBefore, realtime.nearbyStopsCalls.size)
     }
 
     @Test

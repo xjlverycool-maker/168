@@ -24,7 +24,7 @@ import kotlinx.coroutines.launch
 
 data class SearchUiState(
     /** 已选城市（搜索框提示文字、结果里的城市 id） */
-    val currentCity: TransitCity = TransitCity(cityId = "", cityName = "上海", pinyin = "shanghai", supportSubway = true, isHot = true, mygolbsCityCode = "310100", province = "直辖市"),
+    val currentCity: TransitCity = TransitCity(cityId = "", cityName = "上海", pinyin = "shanghai", supportSubway = true, isHot = true, cityCode = "310100", province = "直辖市"),
     /**
      * 最近一次 [SearchViewModel.updateSearchQuery] 收到的词，供「记进最近搜过」「切换数据源后重搜」用。
      *
@@ -34,7 +34,9 @@ data class SearchUiState(
     val searchQuery: String = "",
     val searchResult: TransitSearchResult? = null,
     val isSearching: Boolean = false,
-    val searchHistory: List<String> = emptyList()
+    val searchHistory: List<String> = emptyList(),
+    /** 是否已配置数据来源；false 时展示空状态引导卡片 */
+    val isSourceConfigured: Boolean = true
 )
 
 /**
@@ -54,7 +56,12 @@ class SearchViewModel(
     private val savedStateHandle: SavedStateHandle = SavedStateHandle()
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(SearchUiState(currentCity = settings.selectedCity.value))
+    private val _uiState = MutableStateFlow(
+        SearchUiState(
+            currentCity = settings.selectedCity.value,
+            isSourceConfigured = settings.customSource.value.isConfigured,
+        )
+    )
     val uiState: StateFlow<SearchUiState> = _uiState.asStateFlow()
 
     /** 输入框的 Compose 快照状态。单独保存一份，避免中文输入法组字期间 StateFlow 快照回写导致丢字。 */
@@ -92,6 +99,7 @@ class SearchViewModel(
             settings.customSource.collect { source ->
                 if (source == lastSource) return@collect
                 lastSource = source
+                _uiState.update { it.copy(isSourceConfigured = source.isConfigured) }
                 val currentQuery = _uiState.value.searchQuery
                 if (currentQuery.isNotBlank()) {
                     updateSearchQuery(currentQuery)

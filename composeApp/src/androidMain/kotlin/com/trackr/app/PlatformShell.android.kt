@@ -10,20 +10,16 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.AltRoute
-import androidx.compose.material.icons.filled.DirectionsBus
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -32,13 +28,18 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.dropUnlessResumed
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
+import com.trackr.core.data.repository.InMemoryLocationPrivacyRepository
+import com.trackr.core.data.repository.LocationPrivacyRepository
 import com.trackr.core.navigation.Navigator
+import com.trackr.ui.components.LocationConsentDialog
+import com.trackr.core.designsystem.icon.TrackrIcons
 import com.trackr.core.designsystem.theme.TrackrTheme
 import com.trackr.core.navigation.ScreenKey
 import com.trackr.ui.navigation.LocalAppViewModelStoreOwner
 import com.trackr.ui.navigation.dropUnlessResumed
 import com.trackr.feature.bus.home.BusHomeViewModel
 import com.trackr.ui.screens.routeplan.ProvideAmapMapSession
+import kotlinx.coroutines.launch
 import org.koin.compose.viewmodel.koinViewModel
 
 /**
@@ -65,37 +66,51 @@ internal actual fun PlatformHost(enabled: Boolean, content: @Composable () -> Un
 }
 
 @Composable
-internal actual fun bottomTabIcon(key: ScreenKey): ImageVector = when (key) {
-    ScreenKey.Home -> Icons.Default.DirectionsBus
-    ScreenKey.RoutePlan -> Icons.AutoMirrored.Filled.AltRoute
-    ScreenKey.More -> Icons.Default.Person
+internal actual fun bottomTabIcon(key: ScreenKey, selected: Boolean): ImageVector = when (key) {
+    ScreenKey.Home -> if (selected) TrackrIcons.DirectionsBusFilled else TrackrIcons.DirectionsBus
+    ScreenKey.RoutePlan -> if (selected) TrackrIcons.AltRouteFilled else TrackrIcons.AltRoute
+    ScreenKey.Discover -> if (selected) TrackrIcons.ExploreFilled else TrackrIcons.ExploreOutlined
+    ScreenKey.More -> if (selected) TrackrIcons.PersonFilled else TrackrIcons.Person
     else -> error("$key 不是顶层页签")
 }
 
 /**
- * 申请定位与通知权限（原 MainActivity 里那段，原样搬来）。
- * 说明对话框和系统权限弹窗都关掉后才组合 [afterOnboarding]（字号提示放这里，不和它们叠在一起）。
+ * 权限引导：首次进入必须先展示第三方定位明示告知（[LocationConsentDialog]），
+ * 用户同意后才申请系统定位权限并激活自动定位；拒绝则只落 OFF、不申请定位权限。
  */
 @Composable
 internal actual fun PermissionOnboarding(afterOnboarding: @Composable () -> Unit) {
     // 首页 ViewModel 是 Activity 级的，和首页拿到的是同一个实例
     val homeViewModel: BusHomeViewModel = koinViewModel(viewModelStoreOwner = LocalAppViewModelStoreOwner.current)
+    val privacyRepository: LocationPrivacyRepository = org.koin.compose.koinInject()
     LocationPermissionOnboarding(
         onLocationGranted = homeViewModel::refreshLocationAndNearby,
-        afterOnboarding = afterOnboarding
+        afterOnboarding = afterOnboarding,
+        privacyRepository = privacyRepository,
     )
 }
 
-/** [PermissionOnboarding] 去掉 ViewModel 的部分（测试直接用） */
+/** [PermissionOnboarding] 去掉 ViewModel / Koin 的部分（测试直接传内存仓库） */
 @Composable
 internal fun LocationPermissionOnboarding(
     onLocationGranted: () -> Unit,
-    afterOnboarding: @Composable () -> Unit
+    afterOnboarding: @Composable () -> Unit,
+    privacyRepository: LocationPrivacyRepository? = null,
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val fallbackRepository = remember { InMemoryLocationPrivacyRepository() }
+    val repository = privacyRepository ?: fallbackRepository
+    val privacyState by repository.state.collectAsState()
 
     // 已经发出、还没回来的系统权限申请：系统弹窗盖在上面，后面的对话框先不弹
     var awaitingPermissionResult by rememberSaveable { mutableStateOf(false) }
+    // 正在把同意 / 拒绝写入 DataStore：写盘完成前不要弹后续提示
+    var consentWriteInFlight by remember { mutableStateOf(false) }
+    // 下面的 LaunchedEffect 跑完（且隐私状态已从 DataStore 读出）前还不知道要不要弹告知：先别组合后面的内容，免得闪一帧
+    var checked by remember { mutableStateOf(false) }
+    var showConsentDialog by rememberSaveable { mutableStateOf(false) }
+
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) { grants ->
@@ -107,88 +122,82 @@ internal fun LocationPermissionOnboarding(
         }
     }
     val requestPermissions: (Array<String>) -> Unit = { permissions ->
-        awaitingPermissionResult = true
-        permissionLauncher.launch(permissions)
+        if (permissions.isNotEmpty()) {
+            awaitingPermissionResult = true
+            permissionLauncher.launch(permissions)
+        }
     }
-
-    var showLocationDisclosureDialog by rememberSaveable { mutableStateOf(false) }
-    // 下面的 LaunchedEffect 跑完前还不知道要不要弹说明：先别组合后面的对话框，免得闪一帧
-    var checked by remember { mutableStateOf(false) }
 
     val needsLocation = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED &&
         ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED
     val needsNotification = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
         ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
 
-    LaunchedEffect(Unit) {
-        if (needsLocation) {
-            showLocationDisclosureDialog = true
-        } else if (needsNotification) {
-            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS))
-        }
-        checked = true
+    fun requestLocationAndNotification() {
+        val needed = mutableListOf(
+            Manifest.permission.ACCESS_FINE_LOCATION,
+            Manifest.permission.ACCESS_COARSE_LOCATION
+        )
+        if (needsNotification) needed.add(Manifest.permission.POST_NOTIFICATIONS)
+        requestPermissions(needed.toTypedArray())
     }
 
-    if (showLocationDisclosureDialog) {
-        AlertDialog(
-            onDismissRequest = {
-                showLocationDisclosureDialog = false
-                if (needsNotification) {
-                    requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS))
-                }
-            },
-            icon = {
-                Icon(
-                    imageVector = Icons.Default.DirectionsBus,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary
-                )
-            },
-            title = {
-                Text(
-                    text = "位置信息权限说明",
-                    style = MaterialTheme.typography.titleMedium
-                )
-            },
-            text = {
-                Text(
-                    text = "为了向您展示附近的公交站点、候车站距离以及途经线路的实时到站动态，追客需要在您使用应用期间获取设备的大致或精准位置信息。\n\n我们承诺：位置信息仅在本地用于附近公交站点匹配，不会用于追踪个人身份或与任何第三方共享。",
-                    style = MaterialTheme.typography.bodyMedium
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showLocationDisclosureDialog = false
-                        val needed = mutableListOf(
-                            Manifest.permission.ACCESS_FINE_LOCATION,
-                            Manifest.permission.ACCESS_COARSE_LOCATION
-                        )
-                        if (needsNotification) {
-                            needed.add(Manifest.permission.POST_NOTIFICATIONS)
-                        }
-                        requestPermissions(needed.toTypedArray())
-                    }
-                ) {
-                    Text("同意并授权")
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = {
-                        showLocationDisclosureDialog = false
-                        if (needsNotification) {
-                            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS))
-                        }
-                    }
-                ) {
-                    Text("暂不授权")
-                }
+    fun requestNotificationOnly() {
+        if (needsNotification) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS))
+    }
+
+    LaunchedEffect(privacyState.isLoaded, privacyState.consent, privacyState.consentVersion) {
+        if (checked || !privacyState.isLoaded) return@LaunchedEffect
+        checked = true
+        when {
+            // 从未告知，或同意书版本升级：必须重新明示告知
+            privacyState.consent == null || privacyState.needsConsentRenewal -> {
+                showConsentDialog = true
             }
+            privacyState.consent == true -> {
+                // 已同意：缺系统定位权限就去申请；已授权过则只需要补通知权限
+                if (needsLocation) requestLocationAndNotification() else requestNotificationOnly()
+            }
+            else -> {
+                // 曾拒绝：不申请定位权限，仅按需申请通知权限
+                requestNotificationOnly()
+            }
+        }
+    }
+
+    if (showConsentDialog) {
+        LocationConsentDialog(
+            onAgree = {
+                if (!consentWriteInFlight) {
+                    consentWriteInFlight = true
+                    showConsentDialog = false
+                    scope.launch {
+                        repository.setConsent(true)
+                        consentWriteInFlight = false
+                        if (needsLocation) {
+                            requestLocationAndNotification()
+                        } else {
+                            requestNotificationOnly()
+                            onLocationGranted()
+                        }
+                    }
+                }
+            },
+            onDecline = {
+                if (!consentWriteInFlight) {
+                    consentWriteInFlight = true
+                    showConsentDialog = false
+                    scope.launch {
+                        repository.setConsent(false)
+                        consentWriteInFlight = false
+                        requestNotificationOnly()
+                    }
+                }
+            },
         )
     }
 
-    if (checked && !showLocationDisclosureDialog && !awaitingPermissionResult) {
+    if (checked && !showConsentDialog && !awaitingPermissionResult && !consentWriteInFlight) {
         afterOnboarding()
     }
 }

@@ -1,6 +1,8 @@
 package com.trackr.ui.screens.me
 
 import com.trackr.core.domain.platform.BoardingTraceLog
+import com.trackr.core.domain.platform.DeviceInfo
+import com.trackr.core.domain.platform.DeviceInfoProvider
 import com.trackr.core.domain.platform.LocationSource
 import com.trackr.core.model.CustomSourceConfig
 import com.trackr.core.model.CustomSourceMode
@@ -59,7 +61,8 @@ class MeViewModelTest {
         versionName: String? = "0.0.3",
         boardingTrace: BoardingTraceLog? = null,
         locationSource: LocationSource? = null,
-        switcher: DataSourceSwitcher? = null
+        switcher: DataSourceSwitcher? = null,
+        deviceInfoProvider: DeviceInfoProvider? = null
     ) = MeViewModel(
         settings = settings,
         reminderRepository = reminders,
@@ -69,7 +72,8 @@ class MeViewModelTest {
         versionName = versionName,
         boardingTrace = boardingTrace,
         locationSource = locationSource,
-        switcher = switcher
+        switcher = switcher,
+        deviceInfoProvider = deviceInfoProvider
     )
 
     /** 假的判定记录：[shareResult] 是分享面板开没开成 */
@@ -80,6 +84,19 @@ class MeViewModelTest {
             shares++
             return shareResult
         }
+    }
+
+    @Test
+    fun aboutDeviceRow_onlyWhenPlatformProvidesDeviceInfo() = runTest(main.dispatcher) {
+        // 平台没有本机信息采集能力（iOS）：不显示「关于本机」
+        assertFalse(createViewModel().uiState.value.canShowAboutDevice)
+
+        val viewModel = createViewModel(
+            deviceInfoProvider = object : DeviceInfoProvider {
+                override suspend fun collect(): DeviceInfo = DeviceInfo()
+            }
+        )
+        assertTrue(viewModel.uiState.value.canShowAboutDevice)
     }
 
     @Test
@@ -120,7 +137,7 @@ class MeViewModelTest {
         assertTrue(state.showOnLockScreen)
         // 首页「乘车码」按钮默认显示
         assertTrue(state.showTransitCodeButton)
-        assertEquals("没填，不显示「路线」页", state.amapKeyStatus)
+        assertEquals("没填：可用站名规划路线，不显示地图", state.amapKeyStatus)
         assertEquals("0.0.3", state.versionName)
         // 没存过界面模式 = 标准版，开关关着
         assertFalse(state.elderMode)
@@ -228,12 +245,21 @@ class MeViewModelTest {
         settings.setCustomSource(ruleConfig)
         testScheduler.advanceUntilIdle()
         assertEquals("规则：示例开放公交", customSourceLabel(viewModel.uiState.value.customSource))
-        // 认不出的自定义规则仍走原来的文字行，不硬塞进胶囊
-        assertTrue(sourceChoices(viewModel.uiState.value.customSource).isEmpty())
+        // 「我的」行右侧只显示数据源名称本身（不带「规则：」前缀）
+        assertEquals("示例开放公交", activeSourceDisplayName(viewModel.uiState.value.customSource))
+        assertEquals("示例开放公交", activeSourceDisplayName(ruleConfig))
+        // 每份已配置的本地规则在底部弹窗里有一行，带名称、域名与 schema 徽标
+        val choices = sourceChoices(viewModel.uiState.value.customSource)
+        assertEquals(listOf("示例开放公交"), choices.map { it.label })
+        assertTrue(choices.single().active)
+        assertEquals("api.example.org", choices.single().hosts)
+        assertEquals("v1", choices.single().badge)
+        assertEquals("v2", ruleSchemaBadge("""{"schemaVersion": 2, "name": "x"}"""))
+        assertEquals(null, ruleSchemaBadge("{}"))
     }
 
     @Test
-    fun dataSource_capsuleShowsShortNamesAndSwitchesRule() = runTest(main.dispatcher) {
+    fun dataSource_capsuleShowsRuleNamesAndSwitchesRule() = runTest(main.dispatcher) {
         fun rule(name: String, digest: String) = SavedRule(
             ruleJson = """{"schemaVersion":1}""",
             ruleName = name,
@@ -241,29 +267,34 @@ class MeViewModelTest {
             approvedHostsCsv = "api.example.org",
             token = ""
         )
-        val chelaile = rule("车来了 H5（玉林 · 西安）", "chelaile")
-        val mygolbs = rule("掌上公交（玉林）", "mygolbs")
+        val first = rule("规则甲 H5（玉林 · 西安）", "digest-a")
+        val second = rule("规则乙（玉林）", "digest-b")
         val config = CustomSourceConfig(
             mode = CustomSourceMode.LOCAL_RULE,
-            ruleJson = chelaile.ruleJson,
-            ruleName = chelaile.ruleName,
-            ruleDigest = chelaile.ruleDigest,
-            approvedHostsCsv = chelaile.approvedHostsCsv,
+            ruleJson = first.ruleJson,
+            ruleName = first.ruleName,
+            ruleDigest = first.ruleDigest,
+            approvedHostsCsv = first.approvedHostsCsv,
             privacyConfirmed = true,
-            savedRules = listOf(chelaile, mygolbs)
+            savedRules = listOf(first, second)
         )
         settings.setCustomSource(config)
 
         val viewModel = createViewModel(switcher = DataSourceSwitcher(settings, notices))
         testScheduler.advanceUntilIdle()
-        assertEquals(listOf("车来了", "掌上公交"), sourceChoices(config).map { it.label })
-        assertTrue(sourceChoices(config).first { it.label == "车来了" }.active)
+        assertEquals(listOf("规则甲 H5（玉林 · 西安）", "规则乙（玉林）"), sourceChoices(config).map { it.label })
+        assertTrue(sourceChoices(config).first { it.digest == "digest-a" }.active)
 
-        viewModel.onEvent(MeEvent.UseDataSourceRule(mygolbs.ruleDigest))
+        assertTrue(sourceChoices(viewModel.uiState.value.customSource).first { it.digest == "digest-a" }.active)
+
+        viewModel.onEvent(MeEvent.UseDataSourceRule(second.ruleDigest))
         testScheduler.advanceUntilIdle()
-        assertEquals(mygolbs.ruleDigest, settings.customSource.value.ruleDigest)
-        assertTrue(sourceChoices(settings.customSource.value).first { it.label == "掌上公交" }.active)
-        assertEquals(listOf("已切换到「掌上公交（玉林）」"), viewModel.uiState.value.userMessages.map { it.text })
+        assertEquals(second.ruleDigest, settings.customSource.value.ruleDigest)
+        assertTrue(sourceChoices(settings.customSource.value).first { it.label == "规则乙（玉林）" }.active)
+        // 页面状态必须跟着仓库走，否则胶囊高亮会一直停在旧数据源
+        assertEquals(second.ruleDigest, viewModel.uiState.value.customSource.ruleDigest)
+        assertTrue(sourceChoices(viewModel.uiState.value.customSource).first { it.label == "规则乙（玉林）" }.active)
+        assertEquals(listOf("已切换到「规则乙（玉林）」"), viewModel.uiState.value.userMessages.map { it.text })
     }
 
     @Test
@@ -475,7 +506,7 @@ class MeViewModelTest {
 
     @Test
     fun amapKeyStatusText_coversThreeStates() {
-        assertEquals("没填，不显示「路线」页", amapKeyStatusText(hasMapKey = false, canShowMap = false))
+        assertEquals("没填：可用站名规划路线，不显示地图", amapKeyStatusText(hasMapKey = false, canShowMap = false))
         assertEquals("只有 Web 服务 Key：能算路线，不显示地图", amapKeyStatusText(hasMapKey = true, canShowMap = false))
         assertEquals("已填，路线页显示地图", amapKeyStatusText(hasMapKey = true, canShowMap = true))
     }

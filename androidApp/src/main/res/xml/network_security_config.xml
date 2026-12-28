@@ -11,13 +11,9 @@
   tsapi / mpsapi.amap.com，以及定位用的星历 gnss-eph.oss-cn-hangzhou.aliyuncs.com。
   所以只对这几处放开明文，其余一律 https。
 
-  用户自行接入的数据源服务（「我的 → 数据源」）同样必须是 https。
-
-  车来了公告「查看原文」是 WebView 直接加载线上 https 页面，但运营正文里的线路图仍是
-  http://image.chelaile.net.cn/...（图床、尾部 GIF 都在 chelaile.net.cn 子域下）。
-  原网页 HTML 不会自动升级协议，WebView 也不会：不放开明文的话图片会被拦成
-  "The image could not be loaded."。这里只对 chelaile.net.cn 及其子域放开明文，
-  与 WebView 的 MIXED_CONTENT_ALWAYS_ALLOW 配套；原生解析路径仍把图片统一升为 https。
+  用户自行接入的数据源服务（「我的 → 数据源」）与本地规则同样必须是 https；
+  公告 WebView 的正文图片若写成 http，由 WebView 的混合内容策略在页面内单独处理，
+  不再为任何第三方域名或 IP 放开全局明文例外。
 -->
 <network-security-config>
     <base-config cleartextTrafficPermitted="false" />
@@ -25,6 +21,5 @@
         <domain includeSubdomains="true">amap.com</domain>
         <domain includeSubdomains="true">autonavi.com</domain>
         <domain includeSubdomains="false">gnss-eph.oss-cn-hangzhou.aliyuncs.com</domain>
-        <domain includeSubdomains="true">chelaile.net.cn</domain>
     </domain-config>
 </network-security-config>

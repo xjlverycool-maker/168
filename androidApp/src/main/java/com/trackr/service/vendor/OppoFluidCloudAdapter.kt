@@ -2,9 +2,16 @@ package com.trackr.service.vendor
 
 import android.content.Context
 import android.content.Intent
-import android.os.Build
 import android.util.Log
+import com.trackr.platform.device.DeviceCompatCenter
+import com.trackr.platform.device.DeviceOsFamily
 
+/**
+ * OPPO 系（ColorOS / realme UI）流体云适配器。
+ *
+ * 厂商系统识别走 DeviceCompat 的 `DeviceOs`：仅凭品牌是 OPPO / 一加 / 真我并不能说明
+ * 当前运行的是 ColorOS（刷原生或其他 ROM 时没有流体云入口）。
+ */
 object OppoFluidCloudAdapter {
 
     private const val TAG = "OppoFluidCloud"
@@ -14,17 +21,12 @@ object OppoFluidCloudAdapter {
     const val ACTION_FLUID_CLOUD_SETTINGS_CLASS =
         "com.oplus.notificationmanager.fluidseedingsettings.activity.FluidSeedingSettingMainActivity"
 
-    private val COLOR_OS_BRANDS = listOf("oppo", "oneplus", "realme")
+    private val COLOR_OS_NAMES = setOf("ColorOS", "realmeUI")
 
-    fun isColorOs(
-        brand: String = Build.BRAND,
-        manufacturer: String = Build.MANUFACTURER
-    ): Boolean {
-        val brandLower = brand.lowercase()
-        val manufacturerLower = manufacturer.lowercase()
-        return COLOR_OS_BRANDS.any { brandLower.contains(it) } ||
-                COLOR_OS_BRANDS.any { manufacturerLower.contains(it) }
-    }
+    /** 当前设备是否运行 ColorOS / realme UI（经 DeviceCompat 按系统属性识别） */
+    fun isColorOs(): Boolean = isColorOs(DeviceCompatCenter.currentOsName())
+
+    internal fun isColorOs(osName: String): Boolean = osName in COLOR_OS_NAMES
 
     fun isFluidCloudSupported(): Boolean = LiveUpdatePromotion.isPromotionSupported()
 

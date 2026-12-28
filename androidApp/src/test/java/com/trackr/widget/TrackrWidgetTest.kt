@@ -35,7 +35,7 @@ class TrackrWidgetTest {
 
     private fun favorite(
         source: DataSourceType = DataSourceType.CUSTOM,
-        mygolbsCityCode: String = "",
+        cityCode: String = "",
         targetOrder: Int = 5
     ) = FavoriteStationLine(
         id = "034_line-1_$targetOrder",
@@ -49,7 +49,7 @@ class TrackrWidgetTest {
         targetStopName = "人民广场",
         targetOrder = targetOrder,
         source = source,
-        mygolbsCityCode = mygolbsCityCode
+        cityCode = cityCode
     )
 
     private fun detail(vararg buses: LiveBus) = BusLineDetail(
@@ -127,16 +127,16 @@ class TrackrWidgetTest {
     }
 
     @Test
-    fun mygolbsFavorite_passesCityCodeAndGetsData() = runTest {
+    fun favorite_passesCityCodeAndGetsData() = runTest {
         val realtime = RecordingRealtime().apply {
             respond(Result.success(detail(LiveBus(busId = "b1", plateOrFleetNo = "沪A1", order = 3, segmentProgress = 0.5f))))
         }
         val published = mutableListOf<BusStopWidgetEta>()
 
-        updater(favorite(source = DataSourceType.CUSTOM, mygolbsCityCode = "3100"), realtime)
+        updater(favorite(source = DataSourceType.CUSTOM, cityCode = "3100"), realtime)
             .refresh(listOf(1)) { _, eta -> published += eta }
 
-        assertEquals("3100", realtime.cities.single().mygolbsCityCode)
+        assertEquals("3100", realtime.cities.single().cityCode)
         assertEquals(listOf("mg:line-1"), realtime.calls)
         val result = published.last()
         assertTrue(result.etaText != BusStopWidgetUpdater.ETA_TIMEOUT && result.etaText != BusStopWidgetUpdater.ETA_LOADING)
@@ -149,7 +149,7 @@ class TrackrWidgetTest {
 
         updater(favorite(), realtime).refresh(listOf(1)) { _, _ -> }
 
-        assertEquals(null, realtime.cities.single().mygolbsCityCode)
+        assertEquals(null, realtime.cities.single().cityCode)
     }
 
     @Test

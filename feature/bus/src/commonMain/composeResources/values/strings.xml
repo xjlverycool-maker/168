@@ -13,6 +13,7 @@
     <string name="bus_city_selected_name">已选: %1$s</string>
     <string name="bus_city_province_count">%1$s · 共 %2$s 城</string>
     <string name="bus_home_switch_city">换城市</string>
+    <string name="bus_city_switched">城市已切换为%1$s</string>
     <string name="bus_home_settings">设置</string>
     <string name="bus_home_search_hint">搜线路、车站</string>
     <!-- 天气（标题旁小字）/ 公告（横幅 + 弹层） -->
@@ -46,6 +47,12 @@
     <string name="bus_city_lines_title">本城线路</string>
     <string name="bus_city_lines_count">共 %1$s 条</string>
     <string name="bus_city_lines_empty">这座城市的线路暂时取不到，可能服务器不在线</string>
+    <!-- 离线缓存标注（静态数据 SWR）：数据来自本地缓存时显示在「本城线路」与城市选择器上 -->
+    <string name="bus_cache_note_offline">离线缓存 · 更新于 %1$s</string>
+    <string name="bus_cache_ago_just_now">刚刚</string>
+    <string name="bus_cache_ago_minutes">%1$d 分钟前</string>
+    <string name="bus_cache_ago_hours">%1$d 小时前</string>
+    <string name="bus_cache_ago_days">%1$d 天前</string>
     <string name="bus_nearby_stop_detail">站点详情</string>
     <!-- 长辈版首页（第 32 步） -->
     <string name="bus_elder_search_hint">找线路、车站</string>

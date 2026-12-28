@@ -38,7 +38,7 @@ private val legacyJson = Json {
 private inline fun <reified T> decodeOrEmpty(raw: String?): List<T> {
     if (raw.isNullOrBlank()) return emptyList()
     return try {
-        legacyJson.decodeFromString<List<T>>(raw)
+        legacyJson.decodeFromString<List<T>>(com.trackr.core.model.normalizeLegacyCityCodeJson(raw))
     } catch (_: Exception) {
         emptyList()
     }
@@ -218,7 +218,7 @@ class SharedPrefsRouteGroupStore(private val prefs: SharedPreferences) {
         val rawJson = prefs.getString(KEY_GROUPS_JSON, null)
         if (rawJson.isNullOrBlank()) return null
         return try {
-            legacyJson.decodeFromString<List<TransitGroup>>(rawJson)
+            legacyJson.decodeFromString<List<TransitGroup>>(com.trackr.core.model.normalizeLegacyCityCodeJson(rawJson))
         } catch (e: Exception) {
             // 解析失败时先备份原始数据，避免下次写入无声覆盖
             Log.e(TAG, "Failed to parse groups json, backing up raw data", e)
@@ -394,7 +394,7 @@ class SharedPrefsReminderStore(private val prefs: SharedPreferences) : ReminderS
     override suspend fun load(): List<ScheduledReminder> {
         val rawJson = prefs.getString(KEY_REMINDERS_JSON, null) ?: return emptyList()
         return try {
-            legacyJson.decodeFromString<List<ScheduledReminder>>(rawJson)
+            legacyJson.decodeFromString<List<ScheduledReminder>>(com.trackr.core.model.normalizeLegacyCityCodeJson(rawJson))
         } catch (e: Exception) {
             // 解析失败时先备份原始数据，避免下次写入无声覆盖
             Log.e(TAG, "Failed to parse reminders json, backing up raw data", e)

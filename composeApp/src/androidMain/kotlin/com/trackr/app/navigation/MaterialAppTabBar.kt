@@ -24,7 +24,7 @@ internal class MaterialAppTabBar : AppTabBar {
                 NavigationBarItem(
                     selected = selected == key,
                     onClick = dropUnlessResumed { onSelect(key) },
-                    icon = { Icon(bottomTabIcon(key), contentDescription = label) },
+                    icon = { Icon(bottomTabIcon(key, selected == key), contentDescription = label) },
                     label = { Text(label) },
                 )
             }

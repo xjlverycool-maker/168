@@ -1,24 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 13+ 主题图标（Themed Icons）单色层：系统只取 alpha 作为蒙版并上色。
+     轮廓与新版前景完全对齐：超椭圆底托（低透明度）+ 镂空挡风玻璃的公交剪影 + 追踪脉冲徽章。 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
-    android:viewportWidth="1024"
-    android:viewportHeight="1024">
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- 超椭圆微光底托（16% 透明纯白，保留层次） -->
     <path
-        android:strokeColor="#000000"
-        android:strokeAlpha="0.3"
-        android:strokeWidth="26.4"
-        android:strokeLineCap="round"
-        android:pathData="M 365.0,630.5 L 377.1,605.7 M 387.2,586.6 L 401.0,562.7 M 412.4,544.4 L 428.0,521.6 M 441.0,504.3 L 458.5,483.0 M 473.0,467.0 L 492.6,447.5 M 508.6,433.1 L 530.1,415.8 M 547.6,403.2 L 570.9,388.3 M 589.7,377.7 L 614.5,365.6 M 634.4,357.2 L 660.4,347.8 M 681.1,341.6 L 707.9,335.0 M 729.0,330.8 L 731.0,330.5" />
+        android:fillColor="#29FFFFFF"
+        android:pathData="M37,25h34c6.63,0 12,5.37 12,12v34c0,6.63 -5.37,12 -12,12H37c-6.63,0 -12,-5.37 -12,-12V37C25,30.37 30.37,25 37,25z" />
+
+    <!-- 公交车身剪影 + 挡风玻璃镂空（evenOdd 负空间） -->
     <path
-        android:fillColor="#000000"
-        android:pathData="M 365.0,545.3 a 85.2,85.2 0 1,0 0,170.4 a 85.2,85.2 0 1,0 0,-170.4" />
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M42,32h24c3.87,0 7,3.13 7,7v26c0,2.76 -2.24,5 -5,5v2.5c0,1.38 -1.12,2.5 -2.5,2.5h-1c-1.38,0 -2.5,-1.12 -2.5,-2.5V70H46v2.5c0,1.38 -1.12,2.5 -2.5,2.5h-1c-1.38,0 -2.5,-1.12 -2.5,-2.5V70c-2.76,0 -5,-2.24 -5,-5V39C35,35.13 38.13,32 42,32z M41.5,39.5h25c1.38,0 2.5,1.12 2.5,2.5v11.5c0,1.38 -1.12,2.5 -2.5,2.5h-25c-1.38,0 -2.5,-1.12 -2.5,-2.5V42C39,40.62 40.12,39.5 41.5,39.5z" />
+
+    <!-- 右下角实时追踪脉冲徽章：外环（evenOdd 镂空）+ 中心定位点 -->
     <path
-        android:fillColor="#000000"
-        android:pathData="M 467.0,418.7 a 64.8,64.8 0 1,0 0,129.6 a 64.8,64.8 0 1,0 0,-129.6" />
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M71,69m-8.5,0a8.5,8.5 0,1 1,17 0a8.5,8.5 0,1 1,-17 0 M71,69m-6,0a6,6 0,1 1,12 0a6,6 0,1 1,-12 0" />
     <path
-        android:fillColor="#000000"
-        android:pathData="M 578.0,341.3 a 49.2,49.2 0 1,0 0,98.4 a 49.2,49.2 0 1,0 0,-98.4" />
-    <path
-        android:fillColor="#000000"
-        android:pathData="M 680.0,308.3 a 37.2,37.2 0 1,0 0,74.4 a 37.2,37.2 0 1,0 0,-74.4" />
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M71,69m-2.4,0a2.4,2.4 0,1 1,4.8 0a2.4,2.4 0,1 1,-4.8 0" />
 </vector>

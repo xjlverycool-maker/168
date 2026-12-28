@@ -20,7 +20,7 @@ class PosterLayoutTest {
         relatedLines: List<String> = emptyList(),
         sections: List<NoticeSection> = emptyList()
     ) = NoticeArticle(
-        url = "https://www.chelaile.net.cn/nt4web/202612/483d7e6926b2432fbec72f1e13b0063a.html",
+        url = "https://notice.example.org/news/483d7e69.html",
         title = title,
         relatedLines = relatedLines,
         sections = sections

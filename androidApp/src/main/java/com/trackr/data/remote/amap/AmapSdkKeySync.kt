@@ -33,7 +33,7 @@ class AmapSdkKeySync(
                 .drop(1)
                 .collect { key ->
                     if (amapKeys.privacyConsent.value == true) {
-                        runCatching { applier.apply(key) }
+                        runCatching { applier.apply(key) }.let { }
                     }
                 }
         }

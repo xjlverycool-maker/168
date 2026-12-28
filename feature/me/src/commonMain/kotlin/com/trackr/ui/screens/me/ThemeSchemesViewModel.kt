@@ -21,6 +21,8 @@ data class ThemeSchemesUiState(
     val pasteText: String = "",
     val notice: String? = null,
     val noticeIsError: Boolean = false,
+    /** 主题解码成功并保存/切换后递增的一次性庆祝事件 ID（0 表示本次还没成功导入过） */
+    val themeImportCelebrationId: Long = 0L,
 )
 
 sealed interface ThemeSchemesEvent {
@@ -58,6 +60,7 @@ class ThemeSchemesViewModel(private val settings: SettingsRepository) : ViewMode
         val pasteText: String = "",
         val notice: String? = null,
         val noticeIsError: Boolean = false,
+        val celebrationId: Long = 0L,
     )
 
     private val local = MutableStateFlow(Local())
@@ -98,6 +101,7 @@ class ThemeSchemesViewModel(private val settings: SettingsRepository) : ViewMode
         pasteText = local.pasteText,
         notice = local.notice,
         noticeIsError = local.noticeIsError,
+        themeImportCelebrationId = local.celebrationId,
     )
 
     private fun importScheme(colors: ThemeColors, text: String, displayName: String?) {
@@ -106,23 +110,29 @@ class ThemeSchemesViewModel(private val settings: SettingsRepository) : ViewMode
             local.update { it.copy(pasteOpen = false, notice = error.message ?: "导入失败", noticeIsError = true) }
             return
         }
-        saveAndActivate(colors, parsed)
+        if (saveAndActivate(colors, parsed)) {
+            local.update { it.copy(celebrationId = it.celebrationId + 1) }
+        }
     }
 
-    /** 导入 / 内置主题共用：已保存过的同款直接启用，没存过的入库并启用 */
-    private fun saveAndActivate(colors: ThemeColors, scheme: ThemeScheme) {
+    /**
+     * 导入 / 内置主题共用：已保存过的同款直接启用，没存过的入库并启用。
+     * @return 是否真的保存或切换成功（存满且不是同款时返回 false）
+     */
+    private fun saveAndActivate(colors: ThemeColors, scheme: ThemeScheme): Boolean {
         val existing = colors.schemes.firstOrNull { it.name == scheme.name && it.isDark == scheme.isDark && it.colors == scheme.colors }
         if (existing != null) {
             settings.setThemeColors(colors.copy(source = ThemeColorSource.Imported, schemeId = existing.id))
             imported("已启用保存的主题「${existing.name}」")
-            return
+            return true
         }
         if (colors.schemes.size >= ThemeScheme.MAX_SAVED) {
             showNotice("最多保存 ${ThemeScheme.MAX_SAVED} 套主题，请先删除一套", isError = true)
-            return
+            return false
         }
         settings.setThemeColors(colors.copy(schemes = colors.schemes + scheme, source = ThemeColorSource.Imported, schemeId = scheme.id))
         imported("已导入并启用「${scheme.name}」")
+        return true
     }
 
     private fun applyScheme(colors: ThemeColors, id: String) {

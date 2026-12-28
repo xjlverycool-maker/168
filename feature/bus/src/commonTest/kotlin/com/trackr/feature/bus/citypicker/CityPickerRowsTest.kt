@@ -74,7 +74,7 @@ class CityPickerRowsTest {
             cityId = "023",
             cityName = "鹤壁",
             province = "河南",
-            mygolbsCityCode = "410600"
+            cityCode = "410600"
         )
         val rows = buildCityPickerRows(listOf(merged))
         assertEquals(1, rows.size)
@@ -83,9 +83,9 @@ class CityPickerRowsTest {
 
     @Test
     fun testCountiesWithAreaCodeNestUnderPrefecture() {
-        val yulin = TransitCity(cityId = "440", cityName = "玉林", mygolbsCityCode = "450900", province = "广西")
-        val beiliu = TransitCity(cityId = "", cityName = "北流", mygolbsCityCode = "450981", province = "广西", parentCity = "玉林")
-        val rongxian = TransitCity(cityId = "", cityName = "容县", mygolbsCityCode = "450921", province = "广西", parentCity = "玉林")
+        val yulin = TransitCity(cityId = "440", cityName = "玉林", cityCode = "450900", province = "广西")
+        val beiliu = TransitCity(cityId = "", cityName = "北流", cityCode = "450981", province = "广西", parentCity = "玉林")
+        val rongxian = TransitCity(cityId = "", cityName = "容县", cityCode = "450921", province = "广西", parentCity = "玉林")
 
         val rows = buildCityPickerRows(listOf(yulin, beiliu, rongxian))
 

@@ -1,8 +1,10 @@
 package com.trackr.ui.screens.me
 
+import com.trackr.core.data.repository.CityRepository
 import com.trackr.core.data.repository.RealtimeRepository
 import com.trackr.core.data.repository.SettingsRepository
 import com.trackr.core.data.repository.UserLocationStore
+import com.trackr.core.model.CitySyncTrigger
 import com.trackr.core.model.CustomSourceConfig
 import com.trackr.core.model.CustomSourceMode
 import com.trackr.core.model.TransitCity
@@ -29,7 +31,9 @@ class DataSourceSwitcher(
     private val notices: MeNotices,
     private val realtime: RealtimeRepository? = null,
     private val userLocationStore: UserLocationStore? = null,
-    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+    /** 城市数据仓库：换数据源后拉取新城市表并刷新当前生效城市列表（城市选择器等统一读它） */
+    private val cityRepository: CityRepository? = null
 ) {
 
     val customSource: StateFlow<CustomSourceConfig> get() = settings.customSource
@@ -40,10 +44,18 @@ class DataSourceSwitcher(
     fun save(config: CustomSourceConfig) {
         val before = settings.customSource.value
         settings.setCustomSource(config)
-        val repo = realtime ?: return
+        val repo = realtime
+        val cityRepo = cityRepository
+        if (repo == null && cityRepo == null) return
         if (!config.isConfigured || sourceIdentity(before) == sourceIdentity(config)) return
         scope.launch {
-            val cities = repo.getSupportedCities(forceRefresh = true).getOrNull().orEmpty()
+            val cities = if (cityRepo != null) {
+                // 通过城市数据仓库拉取新数据源的城市表（会校验、生成快照并通知城市选择器刷新）
+                runCatching { cityRepo.syncNow(CitySyncTrigger.MANUAL) }.let { }
+                cityRepo.activeCities.value
+            } else {
+                repo?.getSupportedCities(forceRefresh = true)?.getOrNull().orEmpty()
+            }
             // 等城市表回来时用户又改了数据源：交给那一次去对
             if (sourceIdentity(settings.customSource.value) != sourceIdentity(config) || cities.isEmpty()) return@launch
             val selected = settings.selectedCity.value
@@ -63,7 +75,8 @@ class DataSourceSwitcher(
     }
 
     /** 最近一次定位所在的城市（新数据源城市表里的那一条）；没有定位或解析不出返回 null */
-    private suspend fun locatedCity(repo: RealtimeRepository, cities: List<TransitCity>): TransitCity? {
+    private suspend fun locatedCity(repo: RealtimeRepository?, cities: List<TransitCity>): TransitCity? {
+        if (repo == null) return null
         val (lat, lng) = userLocationStore?.userLocation?.value ?: return null
         val resolved = repo.resolveCityByLocation(lat, lng).getOrNull() ?: return null
         return cities.findSameCity(resolved)

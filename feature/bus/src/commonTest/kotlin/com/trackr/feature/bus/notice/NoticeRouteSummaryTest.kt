@@ -17,7 +17,7 @@ class NoticeRouteSummaryTest {
         sections: List<NoticeSection>,
         relatedLines: List<String> = emptyList()
     ) = NoticeArticle(
-        url = "https://www.chelaile.net.cn/nt4web/202612/017f551fd56f4ace891f6eca27484c25.html",
+        url = "https://notice.example.org/news/017f551f.html",
         title = "23路等3条线路调整",
         sections = sections,
         relatedLines = relatedLines

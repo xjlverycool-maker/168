@@ -130,7 +130,7 @@ class AndroidLocationSource(context: Context) : LocationSource {
             }
             if (listeners.isEmpty()) close()
             awaitClose {
-                listeners.forEach { listener -> runCatching { LocationManagerCompat.removeUpdates(lm, listener) } }
+                listeners.forEach { listener -> runCatching { LocationManagerCompat.removeUpdates(lm, listener) }.let { } }
             }
         }
     }

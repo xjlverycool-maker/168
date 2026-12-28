@@ -147,8 +147,8 @@ private fun NoticeRow(notice: TransitNotice, onClick: () -> Unit) {
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                // 作者与日期同一行：官方列表（「公告」页）就是「车来了 2026年12月01日」，
-                // author 来自 notice 接口的 `author` 字段（实测固定为「车来了」），不是本地写死
+                // 作者与日期同一行：「发布者 2026年12月01日」，
+                // author 来自公告列表接口的 `author` 字段，不是本地写死
                 val metaLine = listOf(notice.author, notice.timeText)
                     .filter { it.isNotBlank() }
                     .joinToString(" · ")

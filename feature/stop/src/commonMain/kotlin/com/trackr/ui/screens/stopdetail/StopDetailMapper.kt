@@ -56,7 +56,18 @@ internal fun hoursText(firstTime: String, lastTime: String): String =
 internal fun arrivalOf(status: NearbyStopLineStatus): ArrivalDisplay {
     val text = status.statusText.trim()
     if (text.isNotEmpty()) {
-        return ArrivalDisplay(value = text, unit = null, detail = "", short = text, tone = ArrivalTone.Mute, spoken = text)
+        val detail = status.statusDetail.trim()
+        val tone = if (isOutOfServiceText(text)) ArrivalTone.Warn else ArrivalTone.Mute
+        // 数据源的状态字照写照读；第二行（如「末班 19:30」）一起显示，和首页附近卡片保持同一口径
+        val short = listOf(text, detail).filter { it.isNotEmpty() }.joinToString(" · ")
+        return ArrivalDisplay(
+            value = text,
+            unit = null,
+            detail = detail,
+            short = short,
+            tone = tone,
+            spoken = if (detail.isEmpty()) text else "$text，$detail"
+        )
     }
     // 和排序（ArrivalText.arrivalRank）、首页用同一辆车：开到本站之前最近的那辆
     val bus = ArrivalText.nearestBus(status.targetOrder, status.approachingBuses) ?: status.approachingBuses.firstOrNull()
@@ -73,6 +84,13 @@ internal fun arrivalOf(status: NearbyStopLineStatus): ArrivalDisplay {
 private val OUT_OF_SERVICE_WORDS = listOf("末班已过", "停运", "暂停运营", "不在运营", "非运营", "未运营", "收班")
 
 /**
+ * 结束类状态文字：上游数据源给的是「末班时间已过」「末班车已过」，旧词表只认连在一起的「末班已过」，
+ * 会把末班已过的线当成在运营。带「末班…已过」的都算结束。
+ */
+private fun isOutOfServiceText(text: String): Boolean =
+    OUT_OF_SERVICE_WORDS.any { text.contains(it) } || (text.contains("末班") && text.contains("已过"))
+
+/**
  * 这条线现在有没有在运营：有来车就算；数据源给了状态文字时，不含 [OUT_OF_SERVICE_WORDS] 就算
  * （「等待发车」「3站」「正在运营中」都算在运营）；既没车也没文字（「暂无在途车辆」）不算。
  */
@@ -80,7 +98,7 @@ internal fun isInService(status: NearbyStopLineStatus): Boolean {
     if (status.approachingBuses.isNotEmpty()) return true
     val text = status.statusText.trim()
     if (text.isEmpty()) return false
-    return OUT_OF_SERVICE_WORDS.none { text.contains(it) }
+    return !isOutOfServiceText(text)
 }
 
 /**

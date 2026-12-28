@@ -22,37 +22,50 @@ internal fun customSourceLabel(config: CustomSourceConfig): String {
     }
 }
 
-/** 「我的」页数据源那一行的一个胶囊选项 */
+/**
+ * 「我的」页数据来源那一行右侧展示的当前数据源名称：不配置写「未接入」，
+ * 本地规则只写规则名（不带「规则：」前缀），自建服务写主机名。
+ */
+internal fun activeSourceDisplayName(config: CustomSourceConfig): String {
+    if (!config.isConfigured) return "未接入"
+    return when (config.mode) {
+        CustomSourceMode.PROTOCOL_V1 -> protocolHost(config.normalizedBaseUrl).ifBlank { "已接入" }
+        CustomSourceMode.LOCAL_RULE ->
+            config.ruleName.trim().ifBlank { config.approvedHosts.firstOrNull().orEmpty() }.ifBlank { "本地规则" }
+    }
+}
+
+/** 「我的」页数据来源底部弹窗里的一个选项：名称、域名、schema 徽标与当前是否在用。 */
 internal data class SourceChoice(
     val digest: String,
     val label: String,
-    val active: Boolean
+    val active: Boolean,
+    val hosts: String = "",
+    val badge: String? = null
 )
 
-/**
- * 胶囊选项：按规则名认出「车来了」「掌上公交」，同一家有多份规则（不同城市）只留一条。
- * 认不出的自定义规则不放进胶囊，这一行仍按原来的文字显示。
- */
+/** 弹窗选项：已导入的每份本地规则一行，显示规则自身的名称、域名与 schema 版本徽标。 */
 internal fun sourceChoices(config: CustomSourceConfig): List<SourceChoice> {
     if (!config.isConfigured || config.mode != CustomSourceMode.LOCAL_RULE) return emptyList()
-    return config.ruleLibrary
-        .mapNotNull { rule -> shortSourceLabel(rule.displayName())?.let { label -> label to rule } }
-        .groupBy({ it.first }, { it.second })
-        .map { (label, rules) ->
-            val active = rules.firstOrNull { config.isActiveRule(it) }
-            val target = active ?: rules.first()
-            SourceChoice(digest = target.ruleDigest, label = label, active = active != null)
-        }
+    return config.ruleLibrary.map { rule ->
+        SourceChoice(
+            digest = rule.ruleDigest,
+            label = rule.displayName().ifBlank { "本地规则" },
+            active = config.isActiveRule(rule),
+            hosts = rule.approvedHosts.joinToString(", "),
+            badge = ruleSchemaBadge(rule.ruleJson)
+        )
+    }
 }
 
-/** 规则名 → 胶囊上的短名字；不是已知数据源返回 null */
-internal fun shortSourceLabel(name: String): String? {
-    val trimmed = name.trim()
-    return when {
-        trimmed.contains("车来了") -> "车来了"
-        trimmed.contains("掌上公交") -> "掌上公交"
-        else -> null
-    }
+/** 从规则 JSON 里读 `schemaVersion` 生成 v1 / v2 徽标；读不到就不显示。 */
+internal fun ruleSchemaBadge(ruleJson: String): String? {
+    val version = Regex("\"schemaVersion\"\\s*:\\s*(\\d+)")
+        .find(ruleJson)
+        ?.groupValues
+        ?.getOrNull(1)
+        ?.toIntOrNull()
+    return version?.let { "v$it" }
 }
 
 /** 地址里的主机名（`https://a.b/c` → `a.b`） */

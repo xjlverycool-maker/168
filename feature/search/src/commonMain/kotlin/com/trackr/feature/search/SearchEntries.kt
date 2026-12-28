@@ -99,7 +99,12 @@ fun SearchRoute(
     viewModel: SearchViewModel = koinViewModel(),
     /** 画哪个页面：标准版 [SearchScreen]，长辈版 [ElderSearchScreen]（§8.5：共用 ViewModel 和事件处理，只换页面） */
     screen: @Composable (state: SearchUiState, queryText: String, onEvent: (SearchEvent) -> Unit) -> Unit = { state, queryText, onEvent ->
-        SearchScreen(state = state, queryText = queryText, onEvent = onEvent)
+        SearchScreen(
+            state = state,
+            queryText = queryText,
+            onEvent = onEvent,
+            onOpenDataSource = { navigator.open(ScreenKey.DataSource) }
+        )
     }
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()

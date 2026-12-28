@@ -238,7 +238,7 @@ class BusTrackingService : LifecycleService() {
         lifecycleScope.launch(Dispatchers.Main) {
             settings.autoStopAfterBoarding.collect { upgradeLocationTypeIfNeeded(force = true) }
         }
-        runCatching { ProcessLifecycleOwner.get().lifecycle.addObserver(appForegroundObserver) }
+        runCatching { ProcessLifecycleOwner.get().lifecycle.addObserver(appForegroundObserver) }.let { }
     }
 
     /**
@@ -344,7 +344,7 @@ class BusTrackingService : LifecycleService() {
         if (!session.interrupted) {
             Log.w(TAG, "Cannot enter foreground, ending session", error)
             // 进不了前台就没人轮询这一次新开的追踪：只结束这一项，别的项还在追，不能一起停
-            runCatching { trackingRepository.stop(session.sessionId) }
+            runCatching { trackingRepository.stop(session.sessionId) }.let { }
         } else {
             Log.w(TAG, "Cannot enter foreground while resuming tracking", error)
         }
@@ -981,13 +981,13 @@ class BusTrackingService : LifecycleService() {
     }
 
     override fun onDestroy() {
-        runCatching { ProcessLifecycleOwner.get().lifecycle.removeObserver(appForegroundObserver) }
+        runCatching { ProcessLifecycleOwner.get().lifecycle.removeObserver(appForegroundObserver) }.let { }
         workers.values.forEach { it.job?.cancel() }
         workers.clear()
         stopLocation()
         // 服务被销毁（含系统回收）时结束正在追的会话，避免 UI 一直显示“追踪中”
         val active = trackingRepository.sessions.value.filter { !it.interrupted }
-        active.forEach { runCatching { trackingRepository.stop(it.sessionId) } }
+        active.forEach { runCatching { trackingRepository.stop(it.sessionId) }.let { } }
         // 会话没了，这些追踪留下的到站提醒也跟着撤（#28）
         active.forEach { ArrivalAlertNotifier.cancelSessionAlerts(this, it.sessionId) }
         foregroundSessionId = null

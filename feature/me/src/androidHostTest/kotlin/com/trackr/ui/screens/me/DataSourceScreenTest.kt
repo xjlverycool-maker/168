@@ -1,5 +1,6 @@
 package com.trackr.ui.screens.me
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasAnyAncestor
@@ -25,6 +26,7 @@ import com.trackr.core.model.CustomSourceMode
 import com.trackr.core.network.provider.rule.RuleValidationResult
 import com.trackr.core.network.provider.rule.RuleValidator
 import com.trackr.core.testing.FakeSettingsRepository
+import com.trackr.ui.components.celebration.LocalCelebrationAnimationEnabled
 import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -58,8 +60,11 @@ class DataSourceScreenTest {
         val viewModel = RuleImportViewModel(switcher, notices, Dispatchers.Unconfined)
         rule.setContent {
             TrackrTheme {
-                val state by viewModel.uiState.collectAsStateWithLifecycle()
-                RuleImportScreen(state = state, onEvent = viewModel::onEvent, canPickFile = true)
+                // UI 测试默认关闭彩带粒子，避免持续动画帧拖住 waitForIdle
+                CompositionLocalProvider(LocalCelebrationAnimationEnabled provides false) {
+                    val state by viewModel.uiState.collectAsStateWithLifecycle()
+                    RuleImportScreen(state = state, onEvent = viewModel::onEvent, canPickFile = true)
+                }
             }
         }
     }

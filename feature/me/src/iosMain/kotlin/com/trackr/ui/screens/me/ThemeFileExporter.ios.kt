@@ -11,11 +11,12 @@ import platform.Foundation.NSData
 import platform.Foundation.NSTemporaryDirectory
 import platform.Foundation.NSURL
 import platform.Foundation.create
-import platform.Foundation.fileURLWithPath
+import platform.Foundation.writeToURL
 import platform.UIKit.UIActivityViewController
 
 @Composable
-internal actual fun rememberThemeExporter(
+internal actual fun rememberJsonFileExporter(
+    folderRelative: String,
     onResult: (ThemeExportResult) -> Unit,
 ): ((fileName: String, content: String) -> Unit)? {
     val latestOnResult = rememberUpdatedState(onResult)

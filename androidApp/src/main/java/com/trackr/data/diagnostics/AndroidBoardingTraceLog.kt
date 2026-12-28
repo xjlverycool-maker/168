@@ -2,6 +2,7 @@ package com.trackr.data.diagnostics
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.util.Log
 import androidx.core.content.FileProvider
 import com.trackr.core.domain.platform.BoardingTraceLog
@@ -26,7 +27,15 @@ class AndroidBoardingTraceLog(
     @Suppress("OPT_IN_USAGE")
     private val io: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(1),
     private val maxBytes: Long = MAX_BYTES,
-    private val launchShare: (Intent) -> Unit = { context.applicationContext.startActivity(it) }
+    private val launchShare: (Intent) -> Unit = { context.applicationContext.startActivity(it) },
+    /**
+     * 把导出文件映射为分享用的 content URI；默认走 FileProvider。
+     * 测试可替换：androidx FileProvider 用 `rootPath + '/'` 比较 canonical path，
+     * Windows 主机上的 JVM 测试路径含反斜杠必然匹配失败（真机不受影响）。
+     */
+    private val fileUriFor: (Context, String, File) -> Uri = { ctx, authority, file ->
+        FileProvider.getUriForFile(ctx, authority, file)
+    }
 ) : BoardingTraceLog {
 
     private val appContext: Context = context.applicationContext ?: context
@@ -65,7 +74,7 @@ class AndroidBoardingTraceLog(
             }
         } ?: return false
         return try {
-            val uri = FileProvider.getUriForFile(appContext, "${appContext.packageName}.fileprovider", export)
+            val uri = fileUriFor(appContext, "${appContext.packageName}.fileprovider", export)
             val send = Intent(Intent.ACTION_SEND).apply {
                 type = "text/plain"
                 putExtra(Intent.EXTRA_STREAM, uri)

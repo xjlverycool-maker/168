@@ -798,7 +798,7 @@ class LiveProgressNotifier(
                 val notificationId = notificationIdOfSession(sessionId)
                 XiaomiFocusAdapter.cancelFocusNotification(context, notificationId)
                 NotificationManagerCompat.from(context).cancel(notificationId)
-            }
+            }.let { }
         }
 
         /**
@@ -813,7 +813,7 @@ class LiveProgressNotifier(
                 val notificationId = notificationIdOfSession(watchLineKey(sessionId, lineId))
                 XiaomiFocusAdapter.cancelFocusNotification(context, notificationId)
                 NotificationManagerCompat.from(context).cancel(notificationId)
-            }
+            }.let { }
         }
 
         /** 点通知本身进 App 的 PendingIntent 请求码（多份会话时再加 sessionId 的散列） */

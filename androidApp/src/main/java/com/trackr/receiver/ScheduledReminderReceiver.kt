@@ -136,7 +136,7 @@ class ScheduledReminderReceiver : BroadcastReceiver(), KoinComponent {
         val city = TransitCity(
             cityId = reminder.cityId,
             cityName = reminder.cityName,
-            mygolbsCityCode = reminder.mygolbsCityCode
+            cityCode = reminder.cityCode
         )
 
         val detailResult = withTimeoutOrNull(8_000L) {
@@ -203,7 +203,7 @@ class ScheduledReminderReceiver : BroadcastReceiver(), KoinComponent {
             val city = TransitCity(
                 cityId = watchTarget.cityId,
                 cityName = watchTarget.cityName,
-                mygolbsCityCode = watchTarget.mygolbsCityCode.ifBlank { null }
+                cityCode = watchTarget.cityCode.ifBlank { null }
             )
             val poll = withTimeoutOrNull(8_000L) {
                 WatchTogetherPoller(repository).poll(watchTarget, WatchPollPlan.Stop(watchTarget.lines), city).getOrNull()
@@ -253,7 +253,7 @@ class ScheduledReminderReceiver : BroadcastReceiver(), KoinComponent {
                 targetStopName = firstLeg.fromStopName,
                 targetOrder = primary.fromStopOrder,
                 dataSourceType = primary.source,
-                mygolbsCityCode = primary.mygolbsCityCode ?: reminder.mygolbsCityCode
+                cityCode = primary.cityCode ?: reminder.cityCode
             )
             return fetchSingleLineReminderSummary(singleView)
         }
@@ -440,7 +440,7 @@ class ScheduledReminderReceiver : BroadcastReceiver(), KoinComponent {
                 totalStops = reminder.totalStops,
                 alertThresholdStops = alertThresholdStops,
                 source = reminder.dataSourceType,
-                mygolbsCityCode = reminder.mygolbsCityCode.orEmpty(),
+                cityCode = reminder.cityCode.orEmpty(),
                 direction = reminder.direction,
                 autoStopAtMillis = autoStopAtMillis
             )

@@ -26,12 +26,10 @@ actual fun PlatformWebView(url: String, modifier: Modifier) {
             WebView(context).apply {
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
-                // 车来了公告页本身是 https，但运营正文里的线路图/合作方图床写死成
-                // http://image.chelaile.net.cn/...（原网页不会自动升级）。WebView 默认
-                // MIXED_CONTENT_NEVER_ALLOW 会把它们当混合内容拦掉：页面里图片空白，
-                // 点开原网页自带的 PhotoSwipe 大图查看会显示 "The image could not be loaded."。
-                // 页面入口已经过 isTrustedNoticeUrl 白名单校验，这里只对可信公告页放开；
-                // 同时在 network_security_config 里对 chelaile.net.cn 子域放开明文（Android 9+）。
+                // 公告页本身是 https，但运营正文里的图床地址可能写成 http://（原网页不会自动升级）。
+                // WebView 默认 MIXED_CONTENT_NEVER_ALLOW 会把它们当混合内容拦掉：页面里图片空白，
+                // 点开原网页自带的大图查看会加载失败。页面入口已经过 isTrustedNoticeUrl 校验，
+                // 这里只对可信公告页放开混合内容，不放宽全局网络安全配置。
                 settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
                 webViewClient = WebViewClient()
                 loadUrl(url)

@@ -12,6 +12,8 @@ import com.trackr.core.domain.arrival.ArrivalRules
 import com.trackr.core.domain.math.RouteProjectionMath
 import com.trackr.core.model.LegPhase
 import com.trackr.core.model.TrackingSessionState
+import com.trackr.platform.device.DeviceCompatCenter
+import com.trackr.platform.device.DeviceOsFamily
 import com.trackr.service.LiveProgressNotifier
 import org.json.JSONObject
 
@@ -41,16 +43,15 @@ object XiaomiFocusAdapter {
     private val notifierTexts = LiveProgressNotifier(liveNotificationSetting = { true }, nextLegLineNameOf = { null })
 
     /**
-     * 判断当前设备是否为小米/Redmi 设备
+     * 判断当前设备是否为小米/Redmi 的厂商系统（HyperOS / MIUI）。
+     *
+     * 经 DeviceCompat 按系统属性识别真实 ROM，不再用 `Build.BRAND` / `Build.MANUFACTURER` 猜：
+     * 小米机型刷成原生 Android 时不应走小米焦点通知分支，反过来其他品牌刷 HyperOS 也应命中。
      */
-    fun isXiaomiRom(): Boolean {
-        val brand = Build.BRAND.orEmpty()
-        val manufacturer = Build.MANUFACTURER.orEmpty()
-        return brand.contains("xiaomi", ignoreCase = true) ||
-                brand.contains("redmi", ignoreCase = true) ||
-                manufacturer.contains("xiaomi", ignoreCase = true) ||
-                manufacturer.contains("redmi", ignoreCase = true)
-    }
+    fun isXiaomiRom(): Boolean = isXiaomiRom(DeviceCompatCenter.currentOsName())
+
+    internal fun isXiaomiRom(osName: String): Boolean =
+        DeviceOsFamily.fromOsName(osName) == DeviceOsFamily.XIAOMI
 
     /**
      * 当前 ROM 的焦点通知协议版本（小米官方查询接口 `Settings.System.notification_focus_protocol`）：
@@ -155,7 +156,7 @@ object XiaomiFocusAdapter {
             // 小米状态栏服务在 notify 时读取 cancel 参数；随后撤掉普通通知兜底。
             manager.notify(notificationId, cancellation)
             manager.cancel(notificationId)
-        }
+        }.let { }
     }
 
     /** 小米焦点通知结束协议的最小 payload。 */

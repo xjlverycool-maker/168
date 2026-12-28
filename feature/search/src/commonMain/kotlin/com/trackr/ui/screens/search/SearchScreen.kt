@@ -27,6 +27,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.Surface
+
 import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.foundation.shape.ZeroCornerSize
 import androidx.compose.foundation.text.KeyboardActions
@@ -62,6 +66,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.trackr.core.designsystem.component.EmptyStateView
 import com.trackr.core.designsystem.resources.Res
@@ -122,6 +127,7 @@ fun SearchScreen(
     queryText: String,
     onEvent: (SearchEvent) -> Unit,
     modifier: Modifier = Modifier,
+    onOpenDataSource: () -> Unit = {},
 ) {
     Scaffold(
         modifier = modifier,
@@ -137,6 +143,16 @@ fun SearchScreen(
     ) { innerPadding ->
         val result = state.searchResult
         when {
+            !state.isSourceConfigured -> Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .consumeWindowInsets(innerPadding)
+                    .padding(innerPadding),
+                contentAlignment = Alignment.Center
+            ) {
+                SearchSourceGuide(onOpenDataSource = onOpenDataSource)
+            }
+
             queryText.isBlank() -> SearchHistoryView(
                 history = state.searchHistory,
                 onEvent = onEvent,
@@ -475,4 +491,38 @@ private fun Chevron() {
         contentDescription = null,
         tint = MaterialTheme.colorScheme.onSurfaceVariant
     )
+}
+
+
+/** 未配置数据来源时的搜索页空状态引导卡片 */
+@Composable
+private fun SearchSourceGuide(onOpenDataSource: () -> Unit) {
+    Surface(
+        modifier = Modifier.fillMaxWidth().padding(24.dp).testTag("search_source_guide"),
+        shape = RoundedCornerShape(24.dp),
+        tonalElevation = 2.dp
+    ) {
+        Column(
+            modifier = Modifier.padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Icon(
+                imageVector = vectorResource(Res.drawable.ic_search),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(40.dp)
+            )
+            Text("尚未配置数据来源", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Text(
+                "尚未配置数据来源，前往导入本地规则或配置自建服务",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
+            )
+            Button(onClick = onOpenDataSource, modifier = Modifier.testTag("search_source_guide_action")) {
+                Text("前往配置数据源")
+            }
+        }
+    }
 }

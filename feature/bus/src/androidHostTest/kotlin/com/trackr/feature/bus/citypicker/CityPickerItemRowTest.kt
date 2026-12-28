@@ -35,7 +35,7 @@ class CityPickerItemRowTest {
             cityId = "0755",
             cityName = "深圳",
             province = "广东省",
-            mygolbsCityCode = "440300"
+            cityCode = "440300"
         )
         var clicked = false
 
@@ -93,7 +93,7 @@ class CityPickerItemRowTest {
             cityId = "0771",
             cityName = "南宁",
             province = "广西壮族自治区",
-            mygolbsCityCode = "450100"
+            cityCode = "450100"
         )
 
         composeTestRule.setContent {

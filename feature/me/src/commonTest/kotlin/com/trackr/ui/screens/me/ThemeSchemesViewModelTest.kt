@@ -133,6 +133,8 @@ class ThemeSchemesViewModelTest {
         testScheduler.runCurrent()
         assertEquals(ThemeScheme.MAX_SAVED, settings.themeColors.value.schemes.size)
         assertTrue(vm.uiState.value.noticeIsError)
+        // 存满导致导入失败的那一次不算成功，不递增庆祝事件 ID
+        assertEquals(ThemeScheme.MAX_SAVED.toLong(), vm.uiState.value.themeImportCelebrationId)
     }
 
     @Test
@@ -160,6 +162,27 @@ class ThemeSchemesViewModelTest {
         testScheduler.runCurrent()
         assertEquals(1, settings.themeColors.value.schemes.size)
         assertEquals("builtin-night", settings.themeColors.value.schemeId)
+    }
+
+    @Test
+    fun successfulImports_bumpThemeImportCelebrationId_andDecodeFailureDoesNot() = runTest(main.dispatcher) {
+        val settings = FakeSettingsRepository()
+        val vm = ThemeSchemesViewModel(settings)
+
+        vm.onEvent(ThemeSchemesEvent.FileLoaded("这不是主题文件", null))
+        testScheduler.runCurrent()
+        assertTrue(vm.uiState.value.noticeIsError)
+        assertEquals(0L, vm.uiState.value.themeImportCelebrationId)
+
+        vm.onEvent(ThemeSchemesEvent.FileLoaded(json("夜间", true), "夜间.json"))
+        testScheduler.runCurrent()
+        assertEquals(1L, vm.uiState.value.themeImportCelebrationId)
+
+        vm.onEvent(ThemeSchemesEvent.OpenPaste)
+        vm.onEvent(ThemeSchemesEvent.PasteChanged(json("白天", false, "7952B8", "F8F5FC")))
+        vm.onEvent(ThemeSchemesEvent.ImportPasted)
+        testScheduler.runCurrent()
+        assertEquals(2L, vm.uiState.value.themeImportCelebrationId)
     }
 
     @Test

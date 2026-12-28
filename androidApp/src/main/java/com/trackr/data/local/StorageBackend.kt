@@ -25,7 +25,10 @@ import com.trackr.core.data.repository.InMemoryTrackingSessionStore
 import com.trackr.core.data.repository.TrackingSessionStore
 import com.trackr.core.data.local.LineStopsCache
 import com.trackr.core.data.local.NoLineStopsCache
+import com.trackr.core.data.local.NoRemoteCacheStore
+import com.trackr.core.data.local.RemoteCacheStore
 import com.trackr.core.data.local.RoomLineStopsCache
+import com.trackr.core.data.local.RoomRemoteCacheStore
 import com.trackr.core.database.TrackrDatabase
 import com.trackr.core.database.createTrackrDatabase
 import com.trackr.core.datastore.TrackrDataStoreFiles
@@ -67,6 +70,10 @@ class StorageBackend private constructor(
     val trackingSessionStore: TrackingSessionStore,
     /** 线路站表磁盘缓存（第 20 步）：新存储落 Room `line_stops_cache`；旧存储没有 */
     val lineStopsCache: LineStopsCache,
+    /** 远程静态数据磁盘缓存（城市列表、全城线路，库版本 8）：新存储落 Room `remote_cache`；旧存储没有 */
+    val remoteCacheStore: RemoteCacheStore,
+    /** 新存储本次启动打开的 Room 库；旧存储 / 打开失败退回时为 null（城市数据快照元数据等新功能在旧存储模式下退化为内存） */
+    val database: TrackrDatabase?,
     /** 新存储这次启动的迁移结果；旧存储为 null */
     val migrationReport: LegacyLibraryMigration.Report?,
     private val onClose: () -> Unit
@@ -173,6 +180,8 @@ class StorageBackend private constructor(
                 amapKeys = amapKeys,
                 trackingSessionStore = InMemoryTrackingSessionStore(),
                 lineStopsCache = NoLineStopsCache,
+                remoteCacheStore = NoRemoteCacheStore,
+                database = null,
                 migrationReport = null,
                 onClose = {}
             )
@@ -226,6 +235,8 @@ class StorageBackend private constructor(
                         amapKeys = DefaultAmapKeyRepository.create(DataStoreAmapKeyStore(keys), newWriter(writeScope), amapKeyDefaults()),
                         trackingSessionStore = DataStoreTrackingSessionStore(trackingSession),
                         lineStopsCache = RoomLineStopsCache(database.lineStopsCache()) { System.currentTimeMillis() },
+                        remoteCacheStore = RoomRemoteCacheStore(database.remoteCache()) { System.currentTimeMillis() },
+                        database = database,
                         migrationReport = report,
                         onClose = {
                             dataStoreScope.cancel()
@@ -235,7 +246,7 @@ class StorageBackend private constructor(
                 }
             } catch (e: Exception) {
                 dataStoreScope.cancel()
-                runCatching { db?.close() }
+                runCatching { db?.close() }.let { }
                 throw e
             }
         }

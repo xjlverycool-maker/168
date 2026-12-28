@@ -55,7 +55,7 @@ object RuleFileIntents {
                 }
             }
             Intent.ACTION_SEND -> {
-                runCatching { intent.removeExtra(Intent.EXTRA_STREAM) }
+                runCatching { intent.removeExtra(Intent.EXTRA_STREAM) }.let { }
                 intent.clipData = null
                 intent.action = null
             }
@@ -132,7 +132,8 @@ object RuleFileIntents {
                 }
             }.getOrNull() ?: uri.lastPathSegment
         } else {
-            uri.lastPathSegment
+            // file:// 的展示名取文件名本身；Windows 上 Uri.lastPathSegment 可能带反斜杠完整路径
+            uri.path?.substringAfterLast('/')?.substringAfterLast('\\') ?: uri.lastPathSegment
         }
         return raw
             ?.filterNot(Char::isISOControl)

@@ -52,9 +52,11 @@ import com.trackr.core.navigation.deeplink.DeepLink
 import com.trackr.core.navigation.scene.BottomSheetSceneStrategy
 import com.trackr.core.navigation.rememberNavigationState
 import com.trackr.feature.bus.busEntries
+import com.trackr.feature.discover.discoverEntries
 import com.trackr.feature.favorites.favoritesEntries
 import com.trackr.feature.line.lineEntries
 import com.trackr.feature.me.meEntries
+import com.trackr.feature.metro.metroEntries
 import com.trackr.feature.route.routeEntries
 import com.trackr.feature.search.searchEntries
 import com.trackr.feature.stop.stopEntries
@@ -156,16 +158,17 @@ private fun TrackrNavApp(
     koinViewModel<RoutePlanViewModel>(viewModelStoreOwner = appViewModelStoreOwner)
     koinViewModel<RouteDetailViewModel>(viewModelStoreOwner = appViewModelStoreOwner)
 
-    // D2：没有高德 Key 就不显示「路线规划」；Key 被清空且正停在那个页签时回首页、清掉它的栈
-    val visibleTabs = rememberVisibleTabs(koinInject<AmapKeyRepository>(), navigator)
-    val hasMapKey = ScreenKey.RoutePlan in visibleTabs
+    // 路线规划常显（没有高德 Key 时走本地站点搜索与本地直达线路规划）；高德隐私说明只在配置了高德 Key 时要求
     val amapKeys = koinInject<AmapKeyRepository>()
+    val visibleTabs = rememberVisibleTabs(amapKeys, navigator)
+    val hasAmapKey by amapKeys.hasMapKey.collectAsStateWithLifecycle()
     val privacyConsent by amapKeys.privacyConsent.collectAsStateWithLifecycle()
     var showAmapPrivacyDialog by rememberSaveable { mutableStateOf(false) }
 
-    // 恢复到路线页但还没同意时回首页，并在用户主动进入路线页时再显示说明。
-    LaunchedEffect(navigationState.topLevel, privacyConsent, hasMapKey) {
-        if (hasMapKey && navigationState.topLevel == ScreenKey.RoutePlan && privacyConsent != true) {
+    // 配置了高德 Key、恢复到路线页但还没同意隐私说明时回首页，并在用户主动进入路线页时再显示说明。
+    // 没配置高德 Key 时路线页直接用站名提示 + 本地规划，不弹高德隐私说明。
+    LaunchedEffect(navigationState.topLevel, privacyConsent, hasAmapKey) {
+        if (hasAmapKey && navigationState.topLevel == ScreenKey.RoutePlan && privacyConsent != true) {
             navigator.selectTab(ScreenKey.Home)
             showAmapPrivacyDialog = true
         }
@@ -268,7 +271,7 @@ private fun TrackrNavApp(
         tabBar.initialContentHeight
     } else with(density) { (navBarHeightPx - systemNavBarInsetPx).coerceAtLeast(0).toDp() }
     val onSelectTab: (ScreenKey) -> Unit = { key ->
-        if (key == ScreenKey.RoutePlan && privacyConsent != true) {
+        if (key == ScreenKey.RoutePlan && hasAmapKey && privacyConsent != true) {
             showAmapPrivacyDialog = true
         } else {
             navigator.selectTab(key)
@@ -284,6 +287,8 @@ private fun TrackrNavApp(
             meEntries(navigator)
             favoritesEntries(navigator)
             weatherEntries(navigator)
+            metroEntries(navigator)
+            discoverEntries(navigator)
         }
     }
 
@@ -331,7 +336,7 @@ private fun TrackrNavApp(
         }
     }
 
-    if (showAmapPrivacyDialog && hasMapKey && privacyConsent != true) {
+    if (showAmapPrivacyDialog && hasAmapKey && privacyConsent != true) {
         AlertDialog(
             onDismissRequest = { showAmapPrivacyDialog = false },
             title = { Text("高德地图隐私说明") },
@@ -353,10 +358,11 @@ private fun TrackrNavApp(
     }
 }
 
-/** 底栏文字（第 25 步按 v3 改成 公交 / 路线 / 我的；Key 名 Home / More 暂不改） */
+/** 底栏文字（在 公交 / 路线 / 我的 基础上增加一级「发现」；Key 名 Home / More 暂不改） */
 internal fun bottomTabLabel(key: ScreenKey): String = when (key) {
     ScreenKey.Home -> "公交"
     ScreenKey.RoutePlan -> "路线"
+    ScreenKey.Discover -> "发现"
     ScreenKey.More -> "我的"
     else -> error("$key 不是顶层页签")
 }

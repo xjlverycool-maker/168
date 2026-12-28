@@ -84,7 +84,7 @@ import com.trackr.feature.stop.resources.stop_watch_hint
 import com.trackr.feature.stop.resources.stop_watch_these
 import com.trackr.ui.components.sort.LineSortToggle
 import com.trackr.ui.components.transitcode.TransitCodeChooserSheet
-import com.trackr.ui.icons.TrackrIcons
+import com.trackr.core.designsystem.icon.TrackrIcons
 import org.jetbrains.compose.resources.stringResource
 
 /**

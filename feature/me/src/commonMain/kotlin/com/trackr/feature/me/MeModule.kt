@@ -5,10 +5,12 @@ import com.trackr.ui.screens.me.ThemeSchemesViewModel
 import com.trackr.core.data.repository.PendingRuleImportHolder
 import com.trackr.core.domain.platform.AppVersionInfo
 import com.trackr.core.navigation.ScreenKey
+import com.trackr.ui.screens.me.AboutDeviceViewModel
 import com.trackr.ui.screens.me.AboutViewModel
 import com.trackr.ui.screens.me.AmapKeyViewModel
 import com.trackr.ui.screens.me.DataSourceSwitcher
 import com.trackr.ui.screens.me.DataSourceViewModel
+import com.trackr.ui.screens.me.CityUpdateViewModel
 import com.trackr.ui.screens.me.RuleImportViewModel
 import com.trackr.ui.screens.me.MeNotices
 import com.trackr.ui.screens.me.MeViewModel
@@ -37,7 +39,9 @@ val meModule = module {
             notificationHealthAccess = getOrNull(),
             boardingTrace = getOrNull(),
             locationSource = getOrNull(),
-            switcher = get()
+            switcher = get(),
+            deviceInfoProvider = getOrNull(),
+            locationPrivacyRepository = getOrNull()
         )
     }
     // 换数据源后对城市要等网络，不跟页面走（页面关了也要做完）
@@ -46,7 +50,8 @@ val meModule = module {
             settings = get(),
             notices = get(),
             realtime = getOrNull(),
-            userLocationStore = getOrNull()
+            userLocationStore = getOrNull(),
+            cityRepository = get()
         )
     } onClose { it?.close() }
     single { PendingRuleImportHolder() }
@@ -60,6 +65,9 @@ val meModule = module {
             notices = get()
         )
     }
+    viewModel { CityUpdateViewModel(repository = get()) }
+    // 「关于本机」：只在 Android 有 DeviceInfoProvider，iOS 不绑定（入口不显示，页面显示不支持）
+    viewModel { AboutDeviceViewModel(provider = getOrNull()) }
     viewModel { ThemeSettingsViewModel(settings = get()) }
     viewModel { ThemeSchemesViewModel(settings = get()) }
     viewModel { AmapKeyViewModel(amapKeys = get(), signingInfo = get(), defaults = get(), notices = get()) }

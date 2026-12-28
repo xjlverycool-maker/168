@@ -87,10 +87,10 @@ object DeepLinkIntents {
         if (intent == null) return
         if (intent.data?.scheme.equals(DeepLinkUris.SCHEME, ignoreCase = true)) intent.data = null
         if (intent.action == LEGACY_ACTION_OPEN_TRANSIT_CODE || intent.action == LEGACY_ACTION_OPEN_TRANSIT_CODE_SHORT) {
-            runCatching { intent.removeExtra(LEGACY_EXTRA_PROVIDER) }
+            runCatching { intent.removeExtra(LEGACY_EXTRA_PROVIDER) }.let { }
             intent.action = null
         }
         // 和 linkOf 一样：别的 App 塞了坏 Bundle 时 removeExtra 也会读它，读不了就算了
-        runCatching { LEGACY_LINE_EXTRAS.forEach(intent::removeExtra) }
+        runCatching { LEGACY_LINE_EXTRAS.forEach(intent::removeExtra) }.let { }
     }
 }

@@ -14,7 +14,7 @@ import kotlinx.coroutines.flow.update
 internal fun amapKeyStatusText(hasMapKey: Boolean, canShowMap: Boolean): String = when {
     canShowMap -> "已填，路线页显示地图"
     hasMapKey -> "只有 Web 服务 Key：能算路线，不显示地图"
-    else -> "没填，不显示「路线」页"
+    else -> "没填：可用站名规划路线，不显示地图"
 }
 
 /** 高德 Key 是 32 位字母数字；空着也行（等于清空） */

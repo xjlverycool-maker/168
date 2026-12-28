@@ -43,7 +43,7 @@ class DeepLinkIntentsTest {
         putExtra("extra_line_id", "line_49")
         putExtra("extra_target_order", 4)
         putExtra("extra_stop_id", "stop_004")
-        putExtra("extra_source", "MYGOLBS")
+        putExtra("extra_source", "CUSTOM")
         putExtra("extra_line_name", "49路")
     }
 

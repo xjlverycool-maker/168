@@ -48,7 +48,7 @@ import com.trackr.core.designsystem.resources.Res
 import com.trackr.core.designsystem.resources.action_edit
 import com.trackr.core.designsystem.resources.ic_arrow_drop_down
 import com.trackr.core.designsystem.resources.ic_chevron_right
-import com.trackr.core.designsystem.resources.ic_place
+import com.trackr.core.designsystem.resources.ic_location_on
 import com.trackr.core.designsystem.theme.TrackrTheme
 import com.trackr.core.designsystem.theme.groupAccentColor
 import com.trackr.core.designsystem.theme.item
@@ -69,7 +69,7 @@ import com.trackr.feature.bus.resources.bus_station_loading
 import com.trackr.feature.bus.resources.bus_station_not_found
 import com.trackr.ui.components.arrival.ArrivalTrailing
 import com.trackr.ui.components.arrival.LineBadge
-import com.trackr.ui.icons.TrackrIcons
+import com.trackr.core.designsystem.icon.TrackrIcons
 import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.resources.vectorResource
 
@@ -426,7 +426,7 @@ internal fun StationBadge(muted: Boolean = false, modifier: Modifier = Modifier)
     ) {
         Box(modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp), contentAlignment = Alignment.Center) {
             Icon(
-                imageVector = vectorResource(Res.drawable.ic_place),
+                imageVector = vectorResource(Res.drawable.ic_location_on),
                 contentDescription = stringResource(BusRes.string.bus_station_icon),
                 modifier = Modifier.size(18.dp)
             )

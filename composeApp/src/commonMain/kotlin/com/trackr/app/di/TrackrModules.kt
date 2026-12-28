@@ -9,9 +9,11 @@ import com.trackr.core.data.route.FavoritesGroupDataFix
 import com.trackr.core.data.route.RouteAlignmentService
 import com.trackr.core.data.route.RouteGroupSaver
 import com.trackr.feature.bus.busModule
+import com.trackr.feature.discover.discoverModule
 import com.trackr.feature.favorites.favoritesModule
 import com.trackr.feature.line.lineModule
 import com.trackr.feature.me.meModule
+import com.trackr.feature.metro.metroModule
 import com.trackr.feature.route.routeModule
 import com.trackr.feature.search.searchModule
 import com.trackr.feature.stop.stopModule
@@ -28,7 +30,13 @@ import org.koin.dsl.module
  */
 val routeDataModule: Module = module {
     single { RouteAlignmentService(settings = get(), realtime = get(), coordinator = get()) }
-    single<RoutePlanRepository> { DefaultRoutePlanRepository(gateway = get(), alignment = get(), coordinator = get()) }
+    single<RoutePlanRepository> {
+        DefaultRoutePlanRepository(
+            gateway = get(),
+            alignment = get(),
+            coordinator = get()
+        )
+    }
     single { FavoriteGroupSelection() }
     // 首页当前坐标，给搜索用（拆分前搜索直接读首页状态）
     single { HomeCoordinates() }
@@ -60,4 +68,6 @@ val trackrModules: List<Module>
         favoritesModule,
         meModule,
         weatherModule,
+        metroModule,
+        discoverModule,
     ) + platformFeatureModules

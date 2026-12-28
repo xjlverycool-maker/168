@@ -1,7 +1,7 @@
 /*
  * 公告分享：渠道枚举 + 平台分享契约。
  *
- * 渠道对照的是车来了官方 H5 里的 `cllforshare.js`：
+ * 渠道命名沿用公告分享页的约定：
  * 它只做两件事——页面在微信内置浏览器里时调 `wx.onMenuShareTimeline / onMenuShareAppMessage /
  * onMenuShareQQ / onMenuShareWeibo / onMenuShareQZone`，页面在自家 App 里时调
  * `cll.onShareMenuPoped()` 把同一份参数交给原生桥。

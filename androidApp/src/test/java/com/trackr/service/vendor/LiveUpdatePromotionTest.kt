@@ -30,13 +30,18 @@ class LiveUpdatePromotionTest {
     }
 
     @Test
-    fun testIsColorOs_recognizesOppoFamilyBrands() {
-        assertTrue(OppoFluidCloudAdapter.isColorOs("OnePlus", "OnePlus"))
-        assertTrue(OppoFluidCloudAdapter.isColorOs("OPPO", "OPPO"))
-        assertTrue(OppoFluidCloudAdapter.isColorOs("realme", "realme"))
-        assertTrue(OppoFluidCloudAdapter.isColorOs("oplus", "OPPO"))
-        assertFalse(OppoFluidCloudAdapter.isColorOs("Xiaomi", "Xiaomi"))
-        assertFalse(OppoFluidCloudAdapter.isColorOs("google", "Google"))
+    fun testIsColorOs_recognizesColorOsAndRealmeUiOsNames() {
+        assertTrue(OppoFluidCloudAdapter.isColorOs("ColorOS"))
+        assertTrue(OppoFluidCloudAdapter.isColorOs("realmeUI"))
+    }
+
+    @Test
+    fun testIsColorOs_rejectsOtherOsNamesAndUnknown() {
+        // 品牌是 OPPO/一加/realme 但刷了其他系统时，DeviceOs 返回的不是 ColorOS，不能走流体云分支
+        assertFalse(OppoFluidCloudAdapter.isColorOs("OxygenOS"))
+        assertFalse(OppoFluidCloudAdapter.isColorOs("H2OS"))
+        assertFalse(OppoFluidCloudAdapter.isColorOs("MIUI"))
+        assertFalse(OppoFluidCloudAdapter.isColorOs(""))
     }
 
     @Test

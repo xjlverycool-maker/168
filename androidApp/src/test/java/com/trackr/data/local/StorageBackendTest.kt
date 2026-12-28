@@ -58,7 +58,7 @@ class StorageBackendTest {
         encodeDefaults = true
     }
 
-    private val city = TransitCity(cityId = "051", cityName = "莆田", pinyin = "PuTian", mygolbsCityCode = "0", province = "福建")
+    private val city = TransitCity(cityId = "051", cityName = "莆田", pinyin = "PuTian", cityCode = "0", province = "福建")
 
     private val favorites = listOf(
         FavoriteStationLine(
@@ -68,7 +68,7 @@ class StorageBackendTest {
         ),
         FavoriteStationLine(
             id = "mg_1", cityId = "", cityName = "莆田", lineId = "mg:1", lineName = "夜1", startStop = "A", endStop = "B",
-            targetStopId = "x", targetStopName = "X", targetOrder = 2, source = DataSourceType.CUSTOM, mygolbsCityCode = "0",
+            targetStopId = "x", targetStopName = "X", targetOrder = 2, source = DataSourceType.CUSTOM, cityCode = "0",
             addedAtMillis = 1L
         )
     )
@@ -80,7 +80,7 @@ class StorageBackendTest {
             legs = listOf(
                 TransitLeg(
                     legIndex = 0, fromStopName = "甲", toStopName = "乙", fromStopLat = 25.4, fromStopLng = 119.0,
-                    candidateLines = listOf(CandidateLine(cityId = "051", cityName = "莆田", lineId = "7", lineName = "7路", fromStopOrder = 21, toStopOrder = 25, mygolbsCityCode = "0")),
+                    candidateLines = listOf(CandidateLine(cityId = "051", cityName = "莆田", lineId = "7", lineName = "7路", fromStopOrder = 21, toStopOrder = 25, cityCode = "0")),
                     walkingDistanceMeters = 104,
                     ridePath = listOf(GeoPoint(25.4, 119.0), GeoPoint(25.41, 119.01))
                 ),
