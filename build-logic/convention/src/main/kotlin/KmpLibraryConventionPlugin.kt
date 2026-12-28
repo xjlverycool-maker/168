@@ -23,10 +23,20 @@ class KmpLibraryConventionPlugin : Plugin<Project> {
 
             extensions.configure<KotlinMultiplatformExtension> {
                 jvmToolchain(TrackrVersions.JDK_TOOLCHAIN)
+                compilerOptions {
+                    // TrackrDatabase 等 expect 声明会由 KSP 生成 actual 类；Kotlin 2.5 默认把 expect/actual class 标为 Beta 告警
+                    freeCompilerArgs.add("-Xexpect-actual-classes")
+                }
 
                 (this as ExtensionAware).extensions.configure<KotlinMultiplatformAndroidLibraryTarget>("android") {
                     namespace = defaultNamespace()
-                    compileSdk = TrackrVersions.COMPILE_SDK
+                    // AGP 9.5 的 KMP 库 target 没有 compileSdkMinor 属性，但支持与
+                    // CommonExtension 相同的 compileSdk { version = release(37) { minorApiLevel = 1 } } DSL。
+                    compileSdk {
+                        version = release(TrackrVersions.COMPILE_SDK) {
+                            minorApiLevel = TrackrVersions.COMPILE_SDK_MINOR
+                        }
+                    }
                     minSdk = TrackrVersions.MIN_SDK
                     compilerOptions {
                         jvmTarget.set(JvmTarget.fromTarget(TrackrVersions.JAVA_TARGET.toString()))

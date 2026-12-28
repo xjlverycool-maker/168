@@ -16,6 +16,11 @@ dependencyResolutionManagement {
         maven("https://maven.aliyun.com/repository/public") {
             content { includeGroup("com.amap.api") }
         }
+        // 设备兼容框架 DeviceCompat（com.github.getActivity:DeviceCompat）走 JitPack；
+        // 只允许该 group 进入此仓库，避免 JitPack 参与其余依赖解析
+        maven("https://jitpack.io") {
+            content { includeGroup("com.github.getActivity") }
+        }
         google()
         mavenCentral()
     }
@@ -42,6 +47,8 @@ include(":feature:route")
 include(":feature:favorites")
 include(":feature:me")
 include(":feature:weather")
+include(":feature:metro")
+include(":feature:discover")
 include(":composeApp")
 // 第 27 步：Baseline Profile 生成器 + Macrobenchmark（要连真机跑）
 include(":baselineprofile")

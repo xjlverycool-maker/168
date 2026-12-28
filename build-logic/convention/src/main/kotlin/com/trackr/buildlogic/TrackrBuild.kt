@@ -13,13 +13,15 @@ internal object TrackrVersions {
     const val COMPILE_SDK = 37
 
     /**
-     * compileSdk 的小版本。
+     * compileSdk 的小版本（Android 17 Minor）。
      *
-     * Compose Multiplatform 1.13.0（Jetpack Compose 1.13.0）的 AAR 元数据要求
-     * `compileSdk >= 37.1`；只写 `compileSdk = 37` 会落到 android-37.0，干净构建时
-     * `checkDebugAarMetadata` 直接失败，只有增量缓存能「假绿」。
+     * Compose Multiplatform 1.13.0（Jetpack Compose 1.13.x）的 AAR 元数据要求
+     * `compileSdk >= 37.1`；本机已安装 Android SDK Platform 37.2，统一编到 37.2。
+     * 只写 `compileSdk = 37` 会落到 android-37.0，干净构建时 `checkDebugAarMetadata` 直接失败。
+     * 约定插件统一用 AGP 9.5 的 `compileSdk { version = release(37) { minorApiLevel = 2 } }` 表达，
+     * Android 应用 / 测试与 KMP 库的 Android target 都落到同一平台包。
      */
-    const val COMPILE_SDK_MINOR = 1
+    const val COMPILE_SDK_MINOR = 2
     const val MIN_SDK = 26
     const val TARGET_SDK = 36
 
@@ -41,8 +43,11 @@ internal fun Project.configureJavaToolchain() {
 
 /** `com.android.application`（`:androidApp`）的通用配置；KMP 库的 Android 目标在 `KmpLibraryConventionPlugin` 里配。 */
 internal fun Project.configureAndroidCommon(android: CommonExtension) {
-    android.compileSdk = TrackrVersions.COMPILE_SDK
-    android.compileSdkMinor = TrackrVersions.COMPILE_SDK_MINOR
+    android.compileSdk {
+        version = release(TrackrVersions.COMPILE_SDK) {
+            minorApiLevel = TrackrVersions.COMPILE_SDK_MINOR
+        }
+    }
     android.defaultConfig.minSdk = TrackrVersions.MIN_SDK
     android.compileOptions.sourceCompatibility = TrackrVersions.JAVA_TARGET
     android.compileOptions.targetCompatibility = TrackrVersions.JAVA_TARGET

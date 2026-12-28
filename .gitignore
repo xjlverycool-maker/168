@@ -68,3 +68,14 @@ iosApp/Pods/
 .env
 .env.*
 !.env.example
+
+# 临时调试产物（真机截图 / 抓包 / 本地验证输出），不入库
+verify/
+artifacts/
+
+# WorkBuddy 本地会话数据与技能镜像
+.workbuddy/
+
+# Python 缓存
+__pycache__/
+*.pyc
