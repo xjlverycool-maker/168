@@ -14,16 +14,23 @@ import com.trackr.core.domain.privacy.LocationSanitizer
 import com.trackr.core.domain.privacy.NearbyLocateMode
 import com.trackr.core.model.TransitCity
 import com.trackr.core.network.weather.CachedWeatherRepository
+import com.trackr.core.network.weather.CaiyunLifeIndexResponse
 import com.trackr.core.network.weather.CaiyunVehicleLimitResponse
+import com.trackr.core.network.weather.CaiyunWeatherResponse
 import com.trackr.core.network.weather.CityCatalog
+import com.trackr.core.network.weather.GeoPlace
 import com.trackr.core.network.weather.WeatherCity
 import com.trackr.core.network.weather.WeatherReport
 import com.trackr.core.network.weather.WeatherSnapshot
 import com.trackr.feature.weather.WeatherLogic.toLocation
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -70,10 +77,13 @@ class WeatherViewModel(
     val sideEffects: Flow<WeatherSideEffect> = _sideEffects.receiveAsFlow()
 
     private var catalog: CityCatalog = CityCatalog.EMPTY
-    private var latestRawReport: WeatherReport? = null
+    private var latestRawWeather: CaiyunWeatherResponse? = null
+    private var latestRawLife: CaiyunLifeIndexResponse? = null
     private var weatherJob: Job? = null
     private var limitJob: Job? = null
+    private var lifeJob: Job? = null
     private var regeoJob: Job? = null
+    private var geoSearchJob: Job? = null
     private var requestSeq = 0
 
     init {
@@ -123,6 +133,8 @@ class WeatherViewModel(
             WeatherEvent.DismissCitySheet -> dismissCitySheet()
             is WeatherEvent.UpdateCityQuery -> updateCityQuery(event.query)
             is WeatherEvent.SelectCity -> selectCity(event.city)
+            is WeatherEvent.SelectGeoPlace -> selectGeoPlace(event.place)
+            is WeatherEvent.SelectLifeDate -> selectLifeDate(event.dateKey)
             is WeatherEvent.ToggleLifeIndexExpand -> toggleLifeIndex(event.field)
             is WeatherEvent.ToggleAlertExpand -> toggleAlert(event.index)
             is WeatherEvent.SyncCityToBus -> syncCityToBus(event.city)
@@ -203,7 +215,7 @@ class WeatherViewModel(
 
     private fun retryVehicleLimit() {
         val location = _uiState.value.location
-        val todayKey = latestRawReport?.let { WeatherLogic.todayKeyOf(it.weather) }
+        val todayKey = latestRawWeather?.let { WeatherLogic.todayKeyOf(it) }
         loadVehicleLimitOnly(location, todayKey, forceRefresh = true, seq = requestSeq)
     }
 
@@ -212,26 +224,70 @@ class WeatherViewModel(
             emit(WeatherSideEffect.ShowSnackbar(MSG_CATALOG_FAILED))
             return
         }
+        geoSearchJob?.cancel()
         _uiState.update {
             it.copy(
                 isCitySheetOpen = true,
                 citySearchQuery = "",
                 filteredCities = catalog.cities.toImmutableList(),
+                geoSearchResults = persistentListOf(),
+                isGeoSearching = false,
             )
         }
     }
 
     private fun dismissCitySheet() {
-        _uiState.update { it.copy(isCitySheetOpen = false) }
-    }
-
-    private fun updateCityQuery(query: String) {
-        if (!_uiState.value.isCitySheetOpen) return
+        geoSearchJob?.cancel()
         _uiState.update {
             it.copy(
-                citySearchQuery = query,
-                filteredCities = catalog.search(query).toImmutableList(),
+                isCitySheetOpen = false,
+                geoSearchResults = persistentListOf(),
+                isGeoSearching = false,
             )
+        }
+    }
+
+    /**
+     * 城市搜索三级瀑布流的第一级：先查本地 494 城离线目录。
+     * 本地未命中且关键词 ≥ [MIN_GEO_QUERY_LENGTH] 字时，防抖 [GEO_SEARCH_DEBOUNCE_MS] 后请求
+     * Starplucker 正向地理编码候选区县；远程失败静默降级为空候选（不弹错误，不阻断本地搜索）。
+     */
+    private fun updateCityQuery(query: String) {
+        if (!_uiState.value.isCitySheetOpen) return
+        val local = catalog.search(query).toImmutableList()
+        val trimmed = query.trim()
+        val shouldSearchRemote = local.isEmpty() && trimmed.length >= MIN_GEO_QUERY_LENGTH
+        _uiState.update { state ->
+            state.copy(
+                citySearchQuery = query,
+                filteredCities = local,
+                geoSearchResults = if (shouldSearchRemote) state.geoSearchResults else persistentListOf(),
+                isGeoSearching = false,
+            )
+        }
+        geoSearchJob?.cancel()
+        if (!shouldSearchRemote) return
+        geoSearchJob = viewModelScope.launch {
+            delay(GEO_SEARCH_DEBOUNCE_MS)
+            if (!_uiState.value.isCitySheetOpen ||
+                _uiState.value.citySearchQuery.trim() != trimmed ||
+                _uiState.value.filteredCities.isNotEmpty()
+            ) {
+                return@launch
+            }
+            _uiState.update { it.copy(isGeoSearching = true) }
+            val result = repository.searchPlaces(trimmed, GEO_SEARCH_LIMIT)
+            val stillSameQuery = _uiState.value.isCitySheetOpen &&
+                _uiState.value.citySearchQuery.trim() == trimmed &&
+                _uiState.value.filteredCities.isEmpty()
+            if (!stillSameQuery) return@launch
+            val places = result.getOrNull().orEmpty()
+            _uiState.update {
+                it.copy(
+                    isGeoSearching = false,
+                    geoSearchResults = places.toImmutableList(),
+                )
+            }
         }
     }
 
@@ -240,9 +296,42 @@ class WeatherViewModel(
         switchLocation(known.toLocation())
     }
 
+    /** 选中远程候选区县：切到该坐标加载天气（非离线目录城市，按自定义坐标处理）。 */
+    private fun selectGeoPlace(place: GeoPlace) {
+        if (!place.hasCoordinates) return
+        val lng = place.longitude ?: return
+        val lat = place.latitude ?: return
+        val name = place.name.trim().ifBlank { place.address.trim() }.ifBlank { WeatherLogic.CUSTOM_LOCATION_NAME }
+        switchLocation(
+            WeatherLocation(
+                id = "custom",
+                name = name,
+                longitude = lng,
+                latitude = lat,
+            )
+        )
+    }
+
+    /** 点击逐日预报行（`yyyy-MM-dd`）联动切换该日期的生活指数；该日无数据时显示「当日暂无生活指数」。 */
+    private fun selectLifeDate(dateKey: String) {
+        val key = dateKey.trim()
+        if (key.isEmpty()) return
+        _uiState.update { state ->
+            val report = state.report ?: return@update state
+            val selected = report.lifeDays.firstOrNull { it.dateKey == key }
+                ?: LifeIndicesUi(dateLabel = key, dateKey = key)
+            state.copy(
+                selectedLifeDate = key,
+                report = report.copy(life = selected),
+            )
+        }
+    }
+
     private fun switchLocation(location: WeatherLocation) {
         val catalogCity = WeatherLogic.catalogCityOf(catalog, location)
-        latestRawReport = null
+        geoSearchJob?.cancel()
+        latestRawWeather = null
+        latestRawLife = null
         _uiState.update {
             it.copy(
                 location = location,
@@ -250,6 +339,8 @@ class WeatherViewModel(
                 syncableCity = catalogCity,
                 isCitySheetOpen = false,
                 citySearchQuery = "",
+                geoSearchResults = persistentListOf(),
+                isGeoSearching = false,
                 isLoading = true,
                 isRefreshing = false,
                 isLocating = false,
@@ -260,6 +351,7 @@ class WeatherViewModel(
                 vehicleLimitState = VehicleLimitUiState.Loading,
                 expandedAlertIndices = emptySet(),
                 expandedLifeFields = emptySet(),
+                selectedLifeDate = null,
                 isHourlyExpanded = false,
                 isDailyExpanded = false,
             )
@@ -355,25 +447,53 @@ class WeatherViewModel(
     private fun loadAllForLocation(location: WeatherLocation, forceRefresh: Boolean) {
         weatherJob?.cancel()
         limitJob?.cancel()
+        lifeJob?.cancel()
         regeoJob?.cancel()
         val seq = ++requestSeq
         val (outboundLng, outboundLat) = outboundCoords(location)
 
-        if (location.needsLabel) {
+        // 逆向地理编码三级瀑布流：仅当全局位置隐私允许定位时才请求。
+        // 并发请求 Starplucker 只读逆向接口与既有高德/彩云解析，Starplucker 区县名优先，失败静默回退。
+        if (location.needsLabel && isLocationAllowed()) {
             regeoJob = viewModelScope.launch {
-                repository.getLocationName(
-                    longitude = outboundLng,
-                    latitude = outboundLat,
-                    forceRefresh = forceRefresh,
-                ).onSuccess { resolved ->
-                    val address = resolved.address.trim()
-                    if (address.isNotEmpty() && WeatherLogic.isSameLocation(_uiState.value.location, location)) {
-                        val renamed = _uiState.value.location.copy(name = address, needsLabel = false)
-                        _uiState.update { state -> state.copy(location = renamed) }
-                        publishPlace(renamed, catalog)
-                    }
+                val geoDeferred = async { repository.reversePlace(outboundLng, outboundLat, forceRefresh) }
+                val legacyDeferred = async {
+                    repository.getLocationName(
+                        longitude = outboundLng,
+                        latitude = outboundLat,
+                        forceRefresh = forceRefresh,
+                    )
                 }
+                val geoPlace = geoDeferred.await().getOrNull()
+                val legacy = legacyDeferred.await().getOrNull()
+                if (seq != requestSeq || !WeatherLogic.isSameLocation(_uiState.value.location, location)) {
+                    return@launch
+                }
+                val address = geoPlace?.name?.trim()?.takeIf { it.isNotEmpty() }
+                    ?: legacy?.address?.trim()?.takeIf { it.isNotEmpty() }
+                    ?: return@launch
+                val renamed = _uiState.value.location.copy(name = address, needsLabel = false)
+                _uiState.update { state -> state.copy(location = renamed) }
+                publishPlace(renamed, catalog)
             }
+        }
+
+        // 15 天生活指数独立缓存（2 小时新鲜期）：与主天气并发拉取，失败静默降级不阻断主天气。
+        lifeJob = viewModelScope.launch {
+            val result = repository.getLifeIndices(
+                longitude = outboundLng,
+                latitude = outboundLat,
+                forceRefresh = forceRefresh,
+                onRefresh = { refreshed ->
+                    viewModelScope.launch {
+                        if (seq == requestSeq && WeatherLogic.isSameLocation(_uiState.value.location, location)) {
+                            applyLifeSnapshot(refreshed)
+                        }
+                    }
+                },
+            )
+            if (seq != requestSeq || !WeatherLogic.isSameLocation(_uiState.value.location, location)) return@launch
+            result.onSuccess { snapshot -> applyLifeSnapshot(snapshot) }
         }
 
         weatherJob = viewModelScope.launch {
@@ -437,11 +557,19 @@ class WeatherViewModel(
 
     /** 把一次天气快照（含 SWR 元信息）应用到状态：旧缓存/离线时带「更新于…」角标，新鲜数据清掉角标。 */
     private fun applyReportSnapshot(snapshot: WeatherSnapshot<WeatherReport>) {
-        val rawReport = snapshot.value
-        latestRawReport = rawReport
-        val mapped = WeatherLogic.mapReport(rawReport)
+        val rawWeather = snapshot.value.weather
+        latestRawWeather = rawWeather
+        val life = latestRawLife ?: snapshot.value.lifeIndices
+        val mapped = WeatherLogic.mapReport(WeatherReport(rawWeather, life))
+        val todayKey = WeatherLogic.todayKeyOf(rawWeather)
+        val selectedDate = resolveSelectedLifeDate(
+            daily = mapped.daily,
+            lifeDays = mapped.lifeDays,
+            current = _uiState.value.selectedLifeDate,
+            todayKey = todayKey,
+        )
         val cacheLabel = if (snapshot.isStale || snapshot.isOffline) {
-            WeatherLogic.formatCacheTime(snapshot.fetchedAtMillis, rawReport.weather.timezone)
+            WeatherLogic.formatCacheTime(snapshot.fetchedAtMillis, rawWeather.timezone)
                 .takeIf { it.isNotBlank() }
         } else {
             null
@@ -451,12 +579,52 @@ class WeatherViewModel(
                 isLoading = false,
                 isRefreshing = false,
                 errorMessage = null,
-                report = mapped,
+                report = mapped.copy(life = WeatherLogic.selectLifeDay(mapped.lifeDays, selectedDate)),
+                selectedLifeDate = selectedDate,
                 isOfflineCache = snapshot.isOffline,
                 cacheUpdatedAtLabel = cacheLabel,
                 expandedAlertIndices = state.expandedAlertIndices.filter { it in mapped.alerts.indices }.toSet(),
             )
         }
+    }
+
+    /** 生活指数快照到达（首次 / 后台刷新 / 独立缓存命中）：只刷新生活指数区，不动主天气。 */
+    private fun applyLifeSnapshot(snapshot: WeatherSnapshot<CaiyunLifeIndexResponse>) {
+        latestRawLife = snapshot.value
+        val lifeDays = WeatherLogic.mapLifeDays(snapshot.value)
+        val report = _uiState.value.report ?: return
+        val todayKey = latestRawWeather?.let { WeatherLogic.todayKeyOf(it) }
+        val selectedDate = resolveSelectedLifeDate(
+            daily = report.daily,
+            lifeDays = lifeDays,
+            current = _uiState.value.selectedLifeDate,
+            todayKey = todayKey,
+        )
+        _uiState.update { state ->
+            state.copy(
+                report = state.report?.copy(
+                    lifeDays = lifeDays,
+                    life = WeatherLogic.selectLifeDay(lifeDays, selectedDate),
+                ),
+                selectedLifeDate = selectedDate,
+            )
+        }
+    }
+
+    /** 选定联动日期：优先保留用户选中的日期（仍落在当前逐日预报或生活指数内），否则回落到今天 / 首个指数日期。 */
+    private fun resolveSelectedLifeDate(
+        daily: ImmutableList<DailyPointUi>,
+        lifeDays: ImmutableList<LifeIndicesUi>,
+        current: String?,
+        todayKey: String?,
+    ): String? {
+        if (current != null) {
+            val inDaily = daily.any { it.dateKey == current }
+            val inLife = lifeDays.any { it.dateKey == current }
+            if (inDaily || inLife || (daily.isEmpty() && lifeDays.isEmpty())) return current
+        }
+        if (todayKey != null && (daily.isEmpty() || daily.any { it.dateKey == todayKey })) return todayKey
+        return lifeDays.firstOrNull()?.dateKey ?: daily.firstOrNull()?.dateKey?.takeIf { it.isNotBlank() }
     }
 
     private fun loadVehicleLimitOnly(
@@ -542,6 +710,9 @@ class WeatherViewModel(
 
     companion object {
         private const val CURRENT_LOCATION_ID = "current"
+        private const val GEO_SEARCH_DEBOUNCE_MS = 250L
+        private const val GEO_SEARCH_LIMIT = 5
+        private const val MIN_GEO_QUERY_LENGTH = 2
         private const val MSG_LOCATION_UNAVAILABLE = "定位不可用，请选择城市或检查定位权限"
         private const val MSG_LOCATE_NEEDS_CONSENT = "需要先同意位置授权才能开启自动 / 手动定位"
         private const val MSG_LOCATION_DISABLED = "定位已关闭，请直接选择城市，或在「我的 → 出行」开启定位"

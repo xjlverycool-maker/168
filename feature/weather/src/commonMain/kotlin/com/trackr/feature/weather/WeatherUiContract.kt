@@ -3,6 +3,7 @@ package com.trackr.feature.weather
 import androidx.compose.runtime.Immutable
 import com.trackr.core.domain.privacy.NearbyLocateMode
 import com.trackr.core.network.weather.AqiTone
+import com.trackr.core.network.weather.GeoPlace
 import com.trackr.core.network.weather.WeatherCity
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
@@ -42,6 +43,12 @@ data class WeatherUiState(
     val hotCities: ImmutableList<WeatherCity> = persistentListOf(),
     val selectedCityId: String? = WeatherLogic.DEFAULT_CITY_ID,
     val syncableCity: WeatherCity? = null,
+    /** 当前联动选中的生活指数日期（`yyyy-MM-dd`，与逐日预报行点击联动） */
+    val selectedLifeDate: String? = null,
+    /** 本地 494 城离线目录未命中时，Starplucker 正向地理编码返回的候选区县（最多 5 条） */
+    val geoSearchResults: ImmutableList<GeoPlace> = persistentListOf(),
+    /** 是否正在请求远程候选区县（防抖后、请求进行中） */
+    val isGeoSearching: Boolean = false,
 )
 
 /** 今日限行独立子状态：接口失败或超时只影响限行卡片内部。 */
@@ -65,7 +72,10 @@ data class WeatherReportUi(
     val hourly: ImmutableList<HourlyPointUi> = persistentListOf(),
     /** 逐日预报：15~16 天（今天起），界面默认展示 7 天并可一键展开 */
     val daily: ImmutableList<DailyPointUi> = persistentListOf(),
+    /** 当前选中的生活指数日期（默认今天；随逐日预报行点击联动切换） */
     val life: LifeIndicesUi = LifeIndicesUi(),
+    /** 15 天逐日生活指数（`v1/lifeindex` 按 `yyyy-MM-dd` 分组，供日期联动切换） */
+    val lifeDays: ImmutableList<LifeIndicesUi> = persistentListOf(),
 )
 
 @Immutable
@@ -141,6 +151,8 @@ data class DailyPointUi(
     val rangeWidth: Float,
     val sunrise: String = "",
     val sunset: String = "",
+    /** 该日日期键 `yyyy-MM-dd`，点击逐日行时用于联动生活指数 */
+    val dateKey: String = "",
 )
 
 enum class ThreeDayRole { YESTERDAY, TODAY, TOMORROW }
@@ -169,6 +181,8 @@ data class ThreeDayPointUi(
 data class LifeIndicesUi(
     val dateLabel: String = "",
     val items: ImmutableList<LifeIndexUi> = persistentListOf(),
+    /** 该日日期键 `yyyy-MM-dd`，与预报日期 / 生活指数 entry.datetime 对齐 */
+    val dateKey: String = "",
 )
 
 @Immutable
@@ -219,6 +233,8 @@ sealed interface WeatherEvent {
     data object CycleLocateMode : WeatherEvent
     data class UpdateCityQuery(val query: String) : WeatherEvent
     data class SelectCity(val city: WeatherCity) : WeatherEvent
+    data class SelectGeoPlace(val place: GeoPlace) : WeatherEvent
+    data class SelectLifeDate(val dateKey: String) : WeatherEvent
     data class ToggleLifeIndexExpand(val field: String) : WeatherEvent
     data class ToggleAlertExpand(val index: Int) : WeatherEvent
     data class SyncCityToBus(val city: WeatherCity) : WeatherEvent

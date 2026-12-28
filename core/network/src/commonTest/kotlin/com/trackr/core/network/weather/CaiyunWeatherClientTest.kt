@@ -324,6 +324,79 @@ class CaiyunWeatherClientTest {
     }
 
     @Test
+    fun getLifeIndices_parsesFifteenDayEntriesForAllFields() = runBlocking {
+        val dates = (16..30).map { day ->
+            "2026-12-${day.toString().padStart(2, '0')}T00:00+08:00"
+        }
+        val sportEntries = dates.joinToString(",") { date ->
+            """{"datetime":"$date","level":5,"desc":"适宜","detail":"适度运动"}"""
+        }
+        val dressingEntries = dates.joinToString(",") { date ->
+            """{"datetime":"$date","level":4,"desc":"较冷","detail":"建议穿外套"}"""
+        }
+        val json = """{"status":"ok","result":{"SportIndex":[$sportEntries],"DressingIndex":[$dressingEntries]}}"""
+        var target = ""
+        val client = CaiyunWeatherClient(
+            http = mockHttpClient { request ->
+                when {
+                    request.url.endsWith("/api/ticket") -> MockReply("""{"ticket":"t1"}""")
+                    request.encodedPath == "/api/" -> {
+                        target = targetOf(request.body)
+                        MockReply(json)
+                    }
+                    else -> error("unexpected: ${request.url}")
+                }
+            },
+            nowSeconds = { 0 },
+        )
+
+        val life = client.getLifeIndices(108.94, 34.27)
+
+        assertTrue(target.contains("/v1/lifeindex/?token=<t1>"))
+        assertTrue(target.contains("lng=108.94&lat=34.27"))
+        assertTrue(
+            target.contains(
+                "fields=SportIndex,RoadConditionIndex,UltravioletIndex,DressingIndex," +
+                    "ColdRiskIndex,TravelIndex,AnglingIndex,CarWashingIndex",
+            ),
+        )
+        assertEquals(15, life.result.SportIndex.size)
+        assertEquals(15, life.result.DressingIndex.size)
+        assertEquals(15, life.result.entriesOf("DressingIndex").size)
+        assertEquals("2026-12-16", life.result.SportIndex.first().datetime.take(10))
+        assertEquals("2026-12-30", life.result.SportIndex.last().datetime.take(10))
+        assertEquals(4, life.result.entriesOf("DressingIndex").first().level)
+    }
+
+    @Test
+    fun getWeatherReport_lifeIndexFailure_degradesWithoutFailingWeather() = runBlocking {
+        val client = CaiyunWeatherClient(
+            http = mockHttpClient { request ->
+                when {
+                    request.url.endsWith("/api/ticket") -> MockReply("""{"ticket":"t1"}""")
+                    request.encodedPath == "/api/" -> {
+                        val target = targetOf(request.body)
+                        if ("lifeindex" in target) {
+                            MockReply("""{"status":"error","message":"life index unavailable"}""")
+                        } else {
+                            MockReply(weatherJson)
+                        }
+                    }
+                    else -> error("unexpected: ${request.url}")
+                }
+            },
+            nowSeconds = { 1797351077L },
+        )
+
+        val report = client.getWeatherReport(108.96799, 34.073274)
+
+        assertEquals("ok", report.weather.status)
+        assertEquals(-0.83, report.weather.result.realtime.temperature)
+        assertEquals("unavailable", report.lifeIndices.status)
+        assertTrue(report.lifeIndices.result.entriesOf("SportIndex").isEmpty())
+    }
+
+    @Test
     fun coordinateFormatting_matchesJsNumberToString() {
         assertEquals("108.96799", CaiyunWeatherClient.coordinate(108.96799))
         assertEquals("108", CaiyunWeatherClient.coordinate(108.0))

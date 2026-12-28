@@ -61,14 +61,27 @@ class OutboundPrivacyTest {
         assertTrue(WeatherOutboundHosts.isAllowed("https://api.caiyunapp.com/v1/vehicle_limit"))
         assertTrue(WeatherOutboundHosts.isAllowed("https://caiyunapp.com/fcgi-bin/v1/coord2text.py"))
         assertTrue(WeatherOutboundHosts.isAllowed("https://restapi.amap.com/v3/geocode/regeo"))
+        assertTrue(WeatherOutboundHosts.isAllowed("https://starplucker.cyapi.cn/v3/geo/geocode?keyword=x&limit=5&lang=zh_CN"))
+        assertTrue(WeatherOutboundHosts.isAllowed("https://starplucker.cyapi.cn/v3/geo/reverse?latitude=45.34&longitude=130.84&lang=zh_CN"))
 
         // 明文即使域名在白名单也拒绝
         assertFalse(WeatherOutboundHosts.isAllowed("http://api.caiyunapp.com/v1/vehicle_limit"))
+        assertFalse(WeatherOutboundHosts.isAllowed("http://starplucker.cyapi.cn/v3/geo/geocode?keyword=x"))
         // 未列入白名单的域名拒绝
         assertFalse(WeatherOutboundHosts.isAllowed("https://evil.example.com/collect"))
+        // 裸域不在白名单：只认 starplucker 子域的精确只读路径
+        assertFalse(WeatherOutboundHosts.isAllowed("https://cyapi.cn/v3/geo/geocode?keyword=x"))
+        // 只读路径白名单：其他路径 / 根路径一律拒绝
+        assertFalse(WeatherOutboundHosts.isAllowed("https://starplucker.cyapi.cn/"))
+        assertFalse(WeatherOutboundHosts.isAllowed("https://starplucker.cyapi.cn/v3/geo/geocode/extra"))
+        assertFalse(WeatherOutboundHosts.isAllowed("https://starplucker.cyapi.cn/v3/user/profile"))
+        assertFalse(WeatherOutboundHosts.isAllowed("https://caiyunapp.com/"))
+        assertFalse(WeatherOutboundHosts.isAllowed("https://caiyunapp.com/h5/ad.html"))
         // 广告 / 追踪域名单列，永不放行
         assertFalse(WeatherOutboundHosts.isAllowed("https://ctrace.yg84.com/trace"))
         assertFalse(WeatherOutboundHosts.isAllowed("https://gather.colorfulclouds.net/v1/ping"))
+        assertTrue("gather.colorfulclouds.net" in WeatherOutboundHosts.BLOCKED_AD_OR_TRACKING)
+        assertTrue("ccops.net" in WeatherOutboundHosts.BLOCKED_AD_OR_TRACKING)
         listOf(
             "https://ctrace.yg84.com/trace",
             "https://ssp.yg84.com/ad",

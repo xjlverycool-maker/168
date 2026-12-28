@@ -162,6 +162,68 @@ class DefaultWeatherApiTest {
     }
 
     @Test
+    fun weatherAndLifeIndices_routeSeparatelyToCaiyun() = runBlocking {
+        val targets = mutableListOf<String>()
+        val api = DefaultWeatherApi(
+            http = mockHttpClient { request ->
+                when {
+                    request.url == "https://h5.caiyunapp.com/api/ticket" -> MockReply("""{"ticket":"t"}""")
+                    request.url.startsWith("https://h5.caiyunapp.com/api/?ticket=") -> {
+                        val target = targetOf(request.body)
+                        targets += target
+                        when {
+                            "v2.5/" in target && "/weather" in target -> MockReply(weatherJson)
+                            "lifeindex" in target -> MockReply(lifeJson)
+                            else -> error("unexpected target: $target")
+                        }
+                    }
+                    else -> error("unexpected request: ${request.url}")
+                }
+            },
+            config = WeatherConfig.NONE,
+            cityCatalog = CityCatalog.EMPTY,
+        )
+
+        val weather = api.weather(108.96799, 34.073274)
+        assertEquals(1.2, weather.result.realtime.temperature)
+
+        val life = api.lifeIndices(108.96799, 34.073274)
+        assertEquals("较适宜", life.result.entriesOf("SportIndex").single().desc)
+        assertEquals(2, targets.size)
+        assertTrue(targets.any { it.contains("v2.5/<t2.5>/108.96799,34.073274/weather") })
+        assertTrue(targets.any { it.contains("v1/lifeindex/?token=<t1>&lng=108.96799&lat=34.073274") })
+    }
+
+    @Test
+    fun starpluckerGeo_endpointsRouteToHttpsReadonlyHost() = runBlocking {
+        val urls = mutableListOf<String>()
+        val api = DefaultWeatherApi(
+            http = mockHttpClient { request ->
+                urls += request.url
+                when (request.encodedPath) {
+                    "/v3/geo/geocode" -> MockReply(
+                        """{"items":[{"name":"滴道区","latitude":45.349068,"longitude":130.844193}]}""",
+                    )
+                    "/v3/geo/reverse" -> MockReply("""{"name":"滴道区","address":"黑龙江省 鸡西市 滴道区"}""")
+                    else -> error("unexpected request: ${request.url}")
+                }
+            },
+            config = WeatherConfig.NONE,
+            cityCatalog = CityCatalog.EMPTY,
+        )
+
+        val places = api.searchGeo("滴道", limit = 5)
+        val reverse = api.reverseGeo(130.844193, 45.349068)
+
+        assertEquals("滴道区", places.single().name)
+        assertEquals(45.349068, places.single().latitude)
+        assertEquals("滴道区", reverse?.name)
+        assertEquals("黑龙江省 鸡西市 滴道区", reverse?.address)
+        assertEquals(2, urls.size)
+        assertTrue(urls.all { it.startsWith("https://starplucker.cyapi.cn/v3/geo/") })
+    }
+
+    @Test
     fun cities_returnsBundledCatalogWithoutNetwork() = runBlocking {
         val catalog = CityCatalog(
             listOf(

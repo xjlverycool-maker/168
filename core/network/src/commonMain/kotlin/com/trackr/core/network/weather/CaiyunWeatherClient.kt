@@ -76,10 +76,20 @@ class CaiyunWeatherClient(
         return fetchViaProxy(target)
     }
 
-    /** 天气与生活指数并行请求，任意一个失败则整体失败。 */
+    /**
+     * 天气与生活指数并行请求：天气失败整体失败；生活指数失败时降级为空响应（不阻断主天气）。
+     */
     suspend fun getWeatherReport(longitude: Double, latitude: Double): WeatherReport = coroutineScope {
         val weather = async { getWeather(longitude, latitude) }
-        val life = async { getLifeIndices(longitude, latitude) }
+        val life = async {
+            try {
+                getLifeIndices(longitude, latitude)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Throwable) {
+                CaiyunLifeIndexResponse(status = "unavailable")
+            }
+        }
         WeatherReport(weather.await(), life.await())
     }
 

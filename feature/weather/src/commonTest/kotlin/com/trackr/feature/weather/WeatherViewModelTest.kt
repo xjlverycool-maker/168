@@ -21,6 +21,8 @@ import com.trackr.core.network.weather.CaiyunWeatherResponse
 import com.trackr.core.network.weather.CityCatalog
 import com.trackr.core.network.weather.DailySkycon
 import com.trackr.core.network.weather.DailyWeather
+import com.trackr.core.network.weather.GeoPlace
+import com.trackr.core.network.weather.LifeIndexEntry
 import com.trackr.core.network.weather.LifeIndexResult
 import com.trackr.core.network.weather.RealtimeWeather
 import com.trackr.core.network.weather.ResolvedLocation
@@ -633,6 +635,174 @@ class WeatherViewModelTest {
         )
     }
 
+    // ---------- 地理编码瀑布流与生活指数联动 ----------
+
+    @Test
+    fun geoSearch_localHitNeverCallsRemote_andRemoteCandidatesShownAfterDebounce() = runTest(main.dispatcher) {
+        val api = FakeWeatherApi()
+        api.searchGeoHandler = { _, _ ->
+            listOf(GeoPlace("滴道区", "黑龙江省 鸡西市 滴道区", 45.349068, 130.844193))
+        }
+        val vm = createVm(api)
+        testScheduler.advanceUntilIdle()
+
+        vm.onEvent(WeatherEvent.OpenCitySheet)
+        vm.onEvent(WeatherEvent.UpdateCityQuery("西安"))
+        assertEquals(listOf("西安"), vm.uiState.value.filteredCities.map { it.name })
+        testScheduler.advanceUntilIdle()
+        assertTrue(api.geoSearchCalls.isEmpty(), "本地 494 城命中时不发远程请求")
+
+        vm.onEvent(WeatherEvent.UpdateCityQuery("滴道"))
+        testScheduler.advanceTimeBy(200)
+        testScheduler.runCurrent()
+        assertTrue(api.geoSearchCalls.isEmpty(), "250ms 防抖期内不请求远程")
+
+        testScheduler.advanceUntilIdle()
+        val state = vm.uiState.value
+        assertTrue(state.filteredCities.isEmpty())
+        assertEquals(listOf("滴道区"), state.geoSearchResults.map { it.name })
+        assertEquals(130.844193, state.geoSearchResults.single().longitude)
+        assertFalse(state.isGeoSearching)
+        assertEquals(listOf("滴道" to 5), api.geoSearchCalls)
+    }
+
+    @Test
+    fun geoSearch_failureSilentlyDegradesWithoutSnackbar() = runTest(main.dispatcher) {
+        val api = FakeWeatherApi()
+        api.searchGeoHandler = { _, _ -> throw WeatherException.Http(503) }
+        val vm = createVm(api)
+        val effects = collectEffects(vm)
+        testScheduler.advanceUntilIdle()
+
+        vm.onEvent(WeatherEvent.OpenCitySheet)
+        vm.onEvent(WeatherEvent.UpdateCityQuery("滴道"))
+        testScheduler.advanceUntilIdle()
+
+        val state = vm.uiState.value
+        assertTrue(state.geoSearchResults.isEmpty())
+        assertFalse(state.isGeoSearching)
+        assertTrue(state.isCitySheetOpen, "远程失败不关闭城市面板")
+        assertTrue(effects.isEmpty(), "失败静默降级，不弹 Snackbar")
+        assertEquals(1, api.geoSearchCalls.size)
+    }
+
+    @Test
+    fun selectGeoPlace_switchesToCandidateCoordinatesAndClosesSheet() = runTest(main.dispatcher) {
+        val place = GeoPlace("滴道区", "黑龙江省 鸡西市 滴道区", 45.349068, 130.844193)
+        val api = FakeWeatherApi()
+        api.searchGeoHandler = { _, _ -> listOf(place) }
+        val vm = createVm(api)
+        testScheduler.advanceUntilIdle()
+
+        vm.onEvent(WeatherEvent.OpenCitySheet)
+        vm.onEvent(WeatherEvent.UpdateCityQuery("滴道"))
+        testScheduler.advanceUntilIdle()
+
+        vm.onEvent(WeatherEvent.SelectGeoPlace(place))
+        testScheduler.advanceUntilIdle()
+
+        val state = vm.uiState.value
+        assertFalse(state.isCitySheetOpen)
+        assertEquals("", state.citySearchQuery)
+        assertEquals("custom", state.location.id)
+        assertEquals("滴道区", state.location.name)
+        assertEquals(130.844193, state.location.longitude)
+        assertEquals(45.349068, state.location.latitude)
+        assertFalse(state.location.needsLabel)
+        assertNull(state.syncableCity)
+        assertEquals(130.844193 to 45.349068, api.reportCalls.last())
+        assertNotNull(state.report)
+    }
+
+    @Test
+    fun reverseGeo_prefersStarpluckerDistrictName_andFallsBackSilentlyToLegacy() = runTest(main.dispatcher) {
+        val api = FakeWeatherApi()
+        api.reverseGeoHandler = { _, _ -> GeoPlace(name = "滴道区", address = "黑龙江省 鸡西市 滴道区") }
+        api.nameHandler = { _, _ -> ResolvedLocation(address = "鸡西市", source = "coord2text") }
+        val vm = createVm(api, args = WeatherArgs(lng = 130.844193, lat = 45.349068))
+        testScheduler.advanceUntilIdle()
+
+        assertEquals("滴道区", vm.uiState.value.location.name)
+        assertEquals(listOf(130.844193 to 45.349068), api.reverseGeoCalls)
+        assertEquals(listOf(130.844193 to 45.349068), api.nameCalls, "只读逆向与既有解析并发请求")
+
+        val fallbackApi = FakeWeatherApi()
+        fallbackApi.reverseGeoHandler = { _, _ -> throw WeatherException.Network(RuntimeException("geo down")) }
+        fallbackApi.nameHandler = { _, _ -> ResolvedLocation(address = "鸡西市", source = "caiyun") }
+        val fallbackVm = createVm(fallbackApi, args = WeatherArgs(lng = 130.844193, lat = 45.349068))
+        testScheduler.advanceUntilIdle()
+
+        assertEquals("鸡西市", fallbackVm.uiState.value.location.name)
+        assertFalse(fallbackVm.uiState.value.location.needsLabel)
+        assertNotNull(fallbackVm.uiState.value.report)
+    }
+
+    @Test
+    fun reverseGeo_whenLocationPrivacyDisabled_skipsStarpluckerAndLegacyLookups() = runTest(main.dispatcher) {
+        val api = FakeWeatherApi()
+        api.reverseGeoHandler = { _, _ -> GeoPlace(name = "滴道区") }
+        api.nameHandler = { _, _ -> ResolvedLocation(address = "鸡西市", source = "caiyun") }
+        val privacy = InMemoryLocationPrivacyRepository(LocationPrivacyDefaults.INITIAL)
+        val vm = createVm(
+            api,
+            args = WeatherArgs(lng = 130.844193, lat = 45.349068),
+            locationPrivacyRepository = privacy,
+        )
+        testScheduler.advanceUntilIdle()
+
+        assertTrue(api.reverseGeoCalls.isEmpty(), "定位隐私未允许时不请求逆向地理编码")
+        assertTrue(api.nameCalls.isEmpty())
+        assertTrue(vm.uiState.value.location.needsLabel)
+        assertNotNull(vm.uiState.value.report)
+    }
+
+    @Test
+    fun lifeIndices_loadsIndependentlyAndDateSelectionSwitchesAdvice() = runTest(main.dispatcher) {
+        val api = FakeWeatherApi()
+        val vm = createVm(api)
+        testScheduler.advanceUntilIdle()
+
+        val loaded = vm.uiState.value
+        assertEquals(listOf(108.94 to 34.27), api.lifeCalls)
+        assertEquals(listOf("2024-12-16", "2024-12-17"), loaded.report?.lifeDays?.map { it.dateKey })
+        assertEquals("2024-12-16", loaded.selectedLifeDate)
+        assertEquals("较冷", loaded.report?.life?.items?.first { it.field == "DressingIndex" }?.desc)
+
+        vm.onEvent(WeatherEvent.SelectLifeDate("2024-12-17"))
+        assertEquals("2024-12-17", vm.uiState.value.selectedLifeDate)
+        val day2 = vm.uiState.value.report!!.life
+        assertEquals("2024-12-17", day2.dateKey)
+        assertEquals("建议穿羽绒服", day2.items.first { it.field == "DressingIndex" }.detail)
+        assertEquals("雨雪路滑", day2.items.first { it.field == "RoadConditionIndex" }.detail)
+        assertEquals("有降水", day2.items.first { it.field == "CarWashingIndex" }.detail)
+
+        vm.onEvent(WeatherEvent.SelectLifeDate("2024-12-30"))
+        val empty = vm.uiState.value.report!!.life
+        assertTrue(empty.items.isEmpty(), "超出 15 天生活指数的日期显示空态")
+        assertEquals("2024-12-30", empty.dateLabel)
+
+        vm.onEvent(WeatherEvent.SelectLifeDate("2024-12-16"))
+        assertEquals("较冷", vm.uiState.value.report!!.life.items.first { it.field == "DressingIndex" }.desc)
+    }
+
+    @Test
+    fun lifeIndicesFailure_degradesSilentlyWithoutBlockingWeather() = runTest(main.dispatcher) {
+        val api = FakeWeatherApi()
+        api.lifeHandler = { _, _ -> throw WeatherException.Http(503) }
+        val vm = createVm(api)
+        val effects = collectEffects(vm)
+        testScheduler.advanceUntilIdle()
+
+        val state = vm.uiState.value
+        assertNotNull(state.report, "生活指数失败不能阻断主天气")
+        assertNull(state.errorMessage)
+        assertFalse(state.isLoading)
+        assertTrue(state.report.lifeDays.isEmpty())
+        assertTrue(state.report.life.items.isEmpty())
+        assertTrue(effects.isEmpty(), "生活指数降级静默，不弹 Snackbar")
+        assertEquals("西安晴", state.report.current.keypoint)
+    }
+
     // ---------- 辅助 ----------
 
     private fun TestScope.createVm(
@@ -678,17 +848,43 @@ class WeatherViewModelTest {
 
     private class FakeWeatherApi : WeatherApi {
         val reportCalls = mutableListOf<Pair<Double, Double>>()
+        val lifeCalls = mutableListOf<Pair<Double, Double>>()
         val vehicleCalls = mutableListOf<Pair<Double, Double>>()
         val nameCalls = mutableListOf<Pair<Double, Double>>()
+        val geoSearchCalls = mutableListOf<Pair<String, Int>>()
+        val reverseGeoCalls = mutableListOf<Pair<Double, Double>>()
 
         var reportHandler: suspend (Double, Double) -> WeatherReport = { _, _ -> sampleReport() }
+        var lifeHandler: suspend (Double, Double) -> CaiyunLifeIndexResponse = { _, _ -> sampleLifePayload() }
         var vehicleHandler: suspend (Double, Double) -> CaiyunVehicleLimitResponse = { _, _ -> sampleVehiclePayload() }
         var nameHandler: suspend (Double, Double) -> ResolvedLocation =
             { _, _ -> ResolvedLocation(address = "测试区", source = "coord2text") }
+        var searchGeoHandler: suspend (String, Int) -> List<GeoPlace> = { _, _ -> emptyList() }
+        var reverseGeoHandler: suspend (Double, Double) -> GeoPlace? = { _, _ -> null }
 
         override suspend fun report(longitude: Double, latitude: Double): WeatherReport {
             reportCalls += longitude to latitude
             return reportHandler(longitude, latitude)
+        }
+
+        override suspend fun weather(longitude: Double, latitude: Double): CaiyunWeatherResponse {
+            reportCalls += longitude to latitude
+            return reportHandler(longitude, latitude).weather
+        }
+
+        override suspend fun lifeIndices(longitude: Double, latitude: Double): CaiyunLifeIndexResponse {
+            lifeCalls += longitude to latitude
+            return lifeHandler(longitude, latitude)
+        }
+
+        override suspend fun searchGeo(keyword: String, limit: Int): List<GeoPlace> {
+            geoSearchCalls += keyword to limit
+            return searchGeoHandler(keyword, limit)
+        }
+
+        override suspend fun reverseGeo(longitude: Double, latitude: Double): GeoPlace? {
+            reverseGeoCalls += longitude to latitude
+            return reverseGeoHandler(longitude, latitude)
         }
 
         override suspend fun vehicleLimit(longitude: Double, latitude: Double): CaiyunVehicleLimitResponse {
@@ -754,6 +950,24 @@ class WeatherViewModelTest {
             )
             return WeatherReport(weather, CaiyunLifeIndexResponse(status = "ok", result = LifeIndexResult()))
         }
+
+        fun sampleLifePayload(): CaiyunLifeIndexResponse = CaiyunLifeIndexResponse(
+            status = "ok",
+            result = LifeIndexResult(
+                DressingIndex = listOf(
+                    LifeIndexEntry("2024-12-16T00:00:00+08:00", 3, "较冷", "建议穿薄外套"),
+                    LifeIndexEntry("2024-12-17T00:00:00+08:00", 2, "寒冷", "建议穿羽绒服"),
+                ),
+                RoadConditionIndex = listOf(
+                    LifeIndexEntry("2024-12-16T00:00:00+08:00", 4, "较适宜", "路面干燥"),
+                    LifeIndexEntry("2024-12-17T00:00:00+08:00", 1, "不宜", "雨雪路滑"),
+                ),
+                CarWashingIndex = listOf(
+                    LifeIndexEntry("2024-12-16T00:00:00+08:00", 3, "较适宜", "适合洗车"),
+                    LifeIndexEntry("2024-12-17T00:00:00+08:00", 1, "不宜", "有降水"),
+                ),
+            ),
+        )
 
         fun sampleVehiclePayload(): CaiyunVehicleLimitResponse = CaiyunVehicleLimitResponse(
             status = "ok",

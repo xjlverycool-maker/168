@@ -21,6 +21,7 @@ import com.trackr.core.domain.privacy.NearbyLocateMode
 import com.trackr.core.model.ThemeMode
 import com.trackr.core.model.UiMode
 import com.trackr.core.network.weather.AqiTone
+import com.trackr.core.network.weather.GeoPlace
 import com.trackr.core.network.weather.WeatherCity
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toPersistentList
@@ -64,6 +65,7 @@ class WeatherScreenTest {
     private fun xianState(
         expandedAlerts: Set<Int> = emptySet(),
         expandedLife: Set<String> = emptySet(),
+        selectedLifeDate: String? = "2026-12-16",
     ): WeatherUiState = WeatherUiState(
         location = WeatherLocation(
             id = "076",
@@ -186,6 +188,7 @@ class WeatherScreenTest {
                     rangeWidth = 50f,
                     sunrise = "07:38",
                     sunset = "17:36",
+                    dateKey = "2026-12-16",
                 ),
                 DailyPointUi(
                     dayLabel = "明天",
@@ -198,6 +201,7 @@ class WeatherScreenTest {
                     rangeWidth = 35f,
                     sunrise = "07:39",
                     sunset = "17:37",
+                    dateKey = "2026-12-17",
                 ),
                 DailyPointUi(
                     dayLabel = "周四",
@@ -208,10 +212,12 @@ class WeatherScreenTest {
                     high = "8°",
                     rangeLeft = 40f,
                     rangeWidth = 40f,
+                    dateKey = "2026-12-18",
                 ),
             ),
             life = LifeIndicesUi(
                 dateLabel = "12月16日",
+                dateKey = "2026-12-16",
                 items = persistentListOf(
                     LifeIndexUi(
                         field = "RoadConditionIndex",
@@ -243,6 +249,34 @@ class WeatherScreenTest {
                     ),
                 ),
             ),
+            lifeDays = persistentListOf(
+                LifeIndicesUi(
+                    dateLabel = "2026-12-16",
+                    dateKey = "2026-12-16",
+                    items = persistentListOf(
+                        LifeIndexUi(
+                            field = "DressingIndex",
+                            label = "穿衣",
+                            level = 5,
+                            desc = "寒冷",
+                            detail = "建议穿羽绒服、厚毛衣等冬季服装",
+                        ),
+                    ),
+                ),
+                LifeIndicesUi(
+                    dateLabel = "2026-12-17",
+                    dateKey = "2026-12-17",
+                    items = persistentListOf(
+                        LifeIndexUi(
+                            field = "DressingIndex",
+                            label = "穿衣",
+                            level = 4,
+                            desc = "较冷",
+                            detail = "建议穿棉服或厚外套",
+                        ),
+                    ),
+                ),
+            ),
         ),
         vehicleLimitState = VehicleLimitUiState.Loaded(
             VehicleLimitUi(
@@ -262,6 +296,7 @@ class WeatherScreenTest {
         expandedLifeFields = expandedLife,
         selectedCityId = "076",
         syncableCity = xian,
+        selectedLifeDate = selectedLifeDate,
     )
 
     private fun render(
@@ -643,6 +678,7 @@ class WeatherScreenTest {
         rule.onNodeWithTag("weather_hot_city_076").performClick()
 
         rule.onNodeWithTag("weather_city_search").performTextInput("北京")
+        rule.waitForIdle()
         rule.onNodeWithTag("weather_city_row_027").performClick()
         rule.onNodeWithTag("weather_city_use_location").performClick()
 
@@ -666,6 +702,120 @@ class WeatherScreenTest {
 
         rule.onNodeWithTag("weather_city_sheet").assertIsDisplayed()
         rule.onNodeWithText("没有找到匹配的城市").assertIsDisplayed()
+    }
+
+    @Test
+    fun citySheetGeoSearching_showsOnlineSearchHint() {
+        render(
+            xianState().copy(
+                isCitySheetOpen = true,
+                citySearchQuery = "滴道",
+                filteredCities = persistentListOf(),
+                hotCities = persistentListOf(),
+                isGeoSearching = true,
+            )
+        )
+        rule.waitForIdle()
+
+        rule.onNodeWithTag("weather_geo_searching").assertIsDisplayed()
+        rule.onNodeWithText("正在搜索候选区县…").assertIsDisplayed()
+        rule.onNodeWithText("没有找到匹配的城市").assertDoesNotExist()
+    }
+
+    @Test
+    fun citySheetGeoResults_showCandidates_andClickEmitsSelectGeoPlace() {
+        val place = GeoPlace(
+            name = "滴道区",
+            address = "黑龙江省 鸡西市 滴道区",
+            latitude = 45.349068,
+            longitude = 130.844193,
+        )
+        val events = mutableListOf<WeatherEvent>()
+        render(
+            xianState().copy(
+                isCitySheetOpen = true,
+                citySearchQuery = "滴道",
+                filteredCities = persistentListOf(),
+                hotCities = persistentListOf(),
+                geoSearchResults = persistentListOf(place),
+            ),
+            events = events,
+        )
+        rule.waitForIdle()
+
+        rule.onNodeWithText("候选区县（在线）").assertIsDisplayed()
+        rule.onNodeWithTag("weather_geo_results").assertIsDisplayed()
+        rule.onNodeWithText("滴道区").assertIsDisplayed()
+        rule.onNodeWithText("黑龙江省 鸡西市 滴道区").assertIsDisplayed()
+        rule.onNodeWithTag("weather_geo_row_0").performClick()
+
+        assertEquals(listOf<WeatherEvent>(WeatherEvent.SelectGeoPlace(place)), events)
+    }
+
+    // ---------- 生活指数与逐日日期联动 ----------
+
+    @Test
+    fun dailyRowClick_emitsSelectLifeDate_andSelectedRowIsHighlighted() {
+        val events = mutableListOf<WeatherEvent>()
+        render(xianState(selectedLifeDate = "2026-12-17"), events = events)
+
+        scrollToTag("weather_daily_row_2026-12-17")
+        rule.onNodeWithTag("weather_daily_row_2026-12-17").performClick()
+
+        assertEquals(listOf<WeatherEvent>(WeatherEvent.SelectLifeDate("2026-12-17")), events)
+        rule.onNodeWithTag("weather_daily_row_2026-12-17").assertIsDisplayed()
+    }
+
+    @Test
+    fun lifeDayWithoutItems_showsEmptyHintInsteadOfGrid() {
+        val base = xianState(selectedLifeDate = "2026-12-30")
+        render(
+            base.copy(
+                report = base.report!!.copy(
+                    life = LifeIndicesUi(dateLabel = "2026-12-30", dateKey = "2026-12-30"),
+                ),
+            )
+        )
+
+        scrollToTag("weather_life_card")
+        rule.onNodeWithText("2026-12-30").assertIsDisplayed()
+        rule.onNodeWithText("当日暂无生活指数").assertIsDisplayed()
+        rule.onNodeWithTag("weather_life_item_RoadConditionIndex").assertDoesNotExist()
+    }
+
+    @Test
+    fun selectedLifeDay_rendersThatDaysAdviceInGrid() {
+        val base = xianState(selectedLifeDate = "2026-12-17")
+        val report = base.report ?: error("夹具缺少 report")
+        val day17 = report.lifeDays[1]
+        render(
+            base.copy(
+                report = report.copy(life = day17),
+            )
+        )
+
+        scrollToTag("weather_life_card")
+        rule.onNodeWithText("2026-12-17").assertIsDisplayed()
+        rule.onNodeWithTag("weather_life_item_DressingIndex").assertIsDisplayed()
+        rule.onNodeWithText("较冷").assertIsDisplayed()
+        rule.onNodeWithText("建议穿棉服或厚外套").assertDoesNotExist()
+    }
+
+    @Test
+    fun lifeCardHidden_whenNoLifeDaysAndNoItems() {
+        val base = xianState()
+        render(
+            base.copy(
+                report = base.report!!.copy(
+                    life = LifeIndicesUi(),
+                    lifeDays = persistentListOf(),
+                ),
+            )
+        )
+
+        scrollToTag("weather_vehicle_card")
+        rule.onNodeWithTag("weather_life_card").assertDoesNotExist()
+        rule.onNodeWithTag("weather_vehicle_card").assertIsDisplayed()
     }
 
     // ---------- 头图 Lottie 动效与降级 ----------

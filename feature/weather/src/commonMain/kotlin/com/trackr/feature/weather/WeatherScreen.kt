@@ -9,6 +9,7 @@ package com.trackr.feature.weather
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -29,6 +30,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -52,7 +56,11 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -62,7 +70,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.trackr.core.designsystem.icon.TrackrIcons
+import com.trackr.core.network.weather.GeoPlace
 import com.trackr.core.network.weather.WeatherCity
+import com.trackr.ui.animation.LocalAnimationEnabled
 import com.trackr.feature.weather.resources.Res as WRes
 import com.trackr.feature.weather.resources.weather_back
 import com.trackr.feature.weather.resources.weather_city_empty
@@ -216,10 +226,13 @@ fun WeatherScreen(
             query = state.citySearchQuery,
             hotCities = state.hotCities,
             filteredCities = state.filteredCities,
+            geoResults = state.geoSearchResults,
+            isGeoSearching = state.isGeoSearching,
             selectedCityId = state.selectedCityId,
             isLocating = state.isLocating,
             onQueryChange = { onEvent(WeatherEvent.UpdateCityQuery(it)) },
             onSelectCity = { onEvent(WeatherEvent.SelectCity(it)) },
+            onSelectGeoPlace = { onEvent(WeatherEvent.SelectGeoPlace(it)) },
             onRequestLocation = { onEvent(WeatherEvent.RequestCurrentLocation) },
             onDismiss = { onEvent(WeatherEvent.DismissCitySheet) },
         )
@@ -317,6 +330,8 @@ private fun WeatherReportList(
                     isExpanded = state.isDailyExpanded,
                     onToggleExpand = { onEvent(WeatherEvent.ToggleDailyExpand) },
                     modifier = Modifier.testTag("weather_daily_card"),
+                    selectedDateKey = state.selectedLifeDate,
+                    onSelectDate = { onEvent(WeatherEvent.SelectLifeDate(it)) },
                 )
             }
         }
@@ -328,6 +343,7 @@ private fun WeatherReportList(
                 onToggleExpand = { onEvent(WeatherEvent.ToggleLifeIndexExpand(it)) },
                 limitState = state.vehicleLimitState,
                 onRetryVehicleLimit = { onEvent(WeatherEvent.RetryVehicleLimit) },
+                showLifeCard = report.lifeDays.isNotEmpty(),
             )
         }
 
@@ -386,13 +402,17 @@ private fun CityPickerBottomSheet(
     query: String,
     hotCities: ImmutableList<WeatherCity>,
     filteredCities: ImmutableList<WeatherCity>,
+    geoResults: ImmutableList<GeoPlace>,
+    isGeoSearching: Boolean,
     selectedCityId: String?,
     isLocating: Boolean,
     onQueryChange: (String) -> Unit,
     onSelectCity: (WeatherCity) -> Unit,
+    onSelectGeoPlace: (GeoPlace) -> Unit,
     onRequestLocation: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val animationsEnabled = LocalAnimationEnabled.current
     val sheetState = rememberBottomSheetState(
             initialValue = SheetValue.Hidden,
             enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
@@ -407,7 +427,13 @@ private fun CityPickerBottomSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp)
-                .animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()),
+                .animateContentSize(
+                    animationSpec = if (animationsEnabled) {
+                        MaterialTheme.motionScheme.defaultSpatialSpec()
+                    } else {
+                        snap()
+                    },
+                ),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(
@@ -447,15 +473,33 @@ private fun CityPickerBottomSheet(
                     )
                 }
             }
+            // 搜索框：M3 1.5+ TextFieldState API，与外部 query 状态双向同步（snapshotFlow 下一帧派发）
+            val queryState = rememberTextFieldState(initialText = query)
+            val latestQuery by rememberUpdatedState(query)
+            LaunchedEffect(query) {
+                if (queryState.text.toString() != query) {
+                    queryState.setTextAndPlaceCursorAtEnd(query)
+                }
+            }
+            LaunchedEffect(queryState) {
+                snapshotFlow { queryState.text.toString() }.collect { current ->
+                    if (current != latestQuery) onQueryChange(current)
+                }
+            }
             OutlinedTextField(
-                value = query,
-                onValueChange = onQueryChange,
+                state = queryState,
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("weather_city_search"),
-                singleLine = true,
+                lineLimits = TextFieldLineLimits.SingleLine,
                 shape = RoundedCornerShape(16.dp),
-                placeholder = { Text("输入城市名、省份或拼音首字母（如 xa）") },
+                placeholder = {
+                    Text(
+                        text = "搜索城市名、省份或拼音",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
                 leadingIcon = {
                     Icon(
                         imageVector = TrackrIcons.Search,
@@ -463,7 +507,7 @@ private fun CityPickerBottomSheet(
                     )
                 },
                 trailingIcon = {
-                    if (query.isNotEmpty()) {
+                    if (queryState.text.isNotEmpty()) {
                         IconButton(onClick = { onQueryChange("") }) {
                             Icon(
                                 imageVector = TrackrIcons.Close,
@@ -498,17 +542,100 @@ private fun CityPickerBottomSheet(
                 }
             }
             if (filteredCities.isEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(120.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = stringResource(WRes.string.weather_city_empty),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                when {
+                    isGeoSearching -> {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(120.dp)
+                                .testTag("weather_geo_searching"),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                CircularWavyProgressIndicator(modifier = Modifier.size(24.dp))
+                                Text(
+                                    text = "正在搜索候选区县…",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+
+                    geoResults.isNotEmpty() -> {
+                        Text(
+                            text = "候选区县（在线）",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("weather_geo_results"),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            geoResults.forEachIndexed { index, place ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable { onSelectGeoPlace(place) }
+                                        .padding(horizontal = 12.dp, vertical = 12.dp)
+                                        .testTag("weather_geo_row_$index"),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = TrackrIcons.LocationOn,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = place.name,
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        if (place.address.isNotBlank() && place.address != place.name) {
+                                            Text(
+                                                text = place.address,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
+                                }
+                                if (index < geoResults.lastIndex) {
+                                    HorizontalDivider(
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    else -> {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(120.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = stringResource(WRes.string.weather_city_empty),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
                 }
             } else {
                 LazyColumn(

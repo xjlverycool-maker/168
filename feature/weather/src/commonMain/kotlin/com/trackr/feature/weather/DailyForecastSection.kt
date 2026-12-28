@@ -16,6 +16,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -34,7 +35,9 @@ const val DEFAULT_DAILY_COUNT: Int = 7
 /**
  * 15~16 天逐日预报列表：
  * - 默认折叠展示前 [DEFAULT_DAILY_COUNT] 天，点击「展开全部」一键展开全部天数；
- * - 每行含日期 / 天气图标与文案 / 最低温 / [TemperatureRangeBar] / 最高温，温度条在全部天数共用温标。
+ * - 每行含日期 / 天气图标与文案 / 最低温 / [TemperatureRangeBar] / 最高温，温度条在全部天数共用温标；
+ * - 每行可点击：按 `yyyy-MM-dd` 发出 [onSelectDate]，与生活指数卡片联动切换对应日期的穿衣 / 路况 / 洗车建议；
+ *   当前选中日期使用 `primaryContainer / onPrimaryContainer` 高亮。
  */
 @Composable
 fun DailyForecastSection(
@@ -42,6 +45,8 @@ fun DailyForecastSection(
     isExpanded: Boolean,
     onToggleExpand: () -> Unit,
     modifier: Modifier = Modifier,
+    selectedDateKey: String? = null,
+    onSelectDate: (String) -> Unit = {},
 ) {
     if (daily.isEmpty()) return
     val visible = if (isExpanded) daily else daily.take(DEFAULT_DAILY_COUNT)
@@ -49,7 +54,7 @@ fun DailyForecastSection(
 
     ElevatedCard(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(24.dp),
         colors = CardDefaults.elevatedCardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
         ),
@@ -90,71 +95,99 @@ fun DailyForecastSection(
                 }
             }
             visible.forEachIndexed { index, day ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                val isSelected = selectedDateKey != null && day.dateKey == selectedDateKey
+                val container = if (isSelected) {
+                    MaterialTheme.colorScheme.primaryContainer
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerLowest
+                }
+                val content = if (isSelected) {
+                    MaterialTheme.colorScheme.onPrimaryContainer
+                } else {
+                    MaterialTheme.colorScheme.onSurface
+                }
+                val secondary = if (isSelected) {
+                    MaterialTheme.colorScheme.onPrimaryContainer
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                }
+                Surface(
+                    onClick = { if (day.dateKey.isNotBlank()) onSelectDate(day.dateKey) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("weather_daily_row_${day.dateKey.ifBlank { index.toString() }}"),
+                    shape = RoundedCornerShape(12.dp),
+                    color = container,
+                    contentColor = content,
                 ) {
-                    Column(modifier = Modifier.weight(0.8f)) {
-                        Text(
-                            text = day.dayLabel,
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = day.dateLabel,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
                     Row(
-                        modifier = Modifier.weight(1.3f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 4.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        WeatherSkyconIcon(
-                            skyconCode = day.skyconCode,
-                            contentDescription = day.condition,
-                            modifier = Modifier.size(20.dp),
+                        Column(modifier = Modifier.weight(0.8f)) {
+                            Text(
+                                text = day.dayLabel,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = content,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = day.dateLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = secondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.weight(1.3f),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            WeatherSkyconIcon(
+                                skyconCode = day.skyconCode,
+                                contentDescription = day.condition,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Text(
+                                text = day.condition,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = secondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        Text(
+                            text = day.low,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = secondary,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.weight(0.55f),
+                            textAlign = TextAlign.End,
+                        )
+                        TemperatureRangeBar(
+                            rangeLeftPercent = day.rangeLeft,
+                            rangeWidthPercent = day.rangeWidth,
+                            modifier = Modifier.weight(1.1f),
                         )
                         Text(
-                            text = day.condition,
+                            text = day.high,
                             style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontWeight = FontWeight.Bold,
+                            color = content,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
+                            softWrap = false,
+                            modifier = Modifier.weight(0.55f),
+                            textAlign = TextAlign.End,
                         )
                     }
-                    Text(
-                        text = day.low,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        softWrap = false,
-                        modifier = Modifier.weight(0.55f),
-                        textAlign = TextAlign.End,
-                    )
-                    TemperatureRangeBar(
-                        rangeLeftPercent = day.rangeLeft,
-                        rangeWidthPercent = day.rangeWidth,
-                        modifier = Modifier.weight(1.1f),
-                    )
-                    Text(
-                        text = day.high,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        softWrap = false,
-                        modifier = Modifier.weight(0.55f),
-                        textAlign = TextAlign.End,
-                    )
                 }
                 if (index < visible.lastIndex) {
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))

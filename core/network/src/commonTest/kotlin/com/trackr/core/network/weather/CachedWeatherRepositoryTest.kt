@@ -195,10 +195,13 @@ class CachedWeatherRepositoryTest {
             override suspend fun report(longitude: Double, latitude: Double): WeatherReport =
                 sampleReport(temperature = 9.0)
         }
-        val saved = repository(onlineApi, clock, disk).getReport(108.968, 34.073).getOrThrow()
+        val repository = repository(onlineApi, clock, disk)
+        val saved = repository.getReport(108.968, 34.073).getOrThrow()
         assertEquals(9.0, saved.value.weather.result.realtime.temperature)
+        val lifeSaved = repository.getLifeIndices(108.968, 34.073).getOrThrow()
+        assertEquals("ok", lifeSaved.value.status)
 
-        // 报告与生活指数拆成两条记录成对落盘：分类桶正确、抓取时间一致
+        // 主天气与生活指数各自独立落盘：分类桶正确
         val reportKey = CachedWeatherRepository.buildCoordKey(CachedWeatherRepository.PREFIX_REPORT, 108.968, 34.073)
         val lifeKey = CachedWeatherRepository.buildCoordKey(CachedWeatherRepository.PREFIX_LIFE, 108.968, 34.073)
         assertEquals(2, disk.records.size)
@@ -207,7 +210,7 @@ class CachedWeatherRepositoryTest {
         val reportRecord = disk.records.getValue(reportKey)
         val lifeRecord = disk.records.getValue(lifeKey)
         assertEquals(saved.fetchedAtMillis, reportRecord.fetchedAtMillis)
-        assertEquals(reportRecord.fetchedAtMillis, lifeRecord.fetchedAtMillis)
+        assertEquals(lifeSaved.fetchedAtMillis, lifeRecord.fetchedAtMillis)
         assertTrue(reportRecord.payloadJson.contains("\"realtime\""))
         assertTrue(lifeRecord.payloadJson.contains("\"status\":\"ok\""))
         assertFalse(lifeRecord.payloadJson.contains("\"realtime\""))
@@ -221,12 +224,14 @@ class CachedWeatherRepositoryTest {
                 throw WeatherException.Network(RuntimeException("offline"))
             }
         }
-        val restored = repository(offlineApi, clock, disk).getReport(108.968, 34.073).getOrThrow()
+        val restarted = repository(offlineApi, clock, disk)
+        val restored = restarted.getReport(108.968, 34.073).getOrThrow()
         assertEquals(0, apiCalls)
         assertEquals(9.0, restored.value.weather.result.realtime.temperature)
         assertFalse(restored.isStale)
         assertFalse(restored.isOffline)
         assertEquals(saved.fetchedAtMillis, restored.fetchedAtMillis)
+        assertEquals("ok", restored.value.lifeIndices.status, "生活指数从独立磁盘快照回填")
     }
 
     @Test
@@ -485,6 +490,157 @@ class CachedWeatherRepositoryTest {
         assertEquals("ok", offline.value.status)
     }
 
+    // ---------- 生活指数独立 2 小时缓存 / 15 天磁盘快照 ----------
+
+    @Test
+    fun lifeIndices_haveTwoHourFreshTtlIndependentFromWeatherRefresh_andPersistInLifeBucket() = runTest {
+        val clock = FakeClock()
+        val disk = FakeDiskCache()
+        var weatherCalls = 0
+        var lifeCalls = 0
+        val api = object : StubWeatherApi() {
+            override suspend fun weather(longitude: Double, latitude: Double): CaiyunWeatherResponse {
+                weatherCalls++
+                return sampleReport(temperature = 10.0 + weatherCalls).weather
+            }
+
+            override suspend fun lifeIndices(longitude: Double, latitude: Double): CaiyunLifeIndexResponse {
+                lifeCalls++
+                return lifePayload(level = 3 + lifeCalls)
+            }
+        }
+        val repository = repository(api, clock, disk)
+
+        val firstWeather = repository.getReport(108.968, 34.073).getOrThrow()
+        assertEquals(1, weatherCalls)
+        val firstLife = repository.getLifeIndices(108.968, 34.073).getOrThrow()
+        assertEquals(1, lifeCalls)
+        assertEquals(4, firstLife.value.result.entriesOf("DressingIndex").single().level)
+        val lifeKey = CachedWeatherRepository.buildCoordKey(CachedWeatherRepository.PREFIX_LIFE, 108.968, 34.073)
+        assertEquals(WeatherCacheBucket.LIFE, disk.buckets[lifeKey])
+        assertTrue(disk.records.getValue(lifeKey).payloadJson.contains("DressingIndex"))
+
+        // 1 小时后：天气超过 30 分钟新鲜期走 stale 秒开 + 后台刷新；生活指数仍在 2 小时新鲜期内不重复请求
+        clock.advanceBy(1.hours)
+        val staleWeather = repository.getReport(108.968, 34.073).getOrThrow()
+        assertTrue(staleWeather.isStale)
+        advanceUntilIdle()
+        assertEquals(2, weatherCalls, "天气 30 分钟新鲜期后后台刷新")
+        val stillFreshLife = repository.getLifeIndices(108.968, 34.073).getOrThrow()
+        assertFalse(stillFreshLife.isStale)
+        assertEquals(1, lifeCalls, "生活指数 2 小时新鲜期内不随天气刷新重复拉取")
+        assertEquals(4, stillFreshLife.value.result.entriesOf("DressingIndex").single().level)
+
+        // 累计 2 小时 1 分钟：生活指数进入 stale 窗口，立即返回旧值并后台静默刷新
+        clock.advanceBy(1.hours + 1.minutes)
+        val callbacks = mutableListOf<WeatherSnapshot<CaiyunLifeIndexResponse>>()
+        val staleLife = repository.getLifeIndices(108.968, 34.073, onRefresh = { callbacks += it }).getOrThrow()
+        assertTrue(staleLife.isStale)
+        assertFalse(staleLife.isOffline)
+        assertEquals(4, staleLife.value.result.entriesOf("DressingIndex").single().level)
+        assertEquals(firstLife.fetchedAtMillis, staleLife.fetchedAtMillis)
+
+        advanceUntilIdle()
+        assertEquals(2, lifeCalls)
+        assertEquals(5, callbacks.single().value.result.entriesOf("DressingIndex").single().level)
+    }
+
+    @Test
+    fun lifeIndicesDiskSnapshot_isServedFreshWithinTwoHoursAfterRestart() = runTest {
+        val clock = FakeClock()
+        val disk = FakeDiskCache()
+        val onlineApi = object : StubWeatherApi() {
+            override suspend fun lifeIndices(longitude: Double, latitude: Double): CaiyunLifeIndexResponse =
+                lifePayload(level = 4)
+        }
+        val saved = repository(onlineApi, clock, disk).getLifeIndices(108.968, 34.073).getOrThrow()
+        assertFalse(saved.isStale)
+
+        // 1 小时后重启且断网：仍在 2 小时新鲜期内，直接从 LIFE 磁盘快照返回，不请求网络
+        clock.advanceBy(1.hours)
+        var lifeCalls = 0
+        val offlineApi = object : StubWeatherApi() {
+            override suspend fun lifeIndices(longitude: Double, latitude: Double): CaiyunLifeIndexResponse {
+                lifeCalls++
+                throw WeatherException.Network(RuntimeException("offline"))
+            }
+        }
+        val restored = repository(offlineApi, clock, disk).getLifeIndices(108.968, 34.073).getOrThrow()
+        assertEquals(0, lifeCalls)
+        assertEquals(4, restored.value.result.entriesOf("DressingIndex").single().level)
+        assertFalse(restored.isStale)
+        assertFalse(restored.isOffline)
+        assertEquals(saved.fetchedAtMillis, restored.fetchedAtMillis)
+    }
+
+    @Test
+    fun lifeIndicesFailure_returnsFailureButKeepsWeatherAvailable() = runTest {
+        val api = object : StubWeatherApi() {
+            override suspend fun weather(longitude: Double, latitude: Double): CaiyunWeatherResponse =
+                sampleReport(temperature = 8.0).weather
+
+            override suspend fun lifeIndices(longitude: Double, latitude: Double): CaiyunLifeIndexResponse =
+                throw WeatherException.Http(503)
+        }
+        val repository = repository(api)
+        assertTrue(repository.getLifeIndices(108.968, 34.073).isFailure)
+        val weather = repository.getReport(108.968, 34.073).getOrThrow()
+        assertEquals(8.0, weather.value.weather.result.realtime.temperature)
+        assertTrue(weather.value.lifeIndices.result.entriesOf("DressingIndex").isEmpty())
+    }
+
+    // ---------- 地理编码内存缓存 ----------
+
+    @Test
+    fun geoSearch_isCachedAndNormalized_andReversePlaceIsCached() = runTest {
+        val clock = FakeClock()
+        var searchCalls = 0
+        var reverseCalls = 0
+        val api = object : StubWeatherApi() {
+            override suspend fun searchGeo(keyword: String, limit: Int): List<GeoPlace> {
+                searchCalls++
+                return listOf(GeoPlace("滴道区", "黑龙江省 鸡西市 滴道区", 45.349068, 130.844193))
+            }
+
+            override suspend fun reverseGeo(longitude: Double, latitude: Double): GeoPlace? {
+                reverseCalls++
+                return GeoPlace("滴道区", "黑龙江省 鸡西市 滴道区")
+            }
+        }
+        val repository = repository(api, clock)
+
+        assertEquals("滴道区", repository.searchPlaces("滴道").getOrThrow().single().name)
+        assertEquals("滴道区", repository.searchPlaces("  滴道  ").getOrThrow().single().name)
+        assertEquals(1, searchCalls, "同关键词去空白缓存命中")
+
+        clock.advanceBy(31.minutes)
+        repository.searchPlaces("滴道")
+        assertEquals(2, searchCalls, "30 分钟内存缓存过期后重新请求")
+
+        assertEquals("滴道区", repository.reversePlace(130.844193, 45.349068).getOrThrow()?.name)
+        assertEquals("滴道区", repository.reversePlace(130.8441931, 45.3490681).getOrThrow()?.name)
+        assertEquals(1, reverseCalls, "同坐标 3 位小数格网缓存命中")
+    }
+
+    @Test
+    fun geoSearchFailure_isNotCached_andRecovers() = runTest {
+        val clock = FakeClock()
+        var shouldFail = true
+        var calls = 0
+        val api = object : StubWeatherApi() {
+            override suspend fun searchGeo(keyword: String, limit: Int): List<GeoPlace> {
+                calls++
+                if (shouldFail) throw WeatherException.Network(RuntimeException("geo offline"))
+                return listOf(GeoPlace("滴道区", "", 45.349068, 130.844193))
+            }
+        }
+        val repository = repository(api, clock)
+        assertTrue(repository.searchPlaces("滴道").isFailure)
+        shouldFail = false
+        assertEquals("滴道区", repository.searchPlaces("滴道").getOrThrow().single().name)
+        assertEquals(2, calls)
+    }
+
     // ---------- 逆地理名称 / 键格式 ----------
 
     @Test
@@ -592,10 +748,34 @@ class CachedWeatherRepositoryTest {
         ),
         lifeIndices = CaiyunLifeIndexResponse(status = "ok"),
     )
+
+    private fun lifePayload(level: Int): CaiyunLifeIndexResponse = CaiyunLifeIndexResponse(
+        status = "ok",
+        result = LifeIndexResult(
+            DressingIndex = listOf(
+                LifeIndexEntry(
+                    datetime = "2026-12-16T00:00:00+08:00",
+                    level = level,
+                    desc = "较冷",
+                    detail = "建议穿外套",
+                ),
+            ),
+        ),
+    )
 }
 
 private open class StubWeatherApi : WeatherApi {
     override suspend fun report(longitude: Double, latitude: Double): WeatherReport = error("Not stubbed")
+
+    override suspend fun weather(longitude: Double, latitude: Double): CaiyunWeatherResponse =
+        report(longitude, latitude).weather
+
+    override suspend fun lifeIndices(longitude: Double, latitude: Double): CaiyunLifeIndexResponse =
+        report(longitude, latitude).lifeIndices
+
+    override suspend fun searchGeo(keyword: String, limit: Int): List<GeoPlace> = emptyList()
+
+    override suspend fun reverseGeo(longitude: Double, latitude: Double): GeoPlace? = null
 
     override suspend fun vehicleLimit(longitude: Double, latitude: Double): CaiyunVehicleLimitResponse =
         error("Not stubbed")

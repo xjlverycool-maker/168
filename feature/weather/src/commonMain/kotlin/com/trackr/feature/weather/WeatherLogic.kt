@@ -1,5 +1,6 @@
 package com.trackr.feature.weather
 
+import com.trackr.core.network.weather.CaiyunLifeIndexResponse
 import com.trackr.core.network.weather.CaiyunVehicleLimitResponse
 import com.trackr.core.network.weather.CaiyunWeatherResponse
 import com.trackr.core.network.weather.CityCatalog
@@ -178,6 +179,8 @@ object WeatherLogic {
         val weather = report.weather
         val astroByDate = weather.result.daily.astro.associateBy { it.date.take(10) }
         val allDays = buildDailyItems(weather)
+        val todayKey = todayKeyOf(weather)
+        val lifeDays = mapLifeDays(report.lifeIndices)
         return WeatherReportUi(
             current = mapCurrent(weather, astroByDate),
             alerts = weather.result.alert.content.map { alert ->
@@ -195,7 +198,8 @@ object WeatherLogic {
             threeDay = mapThreeDay(allDays, weather),
             hourly = mapHourly(weather),
             daily = mapDaily(allDays, weather, astroByDate),
-            life = mapLifeIndices(report),
+            life = selectLifeDay(lifeDays, todayKey),
+            lifeDays = lifeDays,
         )
     }
 
@@ -361,6 +365,7 @@ object WeatherLogic {
                 rangeWidth = width,
                 sunrise = astro?.sunrise?.time.orEmpty(),
                 sunset = astro?.sunset?.time.orEmpty(),
+                dateKey = day.dateKey,
             )
         }.toImmutableList()
     }
@@ -421,23 +426,53 @@ object WeatherLogic {
         }
     }
 
-    private fun mapLifeIndices(report: WeatherReport): LifeIndicesUi {
-        val result = report.lifeIndices.result
-        val items = mutableListOf<LifeIndexUi>()
-        var dateLabel = ""
+    /**
+     * 15 天生活指数按 `yyyy-MM-dd` 分组：每个日期内按 [LIFE_INDEX_FIELDS] 顺序保留每类指数当天第一条，
+     * 日期按升序排列；缺少日期或格式非法的条目忽略。上游 8 个字段任一缺失时该日少一项，不补空位。
+     */
+    fun mapLifeDays(payload: CaiyunLifeIndexResponse): kotlinx.collections.immutable.ImmutableList<LifeIndicesUi> {
+        val result = payload.result
+        val byDate = linkedMapOf<String, LinkedHashMap<String, LifeIndexUi>>()
         for (field in LIFE_INDEX_FIELDS) {
-            val entry = result.entriesOf(field).firstOrNull() ?: continue
-            if (dateLabel.isEmpty()) dateLabel = entry.datetime.take(10)
-            items += LifeIndexUi(
-                field = field,
-                label = WeatherTexts.lifeIndexLabel(field),
-                level = entry.level,
-                desc = entry.desc,
-                detail = entry.detail,
-            )
+            result.entriesOf(field).forEach { entry ->
+                val dateKey = entry.datetime.take(10)
+                if (!DATE_KEY_REGEX.matches(dateKey)) return@forEach
+                val day = byDate.getOrPut(dateKey) { linkedMapOf() }
+                if (field in day) return@forEach
+                day[field] = LifeIndexUi(
+                    field = field,
+                    label = WeatherTexts.lifeIndexLabel(field),
+                    level = entry.level,
+                    desc = entry.desc,
+                    detail = entry.detail,
+                )
+            }
         }
-        return LifeIndicesUi(dateLabel = dateLabel, items = items.toImmutableList())
+        return byDate.entries
+            .sortedBy { it.key }
+            .map { (dateKey, fields) ->
+                LifeIndicesUi(
+                    dateLabel = dateKey,
+                    items = fields.values.toImmutableList(),
+                    dateKey = dateKey,
+                )
+            }
+            .toImmutableList()
     }
+
+    /** 从 15 天生活指数里取指定日期；没有该日期时回退到首日（今天），全空返回空项。 */
+    fun selectLifeDay(
+        days: kotlinx.collections.immutable.ImmutableList<LifeIndicesUi>,
+        dateKey: String?,
+    ): LifeIndicesUi {
+        val key = dateKey?.takeIf { it.isNotBlank() }
+        if (key != null) {
+            days.firstOrNull { it.dateKey == key }?.let { return it }
+        }
+        return days.firstOrNull() ?: LifeIndicesUi()
+    }
+
+    private val DATE_KEY_REGEX = Regex("""\d{4}-\d{2}-\d{2}""")
 
     // ---------- 今日限行 ----------
 

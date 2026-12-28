@@ -3,7 +3,9 @@
 package com.trackr.feature.weather
 
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -27,13 +29,28 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.trackr.core.designsystem.icon.TrackrIcons
+import com.trackr.ui.animation.LocalAnimationEnabled
+
+/** 天气区块统一 24dp 外卡（与 16dp 内边距形成 8dp 同心圆角内层） */
+private val WeatherCardShape = RoundedCornerShape(24.dp)
+
+/** 卡片内层标题图标底托：36dp 触控区 + 8dp 同心圆角 */
+private val LifeIconBadgeShape = RoundedCornerShape(8.dp)
+
+/** 生活指数子卡片：16dp 圆角（24dp 外卡内层） */
+private val LifeItemShape = RoundedCornerShape(16.dp)
+
+/** 限行相关徽标：8dp 同心圆角 */
+private val LimitBadgeShape = RoundedCornerShape(8.dp)
 
 /**
  * 生活与出行区块：
- * - 8 项生活指数自适应两列网格卡片（全矢量图标，点击弹簧展开详情，路况/出行高亮底色）；
+ * - 8 项生活指数双列网格卡片（24dp 外卡 + 16dp 内边距 + 8dp 同心圆角 36dp 图标底托，全矢量图标零 Emoji；
+ *   点击弹簧展开详情，路况/出行使用 `secondaryContainer / onSecondaryContainer` 高亮，动画受 [LocalAnimationEnabled] 门控）；
  * - 当前城市尾号限行卡片（加载 / 失败重试 / 今日不限行 / 暂无今日信息 / 限行规则）独立容错，
  *   失败不影响主天气与其他生活指数。
  */
@@ -45,12 +62,13 @@ fun LifeAndTrafficGrid(
     limitState: VehicleLimitUiState,
     onRetryVehicleLimit: () -> Unit,
     modifier: Modifier = Modifier,
+    showLifeCard: Boolean = life.items.isNotEmpty(),
 ) {
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        if (life.items.isNotEmpty()) {
+        if (showLifeCard || life.items.isNotEmpty()) {
             LifeIndicesGridCard(
                 life = life,
                 expandedFields = expandedFields,
@@ -66,7 +84,7 @@ fun LifeAndTrafficGrid(
     }
 }
 
-/** 8 项生活指数两列网格卡片。 */
+/** 8 项生活指数两列网格卡片：24dp 外卡 + 16dp 内边距 + 8dp 同心圆角。 */
 @Composable
 private fun LifeIndicesGridCard(
     life: LifeIndicesUi,
@@ -74,9 +92,10 @@ private fun LifeIndicesGridCard(
     onToggleExpand: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val animationsEnabled = LocalAnimationEnabled.current
     ElevatedCard(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
+        shape = WeatherCardShape,
         colors = CardDefaults.elevatedCardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
         ),
@@ -90,93 +109,171 @@ private fun LifeIndicesGridCard(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                Surface(
+                    shape = LifeIconBadgeShape,
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.size(36.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = TrackrIcons.WeatherSunny,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
                 Text(
                     text = "生活与出行指数",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f),
                 )
                 if (life.dateLabel.isNotBlank()) {
-                    Text(
-                        text = life.dateLabel,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    ) {
+                        Text(
+                            text = life.dateLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        )
+                    }
                 }
             }
-            life.items.chunked(2).forEach { rowItems ->
-                Row(
+            if (life.items.isEmpty()) {
+                Surface(
+                    shape = LifeItemShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    rowItems.forEach { item ->
-                        val isExpanded = item.field in expandedFields
-                        val isTravelHighlight = item.field == "RoadConditionIndex" || item.field == "TravelIndex"
-                        val cardBg = if (isTravelHighlight) {
-                            MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f)
-                        } else {
-                            MaterialTheme.colorScheme.surfaceContainerLow
-                        }
-                        Surface(
-                            onClick = { onToggleExpand(item.field) },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("weather_life_item_${item.field}")
-                                .animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()),
-                            shape = RoundedCornerShape(16.dp),
-                            color = cardBg,
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                    Text(
+                        text = "当日暂无生活指数",
+                        style = MaterialTheme.typography.bodyMedium,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 18.dp, horizontal = 12.dp),
+                    )
+                }
+            } else {
+                life.items.chunked(2).forEach { rowItems ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        rowItems.forEach { item ->
+                            val isExpanded = item.field in expandedFields
+                            val isTravelHighlight = item.field == "RoadConditionIndex" || item.field == "TravelIndex"
+                            val cardBg = if (isTravelHighlight) {
+                                MaterialTheme.colorScheme.secondaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainerLow
+                            }
+                            val cardContent = if (isTravelHighlight) {
+                                MaterialTheme.colorScheme.onSecondaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            }
+                            val secondaryContent = if (isTravelHighlight) {
+                                MaterialTheme.colorScheme.onSecondaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                            val badgeBg = if (isTravelHighlight) {
+                                MaterialTheme.colorScheme.surfaceContainerLowest
+                            } else {
+                                MaterialTheme.colorScheme.primaryContainer
+                            }
+                            val badgeContent = if (isTravelHighlight) {
+                                MaterialTheme.colorScheme.secondary
+                            } else {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            }
+                            Surface(
+                                onClick = { onToggleExpand(item.field) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("weather_life_item_${item.field}")
+                                    .animateContentSize(
+                                        animationSpec = if (animationsEnabled) {
+                                            MaterialTheme.motionScheme.defaultSpatialSpec()
+                                        } else {
+                                            snap()
+                                        },
+                                    ),
+                                shape = LifeItemShape,
+                                color = cardBg,
+                                contentColor = cardContent,
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
-                                    Icon(
-                                        imageVector = lifeIndexIcon(item.field),
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(20.dp),
-                                    )
-                                    Column(modifier = Modifier.weight(1f)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        // 36dp 图标底托 + 8dp 同心圆角（24dp 外卡 - 16dp 内边距）
+                                        Surface(
+                                            shape = LifeIconBadgeShape,
+                                            color = badgeBg,
+                                            contentColor = badgeContent,
+                                            modifier = Modifier
+                                                .size(36.dp)
+                                                .testTag("weather_life_icon_${item.field}"),
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Icon(
+                                                    imageVector = lifeIndexIcon(item.field),
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(20.dp),
+                                                )
+                                            }
+                                        }
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = item.label,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = secondaryContent,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            Text(
+                                                text = item.desc.ifBlank { "—" },
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = cardContent,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
                                         Text(
-                                            text = item.label,
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                        Text(
-                                            text = item.desc.ifBlank { "—" },
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
+                                            text = "${item.level}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = secondaryContent,
                                         )
                                     }
-                                    Text(
-                                        text = "${item.level}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                                if (isExpanded) {
-                                    Text(
-                                        text = item.detail.ifBlank { "暂无更多建议" },
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
+                                    if (isExpanded) {
+                                        Text(
+                                            text = item.detail.ifBlank { "暂无更多建议" },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = secondaryContent,
+                                        )
+                                    }
                                 }
                             }
                         }
-                    }
-                    if (rowItems.size == 1) {
-                        Spacer(modifier = Modifier.weight(1f))
+                        if (rowItems.size == 1) {
+                            Spacer(modifier = Modifier.weight(1f))
+                        }
                     }
                 }
             }
@@ -193,7 +290,7 @@ private fun VehicleLimitCard(
 ) {
     ElevatedCard(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
+        shape = WeatherCardShape,
         colors = CardDefaults.elevatedCardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
         ),
@@ -206,14 +303,22 @@ private fun VehicleLimitCard(
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Icon(
-                    imageVector = TrackrIcons.Car,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(22.dp),
-                )
+                Surface(
+                    shape = LifeIconBadgeShape,
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.size(36.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = TrackrIcons.Car,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
                 Text(
                     text = "今日尾号限行",
                     style = MaterialTheme.typography.titleMedium,
@@ -286,7 +391,7 @@ private fun VehicleLimitCard(
                         )
 
                         VehicleEmptyReason.FREE_TODAY -> Surface(
-                            shape = RoundedCornerShape(10.dp),
+                            shape = LimitBadgeShape,
                             color = MaterialTheme.colorScheme.tertiaryContainer,
                             contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
                         ) {
@@ -305,7 +410,7 @@ private fun VehicleLimitCard(
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
                                 Surface(
-                                    shape = RoundedCornerShape(12.dp),
+                                    shape = LimitBadgeShape,
                                     color = MaterialTheme.colorScheme.secondaryContainer,
                                     contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                                 ) {

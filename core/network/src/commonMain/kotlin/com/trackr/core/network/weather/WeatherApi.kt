@@ -22,6 +22,19 @@ interface WeatherApi {
     /** `/api/report`：天气 v2.5（16 天日预报、120 小时小时预报、预警）与 8 类生活指数并行请求。 */
     suspend fun report(longitude: Double, latitude: Double): WeatherReport
 
+    /** 仅天气 v2.5（主天气 30 分钟缓存）；默认从 [report] 结果拆出，便于测试替身只实现 [report]。 */
+    suspend fun weather(longitude: Double, latitude: Double): CaiyunWeatherResponse = report(longitude, latitude).weather
+
+    /** 仅 15 天生活指数 v1（独立 2 小时缓存）；默认从 [report] 结果拆出。 */
+    suspend fun lifeIndices(longitude: Double, latitude: Double): CaiyunLifeIndexResponse =
+        report(longitude, latitude).lifeIndices
+
+    /** Starplucker 正向地理编码：关键词 → 候选区县（最多 [limit] 条）；默认无远程结果。 */
+    suspend fun searchGeo(keyword: String, limit: Int = 5): List<GeoPlace> = emptyList()
+
+    /** Starplucker 逆向地理编码：坐标 → 区县级地名；默认无结果（由调用方回退既有解析）。 */
+    suspend fun reverseGeo(longitude: Double, latitude: Double): GeoPlace? = null
+
     /** `/api/vehicle-limit`：按日期排列的限行规则，调用方按天气接口时区取「今天」。 */
     suspend fun vehicleLimit(longitude: Double, latitude: Double): CaiyunVehicleLimitResponse
 
@@ -54,6 +67,7 @@ interface WeatherApi {
 class DefaultWeatherApi(
     private val caiyun: CaiyunWeatherClient,
     private val amap: AmapWeatherClient,
+    private val geo: StarpluckerGeoClient,
     private val cityCatalogProvider: suspend () -> CityCatalog = { CityCatalog.EMPTY },
     private val onAmapFallback: (Throwable) -> Unit = {},
 ) : WeatherApi {
@@ -71,6 +85,7 @@ class DefaultWeatherApi(
             keyProvider = { config.amapKey },
             jscodeProvider = { config.amapJscode },
         ),
+        geo = StarpluckerGeoClient(http),
         cityCatalogProvider = { cityCatalog },
         onAmapFallback = onAmapFallback,
     )
@@ -88,6 +103,7 @@ class DefaultWeatherApi(
             keyProvider = { config.amapKey },
             jscodeProvider = { config.amapJscode },
         ),
+        geo = StarpluckerGeoClient(http),
         cityCatalogProvider = cityCatalogProvider,
         onAmapFallback = onAmapFallback,
     )
@@ -100,6 +116,18 @@ class DefaultWeatherApi(
 
     override suspend fun report(longitude: Double, latitude: Double): WeatherReport =
         caiyun.getWeatherReport(longitude, latitude)
+
+    override suspend fun weather(longitude: Double, latitude: Double): CaiyunWeatherResponse =
+        caiyun.getWeather(longitude, latitude)
+
+    override suspend fun lifeIndices(longitude: Double, latitude: Double): CaiyunLifeIndexResponse =
+        caiyun.getLifeIndices(longitude, latitude)
+
+    override suspend fun searchGeo(keyword: String, limit: Int): List<GeoPlace> =
+        geo.geocode(keyword, limit = limit)
+
+    override suspend fun reverseGeo(longitude: Double, latitude: Double): GeoPlace? =
+        geo.reverse(longitude, latitude)
 
     override suspend fun vehicleLimit(longitude: Double, latitude: Double): CaiyunVehicleLimitResponse =
         caiyun.getVehicleLimit(longitude, latitude)

@@ -157,6 +157,47 @@ class WeatherLogicTest {
     }
 
     @Test
+    fun mapLifeDays_groupsFifteenDayIndicesByDate_andDailyRowsCarryDateKey() {
+        val life = CaiyunLifeIndexResponse(
+            status = "ok",
+            result = LifeIndexResult(
+                SportIndex = listOf(
+                    LifeIndexEntry("2024-12-16T00:00:00+08:00", 2, "适宜", "天气不错"),
+                    LifeIndexEntry("2024-12-17T00:00:00+08:00", 1, "不宜", "有雨雪"),
+                ),
+                DressingIndex = listOf(
+                    LifeIndexEntry("2024-12-16T00:00:00+08:00", 4, "较冷", "建议穿薄外套"),
+                ),
+                CarWashingIndex = listOf(
+                    LifeIndexEntry("2024-12-16T00:00:00+08:00", 3, "较适宜", "适合洗车"),
+                    LifeIndexEntry("2024-12-17T00:00:00+08:00", 1, "不宜", "有降水"),
+                ),
+                // 非法日期与空字段忽略
+                TravelIndex = listOf(LifeIndexEntry("", 1, "无效", "无日期")),
+            ),
+        )
+        val ui = WeatherLogic.mapReport(WeatherReport(sampleWeather(), life))
+
+        assertEquals(listOf("2024-12-16", "2024-12-17"), ui.lifeDays.map { it.dateKey })
+        assertEquals(listOf("SportIndex", "DressingIndex", "CarWashingIndex"), ui.lifeDays[0].items.map { it.field })
+        assertEquals(listOf("SportIndex", "CarWashingIndex"), ui.lifeDays[1].items.map { it.field })
+        assertEquals("2024-12-16", ui.life.dateKey)
+        assertEquals("2024-12-16", ui.life.dateLabel)
+
+        val day2 = WeatherLogic.selectLifeDay(ui.lifeDays, "2024-12-17")
+        assertEquals("2024-12-17", day2.dateKey)
+        assertEquals("不宜", day2.items.first { it.field == "SportIndex" }.desc)
+        assertEquals("有降水", day2.items.first { it.field == "CarWashingIndex" }.detail)
+        assertEquals("2024-12-16", WeatherLogic.selectLifeDay(ui.lifeDays, "2099-01-01").dateKey, "未知日期回退首日")
+
+        // 逐日预报每行携带 yyyy-MM-dd 日期键，供点击联动生活指数
+        assertTrue(ui.daily.isNotEmpty())
+        assertTrue(ui.daily.all { it.dateKey.length == 10 && it.dateKey[4] == '-' && it.dateKey[7] == '-' })
+        assertEquals("2024-12-16", ui.daily[0].dateKey)
+        assertEquals("2024-12-17", ui.daily[1].dateKey)
+    }
+
+    @Test
     fun mapReportFallsBackWhenOptionalBlocksAreEmpty() {
         val weather = CaiyunWeatherResponse(
             serverTime = serverTime,
@@ -181,7 +222,6 @@ class WeatherLogicTest {
         assertTrue(ui.daily.isEmpty())
         assertTrue(ui.life.items.isEmpty())
     }
-
 
     @Test
     fun mapReportKeeps120Hours16Days_andBuildsMinutelyAndThreeDayComparison() {

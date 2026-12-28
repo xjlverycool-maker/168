@@ -312,6 +312,42 @@ data class CaiyunCoord2TextResponse(
     val address: String = "",
 )
 
+/** 只读地理编码候选区县（Starplucker `/v3/geo/geocode` 的 `items[]` 或 `/v3/geo/reverse` 的单条结果）。 */
+@Serializable
+data class GeoPlace(
+    val name: String = "",
+    val address: String = "",
+    val latitude: Double? = null,
+    val longitude: Double? = null,
+) {
+    /** 是否带有可用于天气请求的合法坐标（正向候选必须有；逆向只有地名） */
+    val hasCoordinates: Boolean
+        get() {
+            val lat = latitude ?: return false
+            val lng = longitude ?: return false
+            return lat.isFinite() && lng.isFinite() && lat in -90.0..90.0 && lng in -180.0..180.0
+        }
+}
+
+@Serializable
+internal data class GeoCodeResponse(
+    val items: List<GeoCodeItem> = emptyList(),
+)
+
+@Serializable
+internal data class GeoCodeItem(
+    val name: String = "",
+    val address: String = "",
+    val latitude: Double? = null,
+    val longitude: Double? = null,
+)
+
+@Serializable
+internal data class GeoReverseResponse(
+    val name: String = "",
+    val address: String = "",
+)
+
 /** 定位名称解析结果：高德优先，失败或未配置时回退彩云 coord2text。 */
 data class ResolvedLocation(
     val address: String,
