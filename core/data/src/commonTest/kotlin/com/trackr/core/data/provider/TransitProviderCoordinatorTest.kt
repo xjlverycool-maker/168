@@ -39,7 +39,7 @@ class TransitProviderCoordinatorTest {
     }
 
     @Test
-    fun search_dropsSubwayAndSortsNaturally() = runTest {
+    fun search_dropsSubwayAndSortsByQueryRelevanceThenNaturally() = runTest {
         val provider = FakeProvider().apply {
             searchResult = TransitSearchResult(
                 keyword = "1",
@@ -52,8 +52,45 @@ class TransitProviderCoordinatorTest {
         }
         val result = TransitProviderCoordinator(provider).search(city, "1")
 
-        assertEquals(listOf("2路", "10路"), result.lines.map { it.name })
+        // query-aware：与 "1" 相关的 "10路" 排在无关的 "2路" 之前
+        assertEquals(listOf("10路", "2路"), result.lines.map { it.name })
         assertEquals(listOf("s1"), result.stops.map { it.stopId })
+    }
+
+    @Test
+    fun search_queryAwareRanksExactAndNightPrefixFirst() = runTest {
+        val provider = FakeProvider().apply {
+            searchResult = TransitSearchResult(
+                keyword = "夜23",
+                lines = listOf(summary("夜230路"), summary("23路"), summary("夜23路区间"), summary("夜23路")),
+                stops = emptyList()
+            )
+        }
+        val byNight = TransitProviderCoordinator(provider).search(city, "夜23")
+        assertEquals(listOf("夜23路", "夜23路区间", "夜230路", "23路"), byNight.lines.map { it.name })
+
+        provider.searchResult = TransitSearchResult(
+            keyword = "1",
+            lines = listOf(summary("100路"), summary("夜102路"), summary("1路"), summary("10路")),
+            stops = emptyList()
+        )
+        val byDigit = TransitProviderCoordinator(provider).search(city, "1")
+        assertEquals(listOf("1路", "10路", "100路", "夜102路"), byDigit.lines.map { it.name })
+    }
+
+    @Test
+    fun cities_fillsCamelCasePinyinFromAdcodeCatalog() = runTest {
+        val provider = FakeProvider().apply {
+            cities = listOf(
+                TransitCity(cityId = "xa", cityName = "西安", cityCode = "610100", pinyin = "xian"),
+                TransitCity(cityId = "blq", cityName = "碑林区", cityCode = "610103", pinyin = ""),
+                TransitCity(cityId = "unknown", cityName = "长安区", cityCode = "610199", pinyin = "")
+            )
+        }
+        val cities = TransitProviderCoordinator(provider).getSupportedCities()
+        assertEquals("XiAnShi", cities[0].pinyin)
+        assertEquals("BeiLinQu", cities[1].pinyin)
+        assertEquals("XiAnShi", cities[2].pinyin, "未知区县码回退到所属地级市")
     }
 
     @Test

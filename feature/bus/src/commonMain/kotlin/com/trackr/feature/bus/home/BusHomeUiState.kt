@@ -1,6 +1,7 @@
 package com.trackr.feature.bus.home
 
 import com.trackr.core.data.repository.CacheFreshness
+import com.trackr.core.domain.search.CitySearchMatcher
 import com.trackr.core.model.CityWeather
 import com.trackr.core.model.DataSourceType
 import com.trackr.core.model.EngineMode
@@ -107,16 +108,18 @@ data class BusHomeUiState(
         get() {
             val baseList = cities
             if (citySearchQuery.isBlank()) return baseList
-            val q = citySearchQuery.trim().lowercase()
-            return baseList.filter {
-                it.cityName.lowercase().contains(q) ||
-                    it.pinyin.lowercase().contains(q) ||
-                    // 搜上级地级市也能搜到下面的县（搜「濮阳」出范县 / 清丰 / 台前，搜「玉林」出北流）
-                    it.effectivePrefecture.orEmpty().lowercase().contains(q) ||
-                    (it.province.ifBlank {
-                        ProvinceCityCatalog.inferProvince(it.cityName, it.cityCode)
-                    }).lowercase().contains(q)
-            }
+            return baseList.mapNotNull { city ->
+                val rank = CitySearchMatcher.rank(
+                    query = citySearchQuery,
+                    cityName = city.cityName,
+                    pinyin = city.pinyin,
+                    prefecture = city.effectivePrefecture,
+                    province = city.province.ifBlank {
+                        ProvinceCityCatalog.inferProvince(city.cityName, city.cityCode)
+                    }
+                )
+                city.takeIf { rank != 99 }?.to(rank)
+            }.sortedBy { it.second }.map { it.first }
         }
 
     /** 定位 / 下拉刷新 / 首次加载附近站中，任何一个在进行就显示刷新圈 */

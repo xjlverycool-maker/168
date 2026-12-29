@@ -96,3 +96,6 @@ gradle/gradle-daemon-jvm.properties
 /skills/
 /TECH_STACK.md
 /tools/push_rules.py
+# 第三方城市拼音原始数据与生成脚本仅本地留存（源文件含第三方来源地址，不进入公开仓库）
+/tools/city_pinyin*.json
+/tools/generate_city_pinyin.py

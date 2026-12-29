@@ -1,6 +1,8 @@
 package com.trackr.core.data.provider
 
 import com.trackr.core.domain.math.RouteProjectionMath
+import com.trackr.core.domain.search.CityPinyinCatalog
+import com.trackr.core.domain.search.LineSearchRanker
 import com.trackr.core.model.BusLineDetail
 import com.trackr.core.model.BusLineDirection
 import com.trackr.core.model.BusLineSummary
@@ -73,7 +75,13 @@ class TransitProviderCoordinator(
             } else {
                 ProvinceCityCatalog.inferProvince(normalized.cityName, normalized.cityCode)
             }
-            normalized.copy(province = effectiveProv)
+            // 按 6 位国标 adcode 用官方全拼码表补全/校正驼峰拼音，使首字母缩写（如 "xas"/"blq"）可检索；
+            // 无 adcode 或码表未收录时保留数据源自带拼音（含空串）。
+            val catalogPinyin = CityPinyinCatalog.findPinyinByAdcode(normalized.cityCode.orEmpty())
+            normalized.copy(
+                province = effectiveProv,
+                pinyin = catalogPinyin.ifBlank { normalized.pinyin }
+            )
         }.filter { city ->
             val cityKey = city.uniqueKey
             if (cityKey.isBlank()) return@filter false
@@ -164,7 +172,7 @@ class TransitProviderCoordinator(
     }
 
     /**
-     * 搜索：去掉地铁线路和纯地铁站，线路按名字自然排序。
+     * 搜索：去掉地铁线路和纯地铁站，线路按 query 相关度分层后走名字自然排序。
      */
     suspend fun search(
         city: TransitCity,
@@ -175,9 +183,13 @@ class TransitProviderCoordinator(
     ): TransitSearchResult {
         val raw = requireProvider("search").search(city, keyword, userLat, userLng)
         // 没有地铁的在途实时数据，地铁线路和纯地铁站不展示
+        val lineComparator = LineSearchRanker.comparator(
+            keyword,
+            Comparator { a, b -> RouteProjectionMath.compareLineNames(a, b) }
+        )
         val lines = raw.lines
             .filterNot { it.isSubway || it.name.contains("地铁") }
-            .sortedWith { a, b -> RouteProjectionMath.compareLineNames(a.name, b.name) }
+            .sortedWith { a, b -> lineComparator.compare(a.name, b.name) }
         val stops = raw.stops.filterNot { it.isPureSubwayStation }
         return TransitSearchResult(keyword = keyword, lines = lines, stops = stops)
     }

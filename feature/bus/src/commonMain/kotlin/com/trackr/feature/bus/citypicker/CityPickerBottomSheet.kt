@@ -73,6 +73,7 @@ import com.trackr.core.designsystem.resources.action_relocate
 import com.trackr.core.designsystem.resources.ic_close
 import com.trackr.core.designsystem.resources.ic_my_location
 import com.trackr.core.designsystem.resources.ic_search
+import com.trackr.core.domain.search.CitySearchMatcher
 import com.trackr.core.model.ProvinceCityCatalog
 import com.trackr.core.model.TransitCity
 import com.trackr.feature.bus.resources.Res as BusRes
@@ -641,16 +642,18 @@ fun CityPickerBottomSheet(
             if (searchQuery.isNotBlank()) {
                 // 搜索结果直接展示
                 val matchingCities = remember(effectiveCities, searchQuery) {
-                    val q = searchQuery.trim().lowercase()
-                    effectiveCities.filter {
-                        it.cityName.lowercase().contains(q) ||
-                            it.pinyin.lowercase().contains(q) ||
-                            // 搜地级市也能带出它下辖的县
-                            it.effectivePrefecture.orEmpty().lowercase().contains(q) ||
-                            (it.province.ifBlank {
-                                ProvinceCityCatalog.inferProvince(it.cityName, it.cityCode)
-                            }).lowercase().contains(q)
-                    }
+                    effectiveCities.mapNotNull { city ->
+                        val rank = CitySearchMatcher.rank(
+                            query = searchQuery,
+                            cityName = city.cityName,
+                            pinyin = city.pinyin,
+                            prefecture = city.effectivePrefecture,
+                            province = city.province.ifBlank {
+                                ProvinceCityCatalog.inferProvince(city.cityName, city.cityCode)
+                            }
+                        )
+                        city.takeIf { rank != 99 }?.to(rank)
+                    }.sortedBy { it.second }.map { it.first }
                 }
 
                 Row(
