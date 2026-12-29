@@ -1,0 +1,63 @@
+# Trackr 推库前安检 gitleaks 配置（可复用到其他 KMP/Android 工程）
+# 加载顺序：--config > GITLEAKS_CONFIG > GITLEAKS_CONFIG_TOML > 仓库根目录 .gitleaks.toml
+# 本文件禁止写入任何真实密钥、签名盐或口令字面量。
+
+title = "Trackr Pre-Push Secret Guard"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "trackr-hardcoded-aes-key"
+description = "Trackr 规则/脚本中硬编码的 32 位 AES-256 密钥"
+regex = '''(?i)"key"\s*:\s*["']([0-9a-fA-F]{32})["']'''
+secretGroup = 1
+tags = ["trackr", "aes", "third-party"]
+
+[[rules]]
+id = "trackr-static-salt"
+description = "Trackr 逆向脚本中的静态签名盐"
+regex = '''(?i)\bSALT\s*=\s*["']([A-Za-z0-9+/=_-]{8,})["']'''
+secretGroup = 1
+tags = ["trackr", "salt", "third-party"]
+
+[[rules]]
+id = "trackr-amap-key"
+description = "硬编码高德地图 Key（应经 local.properties / 环境变量注入）"
+regex = '''(?i)(?:AMAP_KEY|AMAP_API_KEY|amapKey|WEBSERVICE_KEY)\s*[:=]\s*["']?([0-9A-Za-z]{24,36})'''
+secretGroup = 1
+tags = ["trackr", "amap", "api-key"]
+
+[[rules]]
+id = "trackr-cn-mobile"
+description = "疑似真实中国大陆手机号（抓包隐私）"
+regex = '''(?:^|[^0-9a-fA-F])(1[3-9]\d{9})(?:[^0-9a-fA-F]|$)'''
+secretGroup = 1
+tags = ["trackr", "privacy", "phone"]
+
+[allowlist]
+description = "测试向量、编译产物与占位符白名单；真实抓包与第三方密钥不得加入"
+paths = [
+  '''(^|/)(build|\.gradle|\.git|node_modules|\.kotlin)/''',
+  '''^core/database/schemas/''',
+  '''^core/network/src/.*Test/kotlin/.*Test\.kt$''',
+  '''^androidApp/src/.*Test/''',
+  '''^docs/rules/fixtures/''',
+  '''^iosApp/Podfile\.lock$''',
+  '''^iosApp/Trackr\.xcodeproj/''',
+  '''^iosApp/Trackr\.xcodeproj/xcshareddata/''',
+  '''\.gitleaks\.toml$''',
+  '''\.pre-push-guard-allow\.json$''',
+]
+regexes = [
+  '''\{\{token\}\}''',
+  '''YOUR_[A-Z_]+''',
+  '''0123456789abcdef0123456789abcdef''',
+  '''d41d8cd98f00b204e9800998ecf8427e''',
+]
+stopwords = [
+  "placeholder",
+  "example",
+  "your_api_key",
+  "0123456789abcdef",
+]

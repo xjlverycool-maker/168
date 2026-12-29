@@ -79,3 +79,6 @@ artifacts/
 # Python 缓存
 __pycache__/
 *.pyc
+
+# Gradle 本地守护进程 JVM 选择（机器相关）
+gradle/gradle-daemon-jvm.properties

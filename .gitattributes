@@ -1,0 +1,5 @@
+# 防止 PortableGit 的 astextplain 对 Office 二进制做 textconv 导致 gitleaks/git diff 中断
+*.docx binary
+*.doc binary
+*.xlsx binary
+*.pptx binary
