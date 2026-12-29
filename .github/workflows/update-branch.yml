@@ -1,16 +1,13 @@
-name: Update Branch Release Sync
+name: Update Branch Release Sync (Manual)
 
+# 自动发布已由 release-apk.yml 在 APK 上传完成后同步 update-v2 分支；
+# 本工作流仅保留为手动应急修复入口，避免与自动发布产生并发写冲突。
 on:
-  push:
-    tags:
-      - 'v*'
-  release:
-    types: [published]
   workflow_dispatch:
     inputs:
       tag_name:
-        description: 'Tag name (e.g. v0.0.3, or v0.0.4-beta.1 for the beta channel)'
-        required: false
+        description: 'Tag name (e.g. v1.0.0, or v1.0.1-beta.1 for the beta channel)'
+        required: true
         default: ''
 
 permissions:
@@ -42,9 +39,8 @@ jobs:
 
       - name: Update Metadata
         env:
-          TAG_NAME: ${{ github.event.inputs.tag_name || github.event.release.tag_name || github.ref_name }}
+          TAG_NAME: ${{ github.event.inputs.tag_name }}
           GITHUB_REPOSITORY: ${{ github.repository }}
-          RELEASE_BODY: ${{ github.event.release.body }}
           OUTPUT_DIR: update-branch
         run: |
           python3 .github/scripts/update_metadata.py
@@ -58,7 +54,6 @@ jobs:
           if git diff --staged --quiet; then
             echo "No changes to commit in update branch."
           else
-            TARGET_TAG="${{ github.event.inputs.tag_name || github.event.release.tag_name || github.ref_name }}"
-            git commit -m "chore(release): auto-update version metadata for ${TARGET_TAG}"
+            git commit -m "chore(release): auto-update version metadata for ${{ github.event.inputs.tag_name }}"
             git push origin update-v2
           fi

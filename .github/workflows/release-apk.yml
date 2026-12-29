@@ -1,35 +1,41 @@
 name: Build & Publish Android Release APK
 
+# 单一发布入口：推送 v* tag 即自动构建签名 Release APK、创建/更新 GitHub Release，
+# 并在 APK 上传完成后才同步 update-v2 分支的 update.json，避免「先报新版、后出包」竞态。
 on:
-  release:
-    types: [published]
+  push:
+    tags:
+      - 'v*'
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Tag or ref to build (leave empty for current branch HEAD)'
+        description: 'Tag or ref to build (e.g. v1.0.1; leave empty for current branch HEAD)'
         required: false
         default: ''
       upload_to_release:
-        description: 'Upload built APKs to the GitHub Release matching tag'
+        description: 'Create/update GitHub Release and sync update-v2 metadata'
         type: boolean
         required: false
-        default: false
+        default: true
 
 permissions:
   contents: write
 
 concurrency:
-  group: release-apk-${{ github.event.release.tag_name || github.event.inputs.tag || github.ref_name }}
+  group: release-apk-${{ github.event.inputs.tag || github.ref_name }}
   cancel-in-progress: false
 
 jobs:
   build-android-release:
     runs-on: ubuntu-latest
+    env:
+      TARGET_TAG: ${{ github.event.inputs.tag || (github.event_name == 'push' && github.ref_name) || '' }}
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.release.tag_name || github.event.inputs.tag || github.ref }}
+          ref: ${{ github.event.inputs.tag || github.ref }}
+          fetch-depth: 0
 
       - name: Set up JDK 21
         uses: actions/setup-java@v4
@@ -78,16 +84,20 @@ jobs:
 
       - name: Verify signatures and prepare release assets
         id: prepare
-        env:
-          EVENT_TAG: ${{ github.event.release.tag_name || github.event.inputs.tag }}
         run: |
-          if [ -n "$EVENT_TAG" ]; then
-            VERSION="${EVENT_TAG#v}"
-          else
-            VERSION=$(sed -nE 's/.*versionName\s*=\s*"([^"]+)".*/\1/p' androidApp/build.gradle.kts | head -n 1)
+          VERSION=$(sed -nE 's/^APP_VERSION_NAME=//p' gradle.properties | head -n 1 | tr -d '\r')
+          VERSION_CODE=$(sed -nE 's/^APP_VERSION_CODE=//p' gradle.properties | head -n 1 | tr -d '\r')
+          if [ -z "$VERSION" ] || [ -z "$VERSION_CODE" ]; then
+            echo "::error::APP_VERSION_NAME / APP_VERSION_CODE missing in gradle.properties"
+            exit 1
+          fi
+          if [ -n "$TARGET_TAG" ] && [ "${TARGET_TAG#v}" != "$VERSION" ]; then
+            echo "::error::Tag $TARGET_TAG does not match gradle.properties APP_VERSION_NAME=$VERSION"
+            exit 1
           fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "tag=$EVENT_TAG" >> "$GITHUB_OUTPUT"
+          echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
+          echo "tag=$TARGET_TAG" >> "$GITHUB_OUTPUT"
 
           APK_DIR="androidApp/build/outputs/apk/release"
           ARM64_SRC="${APK_DIR}/androidApp-arm64-v8a-release.apk"
@@ -105,6 +115,9 @@ jobs:
           if [ -n "$APKSIGNER" ]; then
             "$APKSIGNER" verify --print-certs "$ARM64_SRC"
             "$APKSIGNER" verify --print-certs "$ARMV7_SRC"
+          else
+            echo "::error::apksigner not found under $ANDROID_HOME/build-tools"
+            exit 1
           fi
 
           mkdir -p dist
@@ -112,7 +125,7 @@ jobs:
           cp "$ARMV7_SRC" "dist/trackr-${VERSION}-armeabi-v7a.apk"
 
           {
-            echo "### Android Release APKs (\`${VERSION}\`)"
+            echo "### Android Release APKs (\`${VERSION}\`, versionCode \`${VERSION_CODE}\`)"
             echo ""
             echo '```text'
             sha256sum dist/trackr-*.apk
@@ -126,13 +139,48 @@ jobs:
           path: dist/trackr-*.apk
           retention-days: 14
 
-      - name: Upload APKs to GitHub Release
-        if: ${{ github.event_name == 'release' || (github.event.inputs.upload_to_release == 'true' && steps.prepare.outputs.tag != '') }}
+      - name: Create or update GitHub Release
+        if: ${{ (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event.inputs.upload_to_release == 'true' && steps.prepare.outputs.tag != '') }}
         env:
-          GH_TOKEN: ${{ github.token }}
-          TARGET_TAG: ${{ steps.prepare.outputs.tag }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release upload "$TARGET_TAG" dist/trackr-*.apk --clobber
+          if gh release view "$TARGET_TAG" >/dev/null 2>&1; then
+            gh release upload "$TARGET_TAG" dist/trackr-*.apk --clobber
+          else
+            gh release create "$TARGET_TAG" dist/trackr-*.apk \
+              --title "$TARGET_TAG" \
+              --generate-notes
+          fi
+
+      - name: Checkout update-v2 branch
+        if: ${{ steps.prepare.outputs.tag != '' && ((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || github.event.inputs.upload_to_release == 'true') }}
+        uses: actions/checkout@v4
+        with:
+          ref: update-v2
+          path: update-branch
+
+      - name: Generate update metadata
+        if: ${{ steps.prepare.outputs.tag != '' && ((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || github.event.inputs.upload_to_release == 'true') }}
+        env:
+          TAG_NAME: ${{ steps.prepare.outputs.tag }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          OUTPUT_DIR: update-branch
+        run: |
+          python3 .github/scripts/update_metadata.py
+
+      - name: Commit and push update-v2 branch
+        if: ${{ steps.prepare.outputs.tag != '' && ((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || github.event.inputs.upload_to_release == 'true') }}
+        run: |
+          cd update-branch
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add --all
+          if git diff --staged --quiet; then
+            echo "No changes to commit in update branch."
+          else
+            git commit -m "chore(release): auto-update version metadata for ${TARGET_TAG}"
+            git push origin update-v2
+          fi
 
       - name: Remove temporary keystore
         if: always()

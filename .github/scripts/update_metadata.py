@@ -1,41 +1,64 @@
 #!/usr/bin/env python3
+"""根据 Gradle 集中版本配置生成自有更新源的 update.json / update-beta.json / version.json。
+
+版本号唯一权威来源是 gradle.properties 的 APP_VERSION_CODE / APP_VERSION_NAME；
+TAG_NAME 必须与之对应（v1.0.0 <-> 1.0.0），避免 tag 与apk内版本号漂移。
+"""
 import os
 import re
 import json
 import datetime
 import subprocess
 
+DEFAULT_REPO = "xjlverycool-maker/168"
+
+
+def read_gradle_version(path: str) -> tuple[int, str]:
+    """从 gradle.properties 读取 APP_VERSION_CODE 与 APP_VERSION_NAME。"""
+    code, name = None, None
+    if os.path.exists(path):
+        with open(path, "r", encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if line.startswith("#") or "=" not in line:
+                    continue
+                key, value = line.split("=", 1)
+                key, value = key.strip(), value.strip()
+                if key == "APP_VERSION_CODE":
+                    code = int(value)
+                elif key == "APP_VERSION_NAME":
+                    name = value
+    if code is None or not name:
+        raise RuntimeError(
+            f"Missing APP_VERSION_CODE / APP_VERSION_NAME in {path}; "
+            "version metadata cannot be generated."
+        )
+    return code, name
+
+
 def main():
     tag = os.environ.get("TAG_NAME", "").strip()
-    # 如果 tag 来自 ref，例如 refs/tags/v0.0.3，提取 tag 名
     if tag.startswith("refs/tags/"):
-        tag = tag.replace("refs/tags/", "")
+        tag = tag.replace("refs/tags/", "", 1)
 
-    repo = os.environ.get("GITHUB_REPOSITORY", "5151561/Trackr")
+    repo = os.environ.get("GITHUB_REPOSITORY", DEFAULT_REPO)
     release_body = os.environ.get("RELEASE_BODY", "").strip()
 
-    # 版本名称：如果 tag 为形如 v0.0.3，则去掉前导 v
-    version_name = tag.lstrip("v") if tag else "0.0.1"
+    version_code, gradle_version_name = read_gradle_version("gradle.properties")
 
-    # 从 androidApp/build.gradle.kts 中解析 versionCode 与 versionName（若 tag 未指定）
-    version_code = 1
-    gradle_path = "androidApp/build.gradle.kts"
-    if os.path.exists(gradle_path):
-        with open(gradle_path, "r", encoding="utf-8") as f:
-            content = f.read()
-            match_code = re.search(r"versionCode\s*=\s*(\d+)", content)
-            if match_code:
-                version_code = int(match_code.group(1))
-            if not tag:
-                match_name = re.search(r'versionName\s*=\s*"([^"]+)"', content)
-                if match_name:
-                    version_name = match_name.group(1)
+    # tag 与 gradle.properties 必须一致，防止发布tag忘了递增版本号
+    tag_version = tag[1:] if tag.startswith("v") else tag
+    if tag and tag_version != gradle_version_name:
+        raise RuntimeError(
+            f"Tag version mismatch: tag={tag} -> {tag_version}, "
+            f"gradle.properties APP_VERSION_NAME={gradle_version_name}. "
+            "Update gradle.properties before tagging."
+        )
+    version_name = tag_version or gradle_version_name
 
-    # 提取 changelog
     changelog = release_body
     if not changelog:
         try:
-            # 尝试获取最近一次提交信息作为 changelog 兜底
             commit_msg = subprocess.check_output(
                 ["git", "log", "-1", "--pretty=format:%s\n%b"],
                 text=True
@@ -44,18 +67,15 @@ def main():
         except Exception:
             changelog = f"发布版本 {tag or version_name}"
 
-    # 版本比较只看 versionCode：每个测试版、以及之后的正式版，versionCode 都要比上一个发出去的大。
-    # 带后缀的 tag（v0.1.13-beta.1、v0.2.0-rc.1）是测试版：只写 update-beta.json，
-    # 打开「接收测试版」的 App 才会去读；没打开的和旧版本 App 只读 update.json，看不到测试版。
+    # versionCode 是唯一升降判据；带后缀的 tag（v1.0.1-beta.1）只写 update-beta.json
     is_beta = "-" in version_name
     out_dir = os.environ.get("OUTPUT_DIR", "update-branch")
     out_files = ["update-beta.json"] if is_beta else ["update.json", "version.json"]
-    out_json_path = os.path.join(out_dir, out_files[0])
 
     min_supported_version_code = 1
     force_update = False
 
-    # 读取旧 update.json 以继承旧有配置
+    out_json_path = os.path.join(out_dir, out_files[0])
     if os.path.exists(out_json_path):
         try:
             with open(out_json_path, "r", encoding="utf-8") as f:
@@ -72,8 +92,7 @@ def main():
         else f"https://github.com/{repo}/releases"
     )
 
-    # 按 ABI 分包：release 资产统一命名 trackr-<版本>-<abi>.apk，App 按设备架构直接下对应包。
-    # 没有 tag（workflow_dispatch 手动触发）时不写细分地址，App 回退到 downloadUrl。
+    # APK 资产命名由 release-apk.yml 统一产出：trackr-<versionName>-<abi>.apk
     download_urls = {}
     if tag:
         asset_base = f"https://github.com/{repo}/releases/download/{tag}"
@@ -102,6 +121,7 @@ def main():
 
     print(f"Successfully updated {', '.join(out_files)} in {out_dir}:")
     print(json.dumps(update_data, ensure_ascii=False, indent=2))
+
 
 if __name__ == "__main__":
     main()
