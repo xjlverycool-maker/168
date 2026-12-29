@@ -354,7 +354,7 @@ class WeatherScreenTest {
         // Hero 主卡：-1° 轻度雾霾、体感、AQI 徽章、出行要点、实况指标、日出日落
         rule.onNodeWithText("-1").assertIsDisplayed()
         rule.onNodeWithText("轻度雾霾").assertIsDisplayed()
-        rule.onNodeWithText("体感 -3°").assertIsDisplayed()
+        rule.onNodeWithText("体感 -3°C").assertIsDisplayed()
         rule.onNodeWithTag("weather_forecast_keypoint_pill").assertIsDisplayed()
         rule.onNodeWithText("空气不太好，在室内休息休息吧").assertIsDisplayed()
         rule.onNodeWithText("AQI 102 · 轻度污染").assertIsDisplayed()

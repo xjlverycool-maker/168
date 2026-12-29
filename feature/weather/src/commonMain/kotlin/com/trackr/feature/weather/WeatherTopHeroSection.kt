@@ -191,11 +191,11 @@ fun WeatherTopHeroSection(
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                         Text(
-                            text = "°",
-                            style = MaterialTheme.typography.displaySmall,
+                            text = "°C",
+                            style = MaterialTheme.typography.headlineMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.padding(top = 6.dp),
+                            modifier = Modifier.padding(top = 10.dp),
                         )
                     }
                     Spacer(modifier = Modifier.weight(1f))
@@ -231,7 +231,7 @@ fun WeatherTopHeroSection(
                             )
                         }
                         Text(
-                            text = "体感 ${current.feelsLike}°",
+                            text = "体感 ${current.feelsLike}°C",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -319,7 +319,7 @@ fun WeatherTopHeroSection(
                         WeatherMetricTile(
                             icon = { Icon(TrackrIcons.Thermometer, contentDescription = null, modifier = Modifier.size(14.dp)) },
                             label = "体感温度",
-                            value = "${current.feelsLike}°",
+                            value = "${current.feelsLike}°C",
                             modifier = Modifier.weight(1f),
                         )
                     }
