@@ -123,6 +123,21 @@ Trackr 提供两种数据源模式，均不内置任何第三方实时数据：
 
 ---
 
+## 架构与文档
+
+| 文档 | 内容 |
+| :--- | :--- |
+| [rule-schema-v1.md](docs/rule-schema-v1.md) | 本地 JSON 规则规范与安全护栏 |
+| [provider-api.md](docs/provider-api.md) | Trackr 标准数据源协议（v1） |
+| [amap.md](docs/amap.md) | 高德 SDK 接入、生命周期与排障 |
+| [ios.md](docs/ios.md) | iOS 启动工程与打包说明 |
+| [testing.md](docs/testing.md) | 测试策略与常用命令 |
+| [theming.md](docs/theming.md) | 多主题规范与设计令牌 |
+
+v2 扩展规范与脱敏示例见 [rule-schema-v2.md](docs/rule-schema-v2.md) 与 [rule-schema-v2-example.json](docs/rule-schema-v2-example.json)。
+
+---
+
 ## 工程结构
 
 共 **24 个构建模块**（23 个 Gradle 子工程 + `build-logic` 约定插件）：

@@ -89,6 +89,10 @@ gradle/gradle-daemon-jvm.properties
 !/docs/rule-schema-v1.md
 !/docs/rule-schema-v2.md
 !/docs/rule-schema-v2-example.json
+!/docs/amap.md
+!/docs/ios.md
+!/docs/testing.md
+!/docs/theming.md
 /skills/
 /TECH_STACK.md
 /tools/push_rules.py
