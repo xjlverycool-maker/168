@@ -82,3 +82,13 @@ __pycache__/
 
 # Gradle 本地守护进程 JVM 选择（机器相关）
 gradle/gradle-daemon-jvm.properties
+
+# 私有研究/规则/逆向文档仅本地留存，不进入公开仓库
+/docs/*
+!/docs/provider-api.md
+!/docs/rule-schema-v1.md
+!/docs/rule-schema-v2.md
+!/docs/rule-schema-v2-example.json
+/skills/
+/TECH_STACK.md
+/tools/push_rules.py

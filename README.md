@@ -115,7 +115,7 @@
 Trackr 提供两种数据源模式，均不内置任何第三方实时数据：
 
 1. **本地 JSON 规则（v1 / v2）**：在「我的 → 数据源 → 本地规则」导入 `.json` 文件或粘贴 JSON，由纯 Kotlin 规则引擎在客户端直接请求 HTTPS 接口并完成字段映射。
-   - v1 规范见 [rule-schema-v1.md](docs/rule-schema-v1.md)；v2 示例与夹具见 [docs/rules](docs/rules)。
+   - v1 规范见 [rule-schema-v1.md](docs/rule-schema-v1.md)；v2 扩展规范见 [rule-schema-v2.md](docs/rule-schema-v2.md)，脱敏示例见 [rule-schema-v2-example.json](docs/rule-schema-v2-example.json)。录制夹具与私有研究文档仅本地留存，不随公开仓库分发。
    - 安全护栏：仅 HTTPS、静态域名白名单、私网 / 回环地址拦截、导入前列出接收定位的域名二次确认、双层禁用重定向、响应体与 JSONPath 深度硬上限、令牌隔离。
 2. **自建 Trackr 协议服务（v1）**：部署一个实现 [Trackr 数据源协议](docs/provider-api.md) 的 HTTPS 服务（HTTP + JSON，任意语言均可），填写服务地址与可选 `Authorization: Bearer` 令牌。
 

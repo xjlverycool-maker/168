@@ -1,0 +1,225 @@
+{
+  "schemaVersion": 2,
+  "name": "合成 v2 规则示例",
+  "description": "仅用于演示 Schema v2 扩展字段；baseUrl、域名、路径与样本字段均为占位符，不含任何第三方接口凭据、签名盐或真实抓包数据。",
+  "baseUrl": "https://open-transit.example.org/api/v2",
+  "timeoutMs": 15000,
+  "assetHosts": [
+    "https://assets.example.org"
+  ],
+  "coordSystem": {
+    "request": "GCJ02",
+    "response": "GCJ02"
+  },
+  "defaultHeaders": {
+    "Accept": "application/json",
+    "X-Api-Key": "{{token}}"
+  },
+  "defaultRequest": {
+    "method": "GET",
+    "warmupUrl": "{{baseUrl}}/health",
+    "successCheck": {
+      "path": "$.code",
+      "equals": "0",
+      "messagePath": "$.message"
+    }
+  },
+  "capabilities": {
+    "nearby": true,
+    "geocode": false,
+    "timetable": true,
+    "stopDetailIncludesBuses": false,
+    "listAllLines": true,
+    "discovery": true,
+    "polyline": true,
+    "trafficSegments": true
+  },
+  "endpoints": {
+    "cities": {
+      "static": [
+        "310100"
+      ]
+    },
+    "search": {
+      "request": {
+        "url": "{{baseUrl}}/lines?city={{city.adcode|url}}&q={{keyword|url}}"
+      },
+      "lines": {
+        "mode": "flat",
+        "itemsPath": "$.data.lines[*]",
+        "lineId": "$.id",
+        "name": "$.name",
+        "lineNo": "$.shortName",
+        "direction": "$.dir",
+        "startStop": "$.origin",
+        "endStop": "$.destination"
+      }
+    },
+    "lines": {
+      "request": {
+        "url": "{{baseUrl}}/cities/{{city.adcode|url}}/lines"
+      },
+      "lines": {
+        "mode": "flat",
+        "itemsPath": "$.data[*]",
+        "lineId": "$.id",
+        "name": "$.name",
+        "lineNo": "$.shortName",
+        "direction": "$.dir",
+        "startStop": "$.origin",
+        "endStop": "$.destination"
+      }
+    },
+    "line": {
+      "request": {
+        "url": "{{baseUrl}}/lines/{{lineId|url}}?dir={{directionHint|url}}"
+      },
+      "line": {
+        "lineId": "$.data.id",
+        "name": "$.data.name",
+        "lineNo": "$.data.shortName",
+        "direction": "$.data.dir",
+        "startStop": "$.data.origin",
+        "endStop": "$.data.destination"
+      },
+      "reverseDirection": {
+        "lineId": {
+          "template": "{{lineId}}:reverse"
+        }
+      },
+      "polylineRequest": {
+        "request": {
+          "url": "{{baseUrl}}/lines/{{lineId|url}}/polyline"
+        },
+        "polyline": "$.data.points",
+        "trafficSegments": "$.data.segments[*]"
+      },
+      "stops": {
+        "itemsPath": "$.data.stops[*]",
+        "stopId": "$.id",
+        "name": "$.name",
+        "order": {
+          "path": "$.seq",
+          "offset": 1
+        },
+        "lat": "$.lat",
+        "lng": "$.lng"
+      },
+      "busesRequest": {
+        "request": {
+          "url": "{{baseUrl}}/lines/{{lineId|url}}/vehicles"
+        },
+        "orderResolve": "byCoord",
+        "nextDepartureFromStart": "$.data.planFirstDeparture",
+        "operatingState": {
+          "path": "$.data.state",
+          "valueMap": {
+            "0": "RUNNING",
+            "1": "WAITING",
+            "2": "SUSPENDED",
+            "3": "ENDED"
+          }
+        },
+        "trafficSegments": {
+          "itemsPath": "$.data.segments[*]",
+          "fromOrder": "$.from",
+          "toOrder": "$.to",
+          "color": "$.level"
+        },
+        "fallbackEstimate": {
+          "segmentDistances": {
+            "itemsPath": "$.data.distances[*]",
+            "value": "$.d"
+          },
+          "segmentSpeeds": {
+            "itemsPath": "$.data.speeds[*]",
+            "value": "$.speed"
+          },
+          "distanceToNextStop": "$.data.nextStopDistance",
+          "dwellSecondsPerStop": 30
+        },
+        "buses": {
+          "itemsPath": "$.data.vehicles[*]",
+          "busId": "$.vehicleId",
+          "plateOrFleetNo": "$.plate",
+          "order": "$.order",
+          "lat": "$.lat",
+          "lng": "$.lng",
+          "isArrived": {
+            "path": "$.status",
+            "equals": "STOPPED"
+          },
+          "etaSeconds": {
+            "path": "$.etaMinutes",
+            "scale": 60,
+            "default": -1
+          },
+          "distanceToTargetMeters": {
+            "path": "$.distanceMeters",
+            "default": -1
+          }
+        }
+      }
+    },
+    "stop": {
+      "request": {
+        "url": "{{baseUrl}}/stops/{{stopId|url}}/arrivals"
+      },
+      "stops": {
+        "itemsPath": "$",
+        "stopId": "$.stop.id",
+        "name": "$.stop.name",
+        "lat": "$.stop.lat",
+        "lng": "$.stop.lng",
+        "lines": {
+          "itemsPath": "$.arrivals[*]",
+          "line": {
+            "lineId": "$.routeId",
+            "name": "$.routeName",
+            "startStop": "$.origin",
+            "endStop": "$.destination"
+          },
+          "targetOrder": "$.stopOrder",
+          "statusText": "$.tip"
+        }
+      }
+    },
+    "nearby": {
+      "request": {
+        "url": "{{baseUrl}}/nearby?lat={{lat|url}}&lng={{lng|url}}&limit={{limit|url}}"
+      },
+      "stops": {
+        "itemsPath": "$.data[*]",
+        "stopId": "$.id",
+        "name": "$.name",
+        "lat": "$.lat",
+        "lng": "$.lng"
+      }
+    },
+    "timetable": {
+      "request": {
+        "url": "{{baseUrl}}/lines/{{line.lineId|url}}/timetable"
+      },
+      "nextDeparture": "$.data.nextDeparture",
+      "todayDeparturesPath": "$.data.today[*]",
+      "yesterdayDeparturesPath": "$.data.yesterday[*]",
+      "depDesc": "$.data.description"
+    },
+    "discovery": {
+      "request": {
+        "url": "{{baseUrl}}/discover?city={{city.adcode|url}}"
+      },
+      "meta": {
+        "city": "$.data.city",
+        "updatedAt": "$.data.updatedAt"
+      },
+      "hots": {
+        "itemsPath": "$.data.hots[*]",
+        "title": "$.title",
+        "subtitle": "$.subtitle",
+        "image": "$.imageUrl",
+        "targetUrl": "$.link"
+      }
+    }
+  }
+}
