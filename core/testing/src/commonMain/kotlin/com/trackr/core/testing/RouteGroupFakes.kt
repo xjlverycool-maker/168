@@ -17,6 +17,7 @@ import com.trackr.core.model.TransitGroup
 import com.trackr.data.repository.IRouteGroupRepository
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.delay
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.flow.StateFlow
 import kotlin.coroutines.Continuation
 import kotlin.coroutines.EmptyCoroutineContext
@@ -167,7 +168,7 @@ class FakeAmapRouteGateway : AmapRouteGateway {
     ): Result<List<AmapTransitSchemeResult>> {
         val call = PlanCall(originLngLat, destinationLngLat, destName, cityd, cityName, departureTime, strategy)
         planCalls += call
-        if (planDelayMs > 0) delay(planDelayMs)
+        if (planDelayMs > 0) delay(planDelayMs.milliseconds)
         return Result.success(planResult(call))
     }
 }

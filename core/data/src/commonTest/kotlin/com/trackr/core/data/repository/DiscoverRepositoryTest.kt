@@ -9,6 +9,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -23,7 +24,7 @@ private class FakeDiscoverApi : DiscoverApi {
     var weatherProvider: (Int) -> DiscoverWeather? = { null }
     override suspend fun getFeed(cityId: String, cityName: String): DiscoverFeed {
         calls++
-        if (delayMillis > 0) delay(delayMillis)
+        if (delayMillis > 0) delay(delayMillis.milliseconds)
         failure?.let { throw it }
         return DiscoverFeed(
             title = "$cityName-$calls",

@@ -8,6 +8,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
@@ -37,7 +38,7 @@ class SingleFlightCacheTest {
     /** 等待直到条件成立（最多 2 秒），用于跨线程的进行中状态 */
     private suspend fun awaitCondition(condition: () -> Boolean) {
         withTimeout(2_000L) {
-            while (!condition()) delay(5)
+            while (!condition()) delay(5.milliseconds)
         }
     }
 
@@ -50,7 +51,7 @@ class SingleFlightCacheTest {
         val first = async(Dispatchers.Default) { cache.get("k") { calls += 1; gate.await(); "v" } }
         awaitCondition { calls.load() == 1 && cache.inFlightCount == 1 }
         val second = async(Dispatchers.Default) { cache.get("k") { calls += 1; gate.await(); "v2" } }
-        delay(50)
+        delay(50.milliseconds)
         yield()
         gate.complete(Unit)
 
@@ -68,7 +69,7 @@ class SingleFlightCacheTest {
         val first = async(Dispatchers.Default) { cache.get("k") { calls += 1; gate.await(); "v" } }
         awaitCondition { calls.load() == 1 }
         val second = async(Dispatchers.Default) { cache.get("k") { calls += 1; "other" } }
-        delay(50)
+        delay(50.milliseconds)
 
         first.cancelAndJoin()
         gate.complete(Unit)

@@ -16,6 +16,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.runBlocking
 import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
@@ -57,7 +58,7 @@ class NoticeArticleLoaderTest {
             if (!request.url.toString().startsWith("https://")) {
                 throw IllegalStateException("未升级为 https: ${request.url}")
             }
-            if (delayMillis > 0) delay(delayMillis)
+            if (delayMillis > 0) delay(delayMillis.milliseconds)
             respond(body, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "text/html; charset=utf-8"))
         }
         return NoticeArticleLoader(HttpClient(engine), approvedHosts = { hosts })

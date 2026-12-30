@@ -122,6 +122,7 @@ import com.trackr.feature.favorites.resources.fav_edit_section_groups
 import com.trackr.feature.favorites.resources.fav_edit_title
 import com.trackr.ui.components.arrival.LineBadge
 import kotlinx.coroutines.delay
+import kotlin.time.Duration.Companion.milliseconds
 import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.resources.vectorResource
 import kotlin.math.roundToInt
@@ -743,7 +744,7 @@ private fun ReorderableColumn(
         val reorder = pending ?: return@LaunchedEffect
         when (ids) {
             reorder.order -> {
-                delay(SETTLE_HOLD_MS.toLong())
+                delay(SETTLE_HOLD_MS.toLong().milliseconds)
                 if (pending === reorder) pending = null
             }
             // 还没回写：先按落位画着，别闪回旧顺序

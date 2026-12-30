@@ -13,6 +13,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.io.IOException
@@ -203,7 +204,7 @@ class BaseTransitApiClientTest {
     @Test
     fun testExecuteHttpCall_requestTimeout_throwsIOExceptionWithoutQuery() = runBlocking {
         val client = TestTransitApiClient(mockHttpClient(requestTimeoutMillis = 200L) { _ ->
-            delay(5_000L)
+            delay(5_000L.milliseconds)
             MockReply("{}")
         })
 

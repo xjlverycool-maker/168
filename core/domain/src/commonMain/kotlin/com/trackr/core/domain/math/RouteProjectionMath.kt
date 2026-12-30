@@ -3,6 +3,7 @@ package com.trackr.core.domain.math
 import com.trackr.core.model.BusStop
 import com.trackr.core.model.GeoPoint
 import kotlinx.coroutines.delay
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlin.math.PI
@@ -259,7 +260,7 @@ object RouteProjectionMath {
                     lng = from.lng + (to.lng - from.lng) * localT
                 )
             )
-            if (frame < totalFrames) delay(frameDelayMillis)
+            if (frame < totalFrames) delay(frameDelayMillis.milliseconds)
         }
     }
 

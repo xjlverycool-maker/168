@@ -11,6 +11,7 @@ import com.trackr.core.network.provider.rule.RuleValidator
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -144,7 +145,7 @@ class RuleImportViewModel(
                     return@collectLatest
                 }
                 // 已经有一次结果说明在打字：等停下再校验
-                if (check.value != null) delay(RULE_VALIDATION_DEBOUNCE_MS)
+                if (check.value != null) delay(RULE_VALIDATION_DEBOUNCE_MS.milliseconds)
                 val result = withContext(validationDispatcher) { RuleValidator.inspect(json) }
                 check.value = RuleCheck(json, result)
             }

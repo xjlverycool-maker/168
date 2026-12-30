@@ -28,6 +28,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -235,7 +236,7 @@ class RouteEditViewModel(
             return
         }
         searchJob = viewModelScope.launch(ioDispatcher) {
-            delay(SEARCH_DEBOUNCE_MS)
+            delay(SEARCH_DEBOUNCE_MS.milliseconds)
             _uiState.update { state ->
                 val cur = state.sheet as? RouteEditSheet.StopPicker ?: return@update state
                 state.copy(sheet = cur.copy(isSearching = true, error = null))

@@ -27,6 +27,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.io.IOException
@@ -184,7 +185,7 @@ class RealtimeRepositoryCacheTest {
 
     private suspend fun awaitCondition(condition: () -> Boolean) {
         withTimeout(2_000L) {
-            while (!condition()) delay(5)
+            while (!condition()) delay(5.milliseconds)
         }
     }
 

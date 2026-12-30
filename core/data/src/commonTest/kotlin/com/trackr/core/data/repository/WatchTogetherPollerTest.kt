@@ -15,6 +15,7 @@ import com.trackr.core.testing.FakeRealtimeRepository
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -123,7 +124,7 @@ class WatchTogetherPollerTest {
         fake.lineDetailHook = {
             active++
             peak = maxOf(peak, active)
-            delay(100)
+            delay(100.milliseconds)
             active--
         }
 
@@ -184,7 +185,7 @@ class WatchTogetherPollerTest {
         val lines = (1..12).map { line(it) }
         val fake = FakeRealtimeRepository()
         fake.stopDetailResult = Result.success(listOf(stop(emptyList())))
-        fake.lineDetailHook = { delay(50) }
+        fake.lineDetailHook = { delay(50.milliseconds) }
         val poller = WatchTogetherPoller(fake)
 
         val requested = (1..3).map { async { poller.poll(target(lines), WatchPollPlan.Stop(lines), city).getOrThrow().requested } }

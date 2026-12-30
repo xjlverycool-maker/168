@@ -32,6 +32,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -277,7 +278,7 @@ class WeatherViewModel(
         geoSearchJob?.cancel()
         if (!shouldSearchRemote) return
         geoSearchJob = viewModelScope.launch {
-            delay(GEO_SEARCH_DEBOUNCE_MS)
+            delay(GEO_SEARCH_DEBOUNCE_MS.milliseconds)
             if (!_uiState.value.isCitySheetOpen ||
                 _uiState.value.citySearchQuery.trim() != trimmed ||
                 _uiState.value.filteredCities.isNotEmpty()

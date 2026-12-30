@@ -31,6 +31,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.io.IOException
@@ -137,7 +138,7 @@ class RealtimeRepositoryLineDetailCacheTest {
 
     private suspend fun awaitCalls(expected: Int) {
         withTimeout(2_000L) {
-            while (provider.lineDetailCalls.load() < expected) delay(5)
+            while (provider.lineDetailCalls.load() < expected) delay(5.milliseconds)
         }
     }
 
@@ -149,7 +150,7 @@ class RealtimeRepositoryLineDetailCacheTest {
         val a = async(Dispatchers.Default) { repository.getLineDetail(city, "line_1", targetOrder = 3, stationId = "s3") }
         awaitCalls(1)
         val b = async(Dispatchers.Default) { repository.getLineDetail(city, "line_1", targetOrder = 3, stationId = "s3") }
-        delay(50)
+        delay(50.milliseconds)
         gate.complete(Unit)
 
         assertTrue(a.await().isSuccess)
@@ -197,7 +198,7 @@ class RealtimeRepositoryLineDetailCacheTest {
         val a = async(Dispatchers.Default) { repository.getLineDetail(city, "line_1", targetOrder = 3) }
         awaitCalls(1)
         val b = async(Dispatchers.Default) { repository.getLineDetail(city, "line_1", targetOrder = 3) }
-        delay(50)
+        delay(50.milliseconds)
 
         a.cancelAndJoin()
         gate.complete(Unit)

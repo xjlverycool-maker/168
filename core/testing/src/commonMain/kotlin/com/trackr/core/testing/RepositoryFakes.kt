@@ -34,6 +34,7 @@ import com.trackr.core.model.ThemeMode
 import com.trackr.core.model.UiMode
 import com.trackr.core.model.UserFix
 import kotlinx.coroutines.delay
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -465,7 +466,7 @@ class FakeRealtimeRepository(
     }
 
     override suspend fun resolveCityByLocation(wgsLat: Double, wgsLng: Double): Result<TransitCity?> {
-        if (resolveCityDelayMs > 0) delay(resolveCityDelayMs)
+        if (resolveCityDelayMs > 0) delay(resolveCityDelayMs.milliseconds)
         return resolveCityResult ?: Result.success(currentCity())
     }
 
@@ -477,7 +478,7 @@ class FakeRealtimeRepository(
     ): Result<List<NearbyStop>> {
         nearbyStopsCalls += Triple(city, wgsLat, wgsLng)
         nearbyStopsLimits += limit
-        if (nearbyStopsDelayMs > 0) delay(nearbyStopsDelayMs)
+        if (nearbyStopsDelayMs > 0) delay(nearbyStopsDelayMs.milliseconds)
         return nearbyStopsResultProvider?.invoke(city, wgsLat, wgsLng) ?: nearbyStopsResult
     }
 
@@ -625,7 +626,7 @@ class FakeLocationRepository(
 
     override suspend fun bestFix(forceFresh: Boolean): UserFix? {
         bestFixCalls += forceFresh
-        if (bestFixDelayMs > 0) delay(bestFixDelayMs)
+        if (bestFixDelayMs > 0) delay(bestFixDelayMs.milliseconds)
         return bestFixResult?.also { _latest.value = it }
     }
 

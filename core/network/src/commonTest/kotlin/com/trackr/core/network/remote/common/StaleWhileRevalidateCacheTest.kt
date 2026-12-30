@@ -8,6 +8,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.io.IOException
@@ -48,7 +49,7 @@ class StaleWhileRevalidateCacheTest {
 
     private suspend fun awaitCondition(condition: () -> Boolean) {
         withTimeout(2_000L) {
-            while (!condition()) delay(5)
+            while (!condition()) delay(5.milliseconds)
         }
     }
 
@@ -227,7 +228,7 @@ class StaleWhileRevalidateCacheTest {
         val second = async(Dispatchers.Default) {
             cache.get("k") { calls += 1; gate.await(); "v2" }.value
         }
-        delay(50)
+        delay(50.milliseconds)
         gate.complete(Unit)
 
         assertEquals("v", first.await())

@@ -26,6 +26,7 @@ import com.trackr.core.model.AmapTransitSchemeResult
 import com.trackr.core.model.GeoPoint
 import com.trackr.ui.screens.routeplan.AmapMapSession
 import kotlinx.coroutines.delay
+import kotlin.time.Duration.Companion.milliseconds
 
 private fun GeoPoint.toLatLng(): LatLng = LatLng(lat, lng)
 
@@ -107,7 +108,7 @@ internal fun AmapRealVectorMapView(
             onMapLoaded()
             return@LaunchedEffect
         }
-        delay(15_000)
+        delay(15_000.milliseconds)
         if (!session.isLoadedState.value) {
             onLoadTimeout(
                 "底图 15 秒内未加载完成。最常见原因是 Key 与当前运行环境不匹配：" +

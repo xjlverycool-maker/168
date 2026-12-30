@@ -63,6 +63,7 @@ import com.trackr.ui.screens.me.exportFileName
 import com.trackr.ui.screens.me.loadBuiltInThemes
 import com.trackr.ui.screens.me.rememberThemeExporter
 import kotlinx.coroutines.delay
+import kotlin.time.Duration.Companion.milliseconds
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
@@ -277,7 +278,7 @@ private fun RuleImportRoute(viewModel: RuleImportViewModel, navigator: TrackrNav
     // 导入完回「数据源」页（提示在那边显示）；成功导入时短暂停留，让庆祝彩带完整播放
     LaunchedEffect(state.closed) {
         if (state.closed) {
-            if (state.ruleImportCelebrationId > 0L) delay(RULE_IMPORT_CELEBRATION_VISIBLE_MS)
+            if (state.ruleImportCelebrationId > 0L) delay(RULE_IMPORT_CELEBRATION_VISIBLE_MS.milliseconds)
             navigator.popChildPage()
         }
     }

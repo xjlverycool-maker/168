@@ -18,6 +18,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
@@ -122,7 +123,7 @@ class CityRepositorySwrTest {
 
     private suspend fun awaitCondition(condition: () -> Boolean) {
         withTimeout(3_000L) {
-            while (!condition()) delay(5)
+            while (!condition()) delay(5.milliseconds)
         }
     }
 
@@ -315,7 +316,7 @@ class CityRepositorySwrTest {
             f.handler = { success(listOf(entry("f2", "另一市"))) }
             val restarted = f.repo()
             restarted.ensureLoaded()
-            delay(200)
+            delay(200.milliseconds)
             assertEquals(callsBefore, f.calls)
             assertEquals(data.map { it.cityId }, restarted.activeCities.value.map { it.cityId })
             assertEquals(CacheFreshness(fromCache = true, fetchedAtMillis = createdAt), restarted.cacheFreshness.value)
@@ -345,7 +346,7 @@ class CityRepositorySwrTest {
                 f.calls == callsBefore + 1 &&
                     restarted.attempts.value.firstOrNull()?.trigger == CitySyncTrigger.FOREGROUND_CATCHUP
             }
-            delay(100)
+            delay(100.milliseconds)
 
             assertEquals(CitySyncResult.FAILED, restarted.attempts.value.first().result)
             assertEquals(data.map { it.cityId }, restarted.activeCities.value.map { it.cityId })
@@ -405,7 +406,7 @@ class CityRepositorySwrTest {
             f.handler = { success(listOf(entry("m2", "新城市"))) }
             val restarted = f.repo()
             restarted.ensureLoaded()
-            delay(200)
+            delay(200.milliseconds)
             // 手动选定的版本不被后台 SWR 刷新
             assertEquals(callsBefore, f.calls)
             assertEquals(snap1, restarted.activeVersion.value.id)
@@ -418,7 +419,7 @@ class CityRepositorySwrTest {
             f.now += 25L * 60 * 60 * 1000
             val again = f.repo()
             again.ensureLoaded()
-            delay(200)
+            delay(200.milliseconds)
             assertEquals(callsBefore, f.calls)
             assertTrue(again.activeVersion.value.isBaseline)
             assertEquals(CityBaseline.cities, again.activeCities.value)

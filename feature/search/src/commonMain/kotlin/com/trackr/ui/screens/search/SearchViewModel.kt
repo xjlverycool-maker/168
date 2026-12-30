@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlin.time.Duration.Companion.milliseconds
 
 data class SearchUiState(
     /** 已选城市（搜索框提示文字、结果里的城市 id） */
@@ -118,7 +119,7 @@ class SearchViewModel(
             return
         }
         searchJob = viewModelScope.launch {
-            delay(SEARCH_DEBOUNCE_MS) // 300ms 防抖
+            delay(SEARCH_DEBOUNCE) // 300ms 防抖
             _uiState.update { it.copy(isSearching = true) }
             val city = settings.selectedCity.value
             val (lat, lng) = searchCoordinates(city)
@@ -171,7 +172,11 @@ class SearchViewModel(
     }
 
     companion object {
-        const val SEARCH_DEBOUNCE_MS = 300L
+        /** 300ms 防抖；delay 统一走 Duration 重载，避免 kotlinx.coroutines 1.11+ Legacy Long 告警 */
+        val SEARCH_DEBOUNCE = 300.milliseconds
+
+        /** 测试调度器 advanceTimeBy 仍以 Long 毫秒计，由 [SEARCH_DEBOUNCE] 派生，避免两处常量漂移 */
+        val SEARCH_DEBOUNCE_MS: Long get() = SEARCH_DEBOUNCE.inWholeMilliseconds
 
         /** [SavedStateHandle] 里输入框文字的 key */
         const val KEY_QUERY = "search_query"

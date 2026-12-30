@@ -14,6 +14,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
@@ -95,7 +96,7 @@ class TrackingControllerTest {
         // 读盘完成：接续在应用级作用域里进行
         blocking.release()
         withTimeout(5_000) {
-            while (startedIds.isEmpty()) delay(10)
+            while (startedIds.isEmpty()) delay(10.milliseconds)
         }
         assertEquals(listOf("s1"), startedIds)
         // 接续的确实是那个中断会话
@@ -117,7 +118,7 @@ class TrackingControllerTest {
 
         // 等读盘完成后再空转一会儿，确认没有误启动服务
         repo.awaitLoaded()
-        delay(200)
+        delay(200.milliseconds)
         assertEquals(emptyList<String>(), startedIds)
     }
 

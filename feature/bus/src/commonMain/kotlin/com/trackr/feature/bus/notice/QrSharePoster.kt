@@ -111,6 +111,7 @@ import com.trackr.feature.bus.resources.bus_notice_qr_title
 import com.trackr.feature.bus.resources.ic_notice_logo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.decodeToImageBitmap
@@ -235,14 +236,14 @@ fun QrSharePosterDialog(
     // 复制反馈 1.8s 后自动复位；重复点击会重置计时（key 变化重启 effect）
     LaunchedEffect(copied) {
         if (copied) {
-            delay(COPIED_FEEDBACK_MILLIS)
+            delay(COPIED_FEEDBACK_MILLIS.milliseconds)
             copied = false
         }
     }
     // 保存提示条 3.5s 后自动收起；每次新结果递增 key 重置计时（同值重复保存也能重新计时）
     LaunchedEffect(saveFeedbackKey) {
         if (saveFeedback != null) {
-            delay(SAVE_FEEDBACK_BANNER_MILLIS)
+            delay(SAVE_FEEDBACK_BANNER_MILLIS.milliseconds)
             saveBannerVisible = false
         }
     }

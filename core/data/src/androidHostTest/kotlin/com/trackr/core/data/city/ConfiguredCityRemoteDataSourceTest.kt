@@ -22,6 +22,7 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import kotlinx.coroutines.delay
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -131,7 +132,7 @@ class ConfiguredCityRemoteDataSourceTest {
     @Test
     fun timeout_returnsFriendlyFailure() = runBlocking {
         val engine = MockEngine {
-            delay(2_000)
+            delay(2_000.milliseconds)
             respond(content = "[]", status = HttpStatusCode.OK, headers = jsonHeaders)
         }
         val client = createTrackrHttpClient(engine = engine)

@@ -7,6 +7,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.concurrent.Volatile
@@ -31,7 +32,7 @@ class FixedDelayPollingStrategy(
 ) : PollingStrategy {
     override suspend fun execute(onAction: suspend () -> Unit) {
         while (currentCoroutineContext().isActive) {
-            delay(delayMs)
+            delay(delayMs.milliseconds)
             try {
                 onAction()
             } catch (ce: CancellationException) {
@@ -66,7 +67,7 @@ class CountdownPollingStrategy(
 
     override suspend fun execute(onAction: suspend () -> Unit) {
         while (currentCoroutineContext().isActive) {
-            delay(1000L)
+            delay(1000L.milliseconds)
             if (remainingSeconds <= 1) {
                 remainingSeconds = intervalSeconds
                 onTick(remainingSeconds)
