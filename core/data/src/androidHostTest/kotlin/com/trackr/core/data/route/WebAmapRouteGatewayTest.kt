@@ -1,5 +1,6 @@
 package com.trackr.core.data.route
 
+import com.trackr.core.data.repository.AmapRouteGateway
 import com.trackr.core.model.DepartureTimeOption
 import com.trackr.core.network.remote.amap.AmapTransitApiClient
 import com.trackr.core.network.remote.common.createTrackrHttpClient
@@ -21,7 +22,7 @@ class WebAmapRouteGatewayTest {
         val http = createTrackrHttpClient(engine = MockEngine { error("Unexpected network request") })
         try {
             val keys = FakeAmapKeyRepository()
-            val gateway = WebAmapRouteGateway(AmapTransitApiClient(http), keys)
+            val gateway: AmapRouteGateway = WebAmapRouteGateway(AmapTransitApiClient(http), keys)
             assertFalse(gateway.isConfigured())
             assertTrue(gateway.searchTips("人民广场", "上海", null).isFailure)
             keys.setPrivacyConsent(true)
@@ -45,7 +46,7 @@ class WebAmapRouteGatewayTest {
         })
         try {
             val keys = FakeAmapKeyRepository(webKey = "test-web-key").also { it.setPrivacyConsent(true) }
-            val gateway = WebAmapRouteGateway(AmapTransitApiClient(http), keys)
+            val gateway: AmapRouteGateway = WebAmapRouteGateway(AmapTransitApiClient(http), keys)
             assertEquals(emptyList(), gateway.searchTips("人民广场", "上海", "121.47,31.23").getOrThrow())
         } finally { http.close() }
     }
@@ -65,7 +66,7 @@ class WebAmapRouteGatewayTest {
         })
         try {
             val keys = FakeAmapKeyRepository(webKey = "test-web-key").also { it.setPrivacyConsent(true) }
-            val gateway = WebAmapRouteGateway(AmapTransitApiClient(http), keys)
+            val gateway: AmapRouteGateway = WebAmapRouteGateway(AmapTransitApiClient(http), keys)
             val epoch = LocalDateTime(2026, 12, 25, 8, 30)
                 .toInstant(TimeZone.of("Asia/Shanghai"))
                 .toEpochMilliseconds()
@@ -95,7 +96,7 @@ class WebAmapRouteGatewayTest {
         })
         try {
             val keys = FakeAmapKeyRepository(webKey = "test-web-key").also { it.setPrivacyConsent(true) }
-            val gateway = WebAmapRouteGateway(AmapTransitApiClient(http), keys)
+            val gateway: AmapRouteGateway = WebAmapRouteGateway(AmapTransitApiClient(http), keys)
             val result = gateway.planTransit(
                 originLngLat = "121.1,31.1",
                 destinationLngLat = "121.2,31.2",

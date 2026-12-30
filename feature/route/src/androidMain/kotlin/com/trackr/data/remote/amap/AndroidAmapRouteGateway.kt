@@ -6,6 +6,7 @@ import com.trackr.core.domain.route.DepartureTimeFormat
 import com.trackr.core.model.AmapTipItem
 import com.trackr.core.model.AmapTransitSchemeResult
 import com.trackr.core.model.DepartureTimeOption
+import com.trackr.core.model.RoutePlanStrategy
 import com.trackr.core.network.remote.amap.AmapTransitApiClient
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -67,7 +68,8 @@ class AndroidAmapRouteGateway(
         destName: String,
         cityName: String,
         cityd: String?,
-        departureTime: DepartureTimeOption
+        departureTime: DepartureTimeOption,
+        strategy: RoutePlanStrategy
     ): Result<List<AmapTransitSchemeResult>> {
         if (amapKeys?.privacyConsent?.value != true) return Result.failure(IllegalStateException("未同意高德隐私说明"))
         var sdkFailure: Throwable? = null
@@ -81,7 +83,8 @@ class AndroidAmapRouteGateway(
                 city = cityName,
                 customApiKey = customAmapApiKey,
                 cityd = cityd,
-                departureTime = departureTime
+                departureTime = departureTime,
+                strategy = strategy
             )
             currentCoroutineContext().ensureActive()
             if (result.isSuccess) return result
@@ -103,7 +106,8 @@ class AndroidAmapRouteGateway(
                 nightFlag = scheduledParts?.let { AmapTransitApiClient.nightFlagFor(it.hour) }
                     ?: AmapTransitApiClient.currentNightFlag(),
                 date = scheduledParts?.date,
-                time = scheduledParts?.time
+                time = scheduledParts?.time,
+                strategy = strategy.webStrategy
             )
         }
         return Result.failure(sdkFailure ?: IllegalStateException("未配置高德 Key"))

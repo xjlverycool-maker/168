@@ -281,6 +281,24 @@ class AmapTransitApiClientTest {
         )
         assertFalse(url.contains("cityd="))
         assertTrue(url.contains("&nightflag=0"))
+        assertTrue(url.contains("&strategy=0"))
+    }
+
+    @Test
+    fun buildTransitIntegratedUrl_usesRequestedStrategyAndClampsInvalid() {
+        fun urlOf(strategy: Int) = AmapTransitApiClient.buildTransitIntegratedUrl(
+            originLngLat = "120.1,30.1",
+            destinationLngLat = "120.2,30.2",
+            city = "杭州",
+            key = "k",
+            strategy = strategy
+        )
+        assertTrue(urlOf(0).contains("&strategy=0"))
+        assertTrue(urlOf(1).contains("&strategy=1"))
+        assertTrue(urlOf(2).contains("&strategy=2"))
+        assertTrue(urlOf(3).contains("&strategy=3"))
+        assertTrue(urlOf(-1).contains("&strategy=0"))
+        assertTrue(urlOf(9).contains("&strategy=0"))
     }
 
     // formatLngLat_usesDotDecimalSeparatorRegardlessOfLocale 要改系统 Locale，只能在 JVM 上跑：见 androidHostTest 的 AmapFormatJvmTest

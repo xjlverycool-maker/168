@@ -14,6 +14,7 @@ import com.trackr.core.model.EngineMode
 import com.trackr.core.model.GeoPoint
 import com.trackr.core.model.GroupCategory
 import com.trackr.core.model.NearbyStop
+import com.trackr.core.model.RoutePlanStrategy
 import com.trackr.core.model.TransitCity
 import com.trackr.core.model.TransitGroup
 import com.trackr.core.model.TransitLeg
@@ -107,13 +108,14 @@ class DefaultRoutePlanRepository(
         destination: AmapTipItem,
         city: TransitCity,
         useAmap: Boolean,
-        departureTime: DepartureTimeOption
+        departureTime: DepartureTimeOption,
+        strategy: RoutePlanStrategy
     ): List<AmapTransitSchemeResult> {
         val effectiveOrigin = origin
         val effectiveDest = destination
         val (originCity, destCity) = resolvePlanCities(effectiveOrigin, effectiveDest, city)
 
-        val cacheKey = buildPlanCacheKey(city, originCity, destCity, effectiveOrigin.location, effectiveDest.location, departureTime)
+        val cacheKey = buildPlanCacheKey(city, originCity, destCity, effectiveOrigin.location, effectiveDest.location, departureTime, strategy)
         val cached = cacheKey?.let { planCache.get(it) }
 
         var schemes: List<AmapTransitSchemeResult> = emptyList()
@@ -129,7 +131,8 @@ class DefaultRoutePlanRepository(
                     destName = effectiveDest.name,
                     cityName = originCity,
                     cityd = destCity,
-                    departureTime = departureTime
+                    departureTime = departureTime,
+                    strategy = strategy
                 ).getOrNull().orEmpty()
 
                 if (schemes.isNotEmpty()) {
@@ -139,7 +142,7 @@ class DefaultRoutePlanRepository(
 
 
             if (departureTime == DepartureTimeOption.Now && schemes.isEmpty()) {
-                schemes = planLocalTransitRoute(effectiveOrigin, effectiveDest, city)
+                schemes = planLocalTransitRoute(effectiveOrigin, effectiveDest, city, strategy)
             }
 
             // 将用户选择的起终点 POI 坐标（GCJ-02 "lng,lat"）注入方案，供地图起终点 marker 使用
@@ -202,7 +205,8 @@ class DefaultRoutePlanRepository(
         destCity: String?,
         originLngLat: String,
         destLngLat: String,
-        departureTime: DepartureTimeOption
+        departureTime: DepartureTimeOption,
+        strategy: RoutePlanStrategy = RoutePlanStrategy.FASTEST
     ): String? {
         val o = AmapTransitApiClient.formatLngLat(originLngLat) ?: return null
         val d = AmapTransitApiClient.formatLngLat(destLngLat) ?: return null
@@ -210,7 +214,7 @@ class DefaultRoutePlanRepository(
             DepartureTimeOption.Now -> "now:${wallClockMillis() / PLAN_CACHE_BUCKET_MS}"
             is DepartureTimeOption.Scheduled -> "at:${departureTime.epochMillis}"
         }
-        return "${city.cityId}|${city.cityName}|$originCity|${destCity.orEmpty()}|$o|$d|$timeFactor"
+        return "${city.cityId}|${city.cityName}|$originCity|${destCity.orEmpty()}|$o|$d|$strategy|$timeFactor"
     }
 
     /**
@@ -284,11 +288,41 @@ class DefaultRoutePlanRepository(
         return GeoPoint(lat = lat, lng = lng)
     }
 
+    /** 本地兜底方案按用户偏好过滤与排序；「不坐地铁」会剔除含地铁/轨道交通段的方案。 */
+    private fun applyLocalStrategy(
+        schemes: List<AmapTransitSchemeResult>,
+        strategy: RoutePlanStrategy
+    ): List<AmapTransitSchemeResult> {
+        val filtered = if (strategy == RoutePlanStrategy.NO_SUBWAY) {
+            schemes.filterNot { scheme ->
+                scheme.group.legs.any { leg ->
+                    leg.candidateLines.any { line ->
+                        line.lineName.contains("地铁") || line.lineName.contains("轨道交通")
+                    }
+                }
+            }
+        } else {
+            schemes
+        }
+        val sorted = when (strategy) {
+            RoutePlanStrategy.FASTEST -> filtered.sortedBy { it.durationMinutes }
+            RoutePlanStrategy.LESS_WALK -> filtered.sortedWith(
+                compareBy<AmapTransitSchemeResult> { it.walkingMeters }.thenBy { it.durationMinutes }
+            )
+            RoutePlanStrategy.LESS_TRANSFER -> filtered.sortedWith(
+                compareBy<AmapTransitSchemeResult> { it.transferCount }.thenBy { it.durationMinutes }
+            )
+            RoutePlanStrategy.NO_SUBWAY -> filtered.sortedBy { it.durationMinutes }
+        }
+        return sorted.distinctBy { it.title }
+    }
+
     @OptIn(ExperimentalUuidApi::class)
     private suspend fun planLocalTransitRoute(
         origin: AmapTipItem,
         destination: AmapTipItem,
-        city: TransitCity
+        city: TransitCity,
+        strategy: RoutePlanStrategy = RoutePlanStrategy.FASTEST
     ): List<AmapTransitSchemeResult> {
         val coord = coordinator ?: return emptyList()
         return withContext(ioDispatcher) {
@@ -496,7 +530,7 @@ class DefaultRoutePlanRepository(
                     }
                 }
 
-                schemes.distinctBy { it.title }
+                applyLocalStrategy(schemes, strategy)
             } catch (_: Exception) {
                 emptyList()
             }

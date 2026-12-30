@@ -35,6 +35,7 @@ import com.trackr.core.model.DepartureTimeOption
 import com.trackr.core.model.FavoriteGroup
 import com.trackr.core.model.GroupTrackingSessionState
 import com.trackr.core.model.LegPhase
+import com.trackr.core.model.RoutePlanStrategy
 import com.trackr.core.model.TrackingSessionState
 import com.trackr.core.model.TransitCity
 import com.trackr.core.model.TransitGroup
@@ -210,6 +211,15 @@ class RoutePlanScreenTest {
     }
 
     @Test
+    fun noMapEmptyState_showsGuide_andPickMyLocationEmitsEvent() {
+        setScreen(RoutePlanUiState(canShowMap = false))
+        composeTestRule.onNodeWithText("规划公交出行").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("btn_guide_my_location").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("btn_guide_my_location").tap()
+        assertEquals(RoutePlanEvent.PickMyLocation(TipsField.Origin), lastAction())
+    }
+
+    @Test
     fun canShowMap_butNoMapSession_drawsNoMapAndNoFallbackSketch() {
         // 有 Android Key 但拿不到地图会话（测试环境 / 设备不支持）：不退回内置示意图，只留底色
         setScreen(RoutePlanUiState(canShowMap = true, map = RouteMapState(androidKey = "android_key_123456")))
@@ -256,7 +266,8 @@ class RoutePlanScreenTest {
         (0 until 3).forEach { composeTestRule.onNodeWithTag("scheme_tab_$it").assertExists() }
         composeTestRule.onNodeWithTag("scheme_tab_3").assertDoesNotExist()
         composeTestRule.onNodeWithText("最快").assertExists()
-        composeTestRule.onNodeWithText("少换乘").assertExists()
+        // 「少换乘」同时出现在策略筛选 Chip 与方案标签中
+        composeTestRule.onAllNodesWithText("少换乘").assertCountEquals(2)
         composeTestRule.onNodeWithText("少走路").assertExists()
         // 分钟只在页签写一次；详情里只剩「出发 · 到」（不再重复一个大号分钟）
         composeTestRule.onNodeWithTag("scheme_duration_0").assertDoesNotExist()
@@ -349,6 +360,17 @@ class RoutePlanScreenTest {
         composeTestRule.onNodeWithText("现在出发").assertIsDisplayed()
         composeTestRule.onNodeWithTag("btn_departure_time").tap()
         assertEquals(RoutePlanEvent.OpenDeparturePicker, lastAction())
+    }
+
+    @Test
+    fun strategyChips_showFourOptions_andEmitSelectStrategy() {
+        setScreen(RoutePlanUiState(strategy = RoutePlanStrategy.FASTEST))
+
+        RoutePlanStrategy.entries.forEach { option ->
+            composeTestRule.onNodeWithTag("btn_strategy_${option.name.lowercase()}").assertIsDisplayed()
+        }
+        composeTestRule.onNodeWithTag("btn_strategy_no_subway").tap()
+        assertEquals(RoutePlanEvent.SelectStrategy(RoutePlanStrategy.NO_SUBWAY), lastAction())
     }
 
     @Test

@@ -1,6 +1,7 @@
 package com.trackr.ui.screens.routeplan
 
 import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.only
@@ -27,11 +29,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import com.trackr.core.designsystem.resources.Res as DesignRes
+import com.trackr.core.designsystem.resources.ic_directions_bus
+import com.trackr.core.designsystem.resources.ic_my_location
+import com.trackr.core.model.RoutePlanStrategy
 import com.trackr.ui.bottombar.LocalBottomBarHeight
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -48,6 +56,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.navigationevent.NavigationEventInfo
@@ -64,6 +73,7 @@ import com.trackr.ui.screens.routeplan.map.RouteMap
 import com.trackr.ui.screens.routeplan.panel.SchemePanel
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
+import org.jetbrains.compose.resources.vectorResource
 
 /**
  * 路线规划页（无状态）：全屏地图（没 Android Key / 平台没地图时只留底色）+ 顶部搜索岛 + 底部方案面板。
@@ -113,6 +123,14 @@ fun RoutePlanScreen(
             NoMapBackground()
         }
 
+        // 无地图时空态留白过大：给一张轻量引导卡，说明可用偏好并提供真实可用的「我的位置」入口
+        if (!state.canShowMap && !state.isPlanning && state.planError == null && state.schemeTabs.isEmpty()) {
+            EmptyStateGuide(
+                onPickMyLocation = { onEvent(RoutePlanEvent.PickMyLocation(TipsField.Origin)) },
+                modifier = Modifier.align(Alignment.Center)
+            )
+        }
+
         SearchConsole(
             originText = state.originText,
             destText = state.destText,
@@ -120,6 +138,7 @@ fun RoutePlanScreen(
             tips = state.tips,
             onEvent = onEvent,
             departureLabel = state.departureLabel,
+            strategy = state.strategy,
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
@@ -287,6 +306,75 @@ private fun BottomSheetCard(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+/**
+ * 无地图时的空态引导卡：消除大片留白，说明四档换乘偏好并提供真实可用的「我的位置」入口。
+ * 同心圆角：外层 24.dp - 内边距 16.dp = 内层按钮 8.dp；色彩全部成对使用 M3 语义角色。
+ */
+@Composable
+private fun EmptyStateGuide(
+    onPickMyLocation: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Card(
+        modifier = modifier.padding(horizontal = 24.dp),
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primaryContainer),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = vectorResource(DesignRes.drawable.ic_directions_bus),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.size(24.dp)
+                )
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+            Text(
+                text = "规划公交出行",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = "填好起终点后，可按「${RoutePlanStrategy.entries.joinToString(" / ") { it.label }}」切换偏好，匹配本城公交与换乘方案。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
+            )
+            Spacer(modifier = Modifier.height(14.dp))
+            FilledTonalButton(
+                onClick = onPickMyLocation,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 44.dp)
+                    .testTag("btn_guide_my_location"),
+                shape = RoundedCornerShape(8.dp)
+            ) {
+                Icon(
+                    imageVector = vectorResource(DesignRes.drawable.ic_my_location),
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(text = "从我的位置出发", style = MaterialTheme.typography.labelLarge)
             }
         }
     }

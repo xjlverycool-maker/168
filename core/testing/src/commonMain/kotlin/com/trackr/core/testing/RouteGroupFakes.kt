@@ -12,6 +12,7 @@ import com.trackr.core.model.CandidateLine
 import com.trackr.core.model.DepartureTimeOption
 import com.trackr.core.model.FavoriteGroup
 import com.trackr.core.model.GroupCategory
+import com.trackr.core.model.RoutePlanStrategy
 import com.trackr.core.model.TransitGroup
 import com.trackr.data.repository.IRouteGroupRepository
 import kotlinx.coroutines.CoroutineDispatcher
@@ -130,7 +131,8 @@ class FakeAmapRouteGateway : AmapRouteGateway {
         val destName: String,
         val cityd: String?,
         val cityName: String = "",
-        val departureTime: DepartureTimeOption = DepartureTimeOption.Now
+        val departureTime: DepartureTimeOption = DepartureTimeOption.Now,
+        val strategy: RoutePlanStrategy = RoutePlanStrategy.FASTEST
     )
 
     var configured = true
@@ -160,9 +162,10 @@ class FakeAmapRouteGateway : AmapRouteGateway {
         destName: String,
         cityName: String,
         cityd: String?,
-        departureTime: DepartureTimeOption
+        departureTime: DepartureTimeOption,
+        strategy: RoutePlanStrategy
     ): Result<List<AmapTransitSchemeResult>> {
-        val call = PlanCall(originLngLat, destinationLngLat, destName, cityd, cityName, departureTime)
+        val call = PlanCall(originLngLat, destinationLngLat, destName, cityd, cityName, departureTime, strategy)
         planCalls += call
         if (planDelayMs > 0) delay(planDelayMs)
         return Result.success(planResult(call))

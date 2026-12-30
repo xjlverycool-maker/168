@@ -21,6 +21,7 @@ import com.trackr.core.model.AmapTransitSchemeResult
 import com.trackr.core.model.DepartureTimeOption
 import com.trackr.core.model.FavoriteGroup
 import com.trackr.core.model.GroupCategory
+import com.trackr.core.model.RoutePlanStrategy
 import com.trackr.core.model.TransitCity
 import com.trackr.core.model.TransitGroup
 import com.trackr.data.repository.IRouteGroupRepository
@@ -161,6 +162,10 @@ class RoutePlanViewModel(
     val departureTime: StateFlow<DepartureTimeOption> = _departureTime.asStateFlow()
     private val showDeparturePicker = MutableStateFlow(false)
 
+    /** 算路偏好（时间短 / 少步行 / 少换乘 / 不坐地铁），切换后自动重新算路 */
+    private val _strategy = MutableStateFlow(RoutePlanStrategy.FASTEST)
+    val strategy: StateFlow<RoutePlanStrategy> = _strategy.asStateFlow()
+
     /** 方案标签和它们的方案（地图画这几个）；一次算好，列表实例只在方案变了时换 */
     private data class TabsPart(
         val tabs: List<SchemeTabUi> = emptyList(),
@@ -191,11 +196,12 @@ class RoutePlanViewModel(
 
     private data class DeparturePart(
         val option: DepartureTimeOption,
-        val showPicker: Boolean
+        val showPicker: Boolean,
+        val strategy: RoutePlanStrategy
     )
 
-    private val departurePart = combine(_departureTime, showDeparturePicker) { option, picker ->
-        DeparturePart(option, picker)
+    private val departurePart = combine(_departureTime, showDeparturePicker, _strategy) { option, picker, strategy ->
+        DeparturePart(option, picker, strategy)
     }
 
     private data class MapPart(
@@ -261,7 +267,8 @@ class RoutePlanViewModel(
                 option = departure.option,
                 nowMillis = Clock.System.now().toEpochMilliseconds()
             ),
-            showDeparturePicker = departure.showPicker
+            showDeparturePicker = departure.showPicker,
+            strategy = departure.strategy
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, RoutePlanUiState())
 
@@ -341,6 +348,13 @@ class RoutePlanViewModel(
                 _departureTime.value = event.option
                 // 确认后自动触发重新算路（起终点够齐才重算，否则只记住选择）
                 replanIfPossible()
+            }
+            is RoutePlanEvent.SelectStrategy -> {
+                if (_strategy.value != event.strategy) {
+                    _strategy.value = event.strategy
+                    // 与切换出发时间一致：起终点够齐才重算，否则只记住偏好
+                    replanIfPossible()
+                }
             }
             is RoutePlanEvent.MessageShown -> _userMessages.update { list -> list.filterNot { it.id == event.id } }
             is RoutePlanEvent.OpenLine,
@@ -567,7 +581,8 @@ class RoutePlanViewModel(
                 effectiveDest,
                 city,
                 useAmap = hasAmap,
-                departureTime = departureOption
+                departureTime = departureOption,
+                strategy = _strategy.value
             )
 
             if (schemes.isNotEmpty()) {
@@ -676,5 +691,6 @@ class RoutePlanViewModel(
         showSaveDialog.value = false
         _departureTime.value = DepartureTimeOption.Now
         showDeparturePicker.value = false
+        _strategy.value = RoutePlanStrategy.FASTEST
     }
 }

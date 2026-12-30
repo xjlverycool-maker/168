@@ -21,6 +21,7 @@ import com.trackr.core.model.DataSourceType
 import com.trackr.core.model.DepartureTimeOption
 import com.trackr.core.model.GeoPoint
 import com.trackr.core.model.GroupCategory
+import com.trackr.core.model.RoutePlanStrategy
 import com.trackr.core.model.TransitGroup
 import com.trackr.core.model.TransitLeg
 import com.trackr.core.network.remote.amap.AmapTransitApiClient
@@ -99,6 +100,7 @@ class AmapSdkTransitService(
      * @param departureTime 现在出发走 [RouteSearch.BusRouteQuery]；预约出发走
      *   [RouteSearchV2.BusRouteQuery] 注入目标城市本地 `date`（`yyyy-MM-dd`）与 `time`（`HH:mm`）
      *   （高德搜索 SDK 11.3.100 的 V1 `BusRouteQuery` 没有 date/time 接口，V2 才有）。
+     * @param strategy 算路偏好；SDK 枚举与 Web 服务不同，统一经 [sdkBusStrategy] 映射。
      */
     suspend fun planTransit(
         originLngLat: String,
@@ -109,7 +111,8 @@ class AmapSdkTransitService(
         customApiKey: String? = null,
         cityd: String? = null,
         nightFlag: Int = AmapTransitApiClient.currentNightFlag(),
-        departureTime: DepartureTimeOption = DepartureTimeOption.Now
+        departureTime: DepartureTimeOption = DepartureTimeOption.Now,
+        strategy: RoutePlanStrategy = RoutePlanStrategy.FASTEST
     ): Result<List<AmapTransitSchemeResult>> = withContext(Dispatchers.IO) {
         runCatching {
             val hasKey = AmapSdkManager.applyApiKey(context, customApiKey)
@@ -136,7 +139,7 @@ class AmapSdkTransitService(
                     val fromAndTo = RouteSearch.FromAndTo(fromPoint, toPoint)
                     val busRouteQuery = RouteSearch.BusRouteQuery(
                         fromAndTo,
-                        RouteSearch.BUS_DEFAULT,
+                        sdkBusStrategy(strategy),
                         city.trim(),
                         if (nightFlag == 1) 1 else 0
                     )
@@ -153,7 +156,8 @@ class AmapSdkTransitService(
                         toPoint = toPoint,
                         city = city,
                         cityd = cityd,
-                        departureTime = departureTime
+                        departureTime = departureTime,
+                        strategy = strategy
                     )
                     val routeSearchV2 = RouteSearchV2(context)
                     val result = routeSearchV2.calculateBusRoute(query)
@@ -165,6 +169,14 @@ class AmapSdkTransitService(
     }
 
     companion object {
+        /** 领域算路偏好 → 高德 Android 搜索 SDK 公交策略常量（与 Web 服务码不同，不可直接复用）。 */
+        internal fun sdkBusStrategy(strategy: RoutePlanStrategy): Int = when (strategy) {
+            RoutePlanStrategy.FASTEST -> RouteSearch.BUS_DEFAULT
+            RoutePlanStrategy.LESS_WALK -> RouteSearch.BUS_LEASE_WALK
+            RoutePlanStrategy.LESS_TRANSFER -> RouteSearch.BUS_LEASE_CHANGE
+            RoutePlanStrategy.NO_SUBWAY -> RouteSearch.BUS_NO_SUBWAY
+        }
+
         /**
          * 预约出发的 V2 查询构造：`date` 与 `time` 按目标城市本地时间（`Asia/Shanghai`）格式化，
          * `nightflag` 按预约时刻的小时判断（22:00~次日 05:00 为夜班车）。
@@ -174,12 +186,13 @@ class AmapSdkTransitService(
             toPoint: LatLonPoint,
             city: String,
             cityd: String?,
-            departureTime: DepartureTimeOption.Scheduled
+            departureTime: DepartureTimeOption.Scheduled,
+            strategy: RoutePlanStrategy = RoutePlanStrategy.FASTEST
         ): RouteSearchV2.BusRouteQuery {
             val parts = DepartureTimeFormat.toDateParts(departureTime.epochMillis)
             return RouteSearchV2.BusRouteQuery(
                 RouteSearchV2.FromAndTo(fromPoint, toPoint),
-                RouteSearch.BUS_DEFAULT,
+                sdkBusStrategy(strategy),
                 city.trim(),
                 if (AmapTransitApiClient.nightFlagFor(parts.hour) == 1) 1 else 0
             ).apply {

@@ -1,8 +1,10 @@
 package com.trackr.core.data.route
 
+import com.trackr.core.data.repository.RoutePlanRepository
 import com.trackr.core.model.AmapTipItem
 import com.trackr.core.model.AmapTransitSchemeResult
 import com.trackr.core.model.DepartureTimeOption
+import com.trackr.core.model.RoutePlanStrategy
 import com.trackr.core.model.TransitCity
 import com.trackr.core.model.TransitGroup
 import com.trackr.core.model.TransitLeg
@@ -32,7 +34,7 @@ class RoutePlanRepositoryTest {
     /** 默认起点 2026-11-01T00:00:00Z，正好是一个 15 分钟时间桶的开头 */
     private val clock = FakeClock()
 
-    private fun repository(gateway: FakeAmapRouteGateway): DefaultRoutePlanRepository {
+    private fun repository(gateway: FakeAmapRouteGateway): RoutePlanRepository {
         val settings = FakeSettingsRepository(hangzhou)
         val alignment = RouteAlignmentService(
             settings = settings,
@@ -83,6 +85,12 @@ class RoutePlanRepositoryTest {
         // 换了城市：不是同一个缓存键，重新算
         repo.planTransit(origin, dest, shanghai, useAmap = true)
         assertEquals(2, gateway.planCalls.size)
+
+        // 切换算路偏好：缓存键含 strategy，必须重新算且透传给网关
+        repo.planTransit(origin, dest, shanghai, useAmap = true, strategy = RoutePlanStrategy.NO_SUBWAY)
+        assertEquals(3, gateway.planCalls.size)
+        assertEquals(RoutePlanStrategy.FASTEST, gateway.planCalls[1].strategy)
+        assertEquals(RoutePlanStrategy.NO_SUBWAY, gateway.planCalls[2].strategy)
     }
 
     @Test

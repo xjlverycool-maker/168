@@ -8,6 +8,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,6 +33,8 @@ import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -66,6 +70,7 @@ import com.trackr.core.designsystem.resources.ic_search
 import com.trackr.core.designsystem.resources.ic_swap_vertical
 import com.trackr.core.designsystem.theme.TrackrTheme
 import com.trackr.core.model.AmapTipItem
+import com.trackr.core.model.RoutePlanStrategy
 import com.trackr.ui.animation.LocalAnimationEnabled
 import com.trackr.feature.route.resources.Res as RouteRes
 import com.trackr.feature.route.resources.route_plan_clear_from
@@ -89,7 +94,8 @@ internal fun SearchConsole(
     tips: List<AmapTipItem>,
     onEvent: (RoutePlanEvent) -> Unit,
     modifier: Modifier = Modifier,
-    departureLabel: String = "现在出发"
+    departureLabel: String = "现在出发",
+    strategy: RoutePlanStrategy = RoutePlanStrategy.FASTEST
 ) {
     // 光标落在哪个框。空着的时候弹一条「我的位置」选项，两个框一样
     var originFocused by remember { mutableStateOf(false) }
@@ -255,6 +261,38 @@ internal fun SearchConsole(
                             }
                         )
                     }
+                }
+            }
+
+            // 换乘偏好（时间短 / 少步行 / 少换乘 / 不坐地铁）：M3 FilterChip，横向滚动避免窄屏挤压
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                RoutePlanStrategy.entries.forEach { option ->
+                    val selected = option == strategy
+                    FilterChip(
+                        selected = selected,
+                        onClick = { onEvent(RoutePlanEvent.SelectStrategy(option)) },
+                        label = {
+                            Text(
+                                text = option.label,
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1
+                            )
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                            labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                        ),
+                        modifier = Modifier.testTag("btn_strategy_${option.name.lowercase()}")
+                    )
                 }
             }
         }

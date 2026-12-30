@@ -6,6 +6,7 @@ import com.trackr.core.domain.route.DepartureTimeFormat
 import com.trackr.core.model.AmapTipItem
 import com.trackr.core.model.AmapTransitSchemeResult
 import com.trackr.core.model.DepartureTimeOption
+import com.trackr.core.model.RoutePlanStrategy
 import com.trackr.core.network.remote.amap.AmapTransitApiClient
 
 /** Hosts without the native Amap SDK can still search and plan with a Web Key. */
@@ -22,8 +23,9 @@ class WebAmapRouteGateway(
 
     override suspend fun planTransit(
         originLngLat: String, destinationLngLat: String, originName: String,
-        destName: String, cityName: String, cityd: String?,
-        departureTime: DepartureTimeOption
+        destName: String,         cityName: String, cityd: String?,
+        departureTime: DepartureTimeOption,
+        strategy: RoutePlanStrategy
     ): Result<List<AmapTransitSchemeResult>> {
         failure()?.let { return Result.failure(it) }
         val scheduledParts = (departureTime as? DepartureTimeOption.Scheduled)
@@ -39,7 +41,8 @@ class WebAmapRouteGateway(
             nightFlag = scheduledParts?.let { AmapTransitApiClient.nightFlagFor(it.hour) }
                 ?: AmapTransitApiClient.currentNightFlag(),
             date = scheduledParts?.date,
-            time = scheduledParts?.time
+            time = scheduledParts?.time,
+            strategy = strategy.webStrategy
         )
     }
 

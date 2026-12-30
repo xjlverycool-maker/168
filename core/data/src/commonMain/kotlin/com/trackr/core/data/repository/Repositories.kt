@@ -23,6 +23,7 @@ import com.trackr.core.model.LineTimetable
 import com.trackr.core.model.NearbyStop
 import com.trackr.core.model.NoticeArticle
 import com.trackr.core.model.RailMode
+import com.trackr.core.model.RoutePlanStrategy
 import com.trackr.core.model.ThemeMode
 import com.trackr.core.model.TransitCity
 import com.trackr.core.model.TransitCodeProvider
@@ -389,6 +390,7 @@ interface AmapRouteGateway {
     /**
      * @param cityd 跨城时的终点城市 adcode，同城传 null
      * @param departureTime 出发时间选项：默认 [DepartureTimeOption.Now]；预约时由各端转换成本地 date/time
+     * @param strategy 算路偏好：时间短 / 少步行 / 少换乘 / 不坐地铁，默认 [RoutePlanStrategy.FASTEST]
      */
     suspend fun planTransit(
         originLngLat: String,
@@ -397,7 +399,8 @@ interface AmapRouteGateway {
         destName: String,
         cityName: String,
         cityd: String?,
-        departureTime: DepartureTimeOption = DepartureTimeOption.Now
+        departureTime: DepartureTimeOption = DepartureTimeOption.Now,
+        strategy: RoutePlanStrategy = RoutePlanStrategy.FASTEST
     ): Result<List<AmapTransitSchemeResult>>
 }
 
@@ -425,14 +428,16 @@ interface RoutePlanRepository {
 
     /**
      * 公交算路：缓存 → [useAmap] 时高德算路并与实时源对齐 → 本地直达 / 一次换乘兜底 → 注入起终点坐标；非空才缓存。
-     * [departureTime] 为预约出发时间时，缓存键包含该时间戳（不走 15 分钟时间桶）。
+     * [departureTime] 为预约出发时间时，缓存键包含该时间戳（不走 15 分钟时间桶）；
+     * [strategy] 参与缓存键，避免切换偏好时命中旧策略的方案。
      */
     suspend fun planTransit(
         origin: AmapTipItem,
         destination: AmapTipItem,
         city: TransitCity,
         useAmap: Boolean,
-        departureTime: DepartureTimeOption = DepartureTimeOption.Now
+        departureTime: DepartureTimeOption = DepartureTimeOption.Now,
+        strategy: RoutePlanStrategy = RoutePlanStrategy.FASTEST
     ): List<AmapTransitSchemeResult>
 }
 

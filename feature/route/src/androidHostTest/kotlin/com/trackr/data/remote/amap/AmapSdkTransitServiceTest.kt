@@ -8,8 +8,10 @@ import com.amap.api.services.route.BusPath
 import com.amap.api.services.route.BusStep
 import com.amap.api.services.route.RouteBusLineItem
 import com.amap.api.services.route.RouteBusWalkItem
+import com.amap.api.services.route.RouteSearch
 import com.amap.api.services.route.WalkStep
 import com.trackr.core.model.DepartureTimeOption
+import com.trackr.core.model.RoutePlanStrategy
 import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.TimeZone
@@ -240,6 +242,19 @@ class AmapSdkTransitServiceTest {
         assertEquals("23:30", night.time)
         assertEquals(1, night.nightFlag)
         assertEquals(null, night.cityd)
+    }
+
+    @Test
+    fun sdkBusStrategy_mapsFourPreferencesWithoutCollidingWithWebCodes() {
+        assertEquals(RouteSearch.BUS_DEFAULT, AmapSdkTransitService.sdkBusStrategy(RoutePlanStrategy.FASTEST))
+        assertEquals(RouteSearch.BUS_LEASE_WALK, AmapSdkTransitService.sdkBusStrategy(RoutePlanStrategy.LESS_WALK))
+        assertEquals(RouteSearch.BUS_LEASE_CHANGE, AmapSdkTransitService.sdkBusStrategy(RoutePlanStrategy.LESS_TRANSFER))
+        assertEquals(RouteSearch.BUS_NO_SUBWAY, AmapSdkTransitService.sdkBusStrategy(RoutePlanStrategy.NO_SUBWAY))
+        // Web 与 SDK 的策略码并不相同，避免误把 webStrategy 直接透传给 SDK
+        assertEquals(0, RoutePlanStrategy.FASTEST.webStrategy)
+        assertEquals(2, RoutePlanStrategy.LESS_WALK.webStrategy)
+        assertEquals(1, RoutePlanStrategy.LESS_TRANSFER.webStrategy)
+        assertEquals(3, RoutePlanStrategy.NO_SUBWAY.webStrategy)
     }
 
     @Test

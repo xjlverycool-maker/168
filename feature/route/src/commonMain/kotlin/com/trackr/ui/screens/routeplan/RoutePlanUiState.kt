@@ -6,6 +6,7 @@ import com.trackr.core.model.CandidateLine
 import com.trackr.core.model.DepartureTimeOption
 import com.trackr.core.model.FavoriteGroup
 import com.trackr.core.model.GroupTrackingSessionState
+import com.trackr.core.model.RoutePlanStrategy
 import com.trackr.ui.screens.routeplan.map.RouteMapState
 
 /** 输入提示列表当前给哪个输入框 */
@@ -34,6 +35,8 @@ data class RoutePlanUiState(
     val departureLabel: String = "现在出发",
     /** 是否显示出发时间选择弹层 */
     val showDeparturePicker: Boolean = false,
+    /** 算路偏好：时间短 / 少步行 / 少换乘 / 不坐地铁 */
+    val strategy: RoutePlanStrategy = RoutePlanStrategy.FASTEST,
     /** 正在追踪的路线（`RouteDetailViewModel` 给的，由 Route 填进来） */
     val trackingSession: GroupTrackingSessionState? = null
 ) {
@@ -80,6 +83,8 @@ sealed interface RoutePlanEvent {
     data object DismissDeparturePicker : RoutePlanEvent
     /** 确认出发时间并自动重新算路 */
     data class ConfirmDepartureTime(val option: DepartureTimeOption) : RoutePlanEvent
+    /** 切换换乘偏好并自动重新算路 */
+    data class SelectStrategy(val strategy: RoutePlanStrategy) : RoutePlanEvent
     /** 只追踪这一次，不收藏（不做「收藏并开始追踪」） */
     data class StartTracking(val scheme: AmapTransitSchemeResult) : RoutePlanEvent
     data object ConfirmBoarded : RoutePlanEvent
