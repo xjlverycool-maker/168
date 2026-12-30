@@ -29,6 +29,7 @@ import androidx.lifecycle.compose.dropUnlessResumed
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
 import com.trackr.core.data.repository.InMemoryLocationPrivacyRepository
+import com.trackr.core.data.repository.LocationConsentRequester
 import com.trackr.core.data.repository.LocationPrivacyRepository
 import com.trackr.core.navigation.Navigator
 import com.trackr.ui.components.LocationConsentDialog
@@ -39,6 +40,9 @@ import com.trackr.ui.navigation.LocalAppViewModelStoreOwner
 import com.trackr.ui.navigation.dropUnlessResumed
 import com.trackr.feature.bus.home.BusHomeViewModel
 import com.trackr.ui.screens.routeplan.ProvideAmapMapSession
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import org.koin.compose.viewmodel.koinViewModel
 
@@ -83,10 +87,12 @@ internal actual fun PermissionOnboarding(afterOnboarding: @Composable () -> Unit
     // 首页 ViewModel 是 Activity 级的，和首页拿到的是同一个实例
     val homeViewModel: BusHomeViewModel = koinViewModel(viewModelStoreOwner = LocalAppViewModelStoreOwner.current)
     val privacyRepository: LocationPrivacyRepository = org.koin.compose.koinInject()
+    val consentRequester: LocationConsentRequester = org.koin.compose.koinInject()
     LocationPermissionOnboarding(
         onLocationGranted = homeViewModel::refreshLocationAndNearby,
         afterOnboarding = afterOnboarding,
         privacyRepository = privacyRepository,
+        consentRequester = consentRequester,
     )
 }
 
@@ -96,6 +102,7 @@ internal fun LocationPermissionOnboarding(
     onLocationGranted: () -> Unit,
     afterOnboarding: @Composable () -> Unit,
     privacyRepository: LocationPrivacyRepository? = null,
+    consentRequester: LocationConsentRequester? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -165,6 +172,19 @@ internal fun LocationPermissionOnboarding(
         }
     }
 
+    // 设置页 / 天气页拦截自动或手动定位时，重新唤起明示告知；
+    // 已同意（含版本已更新）时不重复打扰，系统权限弹窗未回来前不叠加展示。
+    if (consentRequester != null) {
+        LaunchedEffect(consentRequester) {
+            consentRequester.requests.collect {
+                val state = repository.state.value
+                if (!awaitingPermissionResult && (state.consent != true || state.needsConsentRenewal)) {
+                    showConsentDialog = true
+                }
+            }
+        }
+    }
+
     if (showConsentDialog) {
         LocationConsentDialog(
             onAgree = {
@@ -173,6 +193,8 @@ internal fun LocationPermissionOnboarding(
                     showConsentDialog = false
                     scope.launch {
                         repository.setConsent(true)
+                        // 等 StateFlow 反映新同意态再刷新附近站点，避免首帧仍被隐私拦截层判为 OFF
+                        repository.state.filter { it.consent == true }.first()
                         consentWriteInFlight = false
                         if (needsLocation) {
                             requestLocationAndNotification()

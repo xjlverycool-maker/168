@@ -3,6 +3,7 @@ package com.trackr.ui.screens.me
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.trackr.core.data.repository.AmapKeyRepository
+import com.trackr.core.data.repository.LocationConsentRequester
 import com.trackr.core.data.repository.LocationPrivacyRepository
 import com.trackr.core.data.repository.SettingsRepository
 import com.trackr.core.domain.platform.BoardingTraceLog
@@ -148,7 +149,9 @@ class MeViewModel(
     private val switcher: DataSourceSwitcher? = null,
     private val deviceInfoProvider: DeviceInfoProvider? = null,
     /** 位置隐私状态（同意 / 模式 / 精度档位）；iOS 未绑定时为 null，相关行仍可展示但修改不生效 */
-    private val locationPrivacyRepository: LocationPrivacyRepository? = null
+    private val locationPrivacyRepository: LocationPrivacyRepository? = null,
+    /** 未同意时重新弹出第三方定位明示告知的跨层信号；未绑定时只显示提示文字 */
+    private val locationConsentRequester: LocationConsentRequester? = null,
 ) : ViewModel() {
 
     private val locationPrivacyState = locationPrivacyRepository?.state
@@ -267,7 +270,14 @@ class MeViewModel(
             is MeEvent.SetLocateMode -> viewModelScope.launch {
                 val repo = locationPrivacyRepository ?: return@launch
                 if (event.mode != NearbyLocateMode.OFF && repo.state.value.consent != true) {
-                    notices.post("需要先同意位置授权才能开启自动 / 手动定位")
+                    // 系统定位权限已授 ≠ 应用内已同意第三方定位告知；重新唤起告知，避免死锁。
+                    // 告知弹窗本身就是明确反馈，避免背后再叠一条 Snackbar。
+                    val requester = locationConsentRequester
+                    if (requester != null) {
+                        requester.requestConsent()
+                    } else {
+                        notices.post("需要先同意位置授权才能开启自动 / 手动定位")
+                    }
                     return@launch
                 }
                 repo.setMode(event.mode)

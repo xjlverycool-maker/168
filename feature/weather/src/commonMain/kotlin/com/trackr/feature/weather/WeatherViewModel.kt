@@ -3,6 +3,7 @@ package com.trackr.feature.weather
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.trackr.core.data.repository.CityCatalogRepository
+import com.trackr.core.data.repository.LocationConsentRequester
 import com.trackr.core.data.repository.LocationPrivacyRepository
 import com.trackr.core.data.repository.LocationRepository
 import com.trackr.core.data.repository.SettingsRepository
@@ -62,6 +63,8 @@ class WeatherViewModel(
     private val locationSanitizer: LocationSanitizer? = null,
     /** 位置隐私状态：未同意 / 关闭定位时禁止请求设备定位与发送任何设备坐标 */
     private val locationPrivacyRepository: LocationPrivacyRepository? = null,
+    /** 未同意时重新弹出第三方定位明示告知的跨层信号 */
+    private val locationConsentRequester: LocationConsentRequester? = null,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
@@ -154,7 +157,13 @@ class WeatherViewModel(
             NearbyLocateMode.OFF -> NearbyLocateMode.AUTO
         }
         if (next != NearbyLocateMode.OFF && current.consent != true) {
-            emit(WeatherSideEffect.ShowSnackbar(MSG_LOCATE_NEEDS_CONSENT))
+            // 告知弹窗本身就是明确反馈，避免背后再叠一条 Snackbar
+            val requester = locationConsentRequester
+            if (requester != null) {
+                requester.requestConsent()
+            } else {
+                emit(WeatherSideEffect.ShowSnackbar(MSG_LOCATE_NEEDS_CONSENT))
+            }
             return
         }
         viewModelScope.launch {

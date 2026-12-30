@@ -16,6 +16,7 @@ import com.trackr.core.designsystem.icon.TrackrIcons
 import com.trackr.core.navigation.Navigator
 import com.trackr.ui.components.LocationConsentDialog
 import com.trackr.core.navigation.ScreenKey
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
 
@@ -30,6 +31,7 @@ internal actual fun PlatformHost(enabled: Boolean, content: @Composable () -> Un
 internal actual fun PermissionOnboarding(afterOnboarding: @Composable () -> Unit) {
     val source = koinInject<com.trackr.app.platform.IosLocationSource>()
     val repository = koinInject<LocationPrivacyRepository>()
+    val consentRequester = koinInject<com.trackr.core.data.repository.LocationConsentRequester>()
     val privacyState by repository.state.collectAsState()
     val scope = rememberCoroutineScope()
     var showConsentDialog by remember { mutableStateOf(false) }
@@ -51,6 +53,15 @@ internal actual fun PermissionOnboarding(afterOnboarding: @Composable () -> Unit
                 }
             }
             else -> Unit // 曾拒绝：不申请定位权限
+        }
+    }
+
+    LaunchedEffect(consentRequester) {
+        consentRequester.requests.collect {
+            val state = repository.state.value
+            if (state.consent != true || state.needsConsentRenewal) {
+                showConsentDialog = true
+            }
         }
     }
 

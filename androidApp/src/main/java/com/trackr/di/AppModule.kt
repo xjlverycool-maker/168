@@ -24,6 +24,8 @@ import com.trackr.core.data.repository.FavoritesRepository
 import com.trackr.core.data.repository.LocationRepository
 import com.trackr.core.data.repository.LocationPrivacyRepository
 import com.trackr.core.data.repository.DataStoreLocationPrivacyRepository
+import com.trackr.core.data.repository.LocationConsentRequester
+import com.trackr.core.data.repository.MutableLocationConsentRequester
 import com.trackr.core.domain.privacy.LocationSanitizer
 import com.trackr.core.model.ProvinceCityCatalog
 import com.trackr.core.data.repository.RealtimeRepository
@@ -121,6 +123,7 @@ val appModule: Module = module {
     single<LocationPrivacyRepository> {
         DataStoreLocationPrivacyRepository(get(LocationPrivacyDataStoreQualifier), get(AppScopeQualifier))
     }
+    single<LocationConsentRequester> { MutableLocationConsentRequester() }
     single {
         val koin = getKoin()
         LocationSanitizer(get<LocationPrivacyRepository>().state) {

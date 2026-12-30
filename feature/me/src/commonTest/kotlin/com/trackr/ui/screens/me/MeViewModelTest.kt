@@ -1,9 +1,14 @@
 package com.trackr.ui.screens.me
 
+import com.trackr.core.data.repository.InMemoryLocationPrivacyRepository
+import com.trackr.core.data.repository.LocationConsentRequester
+import com.trackr.core.data.repository.MutableLocationConsentRequester
 import com.trackr.core.domain.platform.BoardingTraceLog
 import com.trackr.core.domain.platform.DeviceInfo
 import com.trackr.core.domain.platform.DeviceInfoProvider
 import com.trackr.core.domain.platform.LocationSource
+import com.trackr.core.domain.privacy.LocationPrivacyDefaults
+import com.trackr.core.domain.privacy.NearbyLocateMode
 import com.trackr.core.model.CustomSourceConfig
 import com.trackr.core.model.CustomSourceMode
 import com.trackr.core.model.EngineMode
@@ -21,6 +26,7 @@ import com.trackr.data.repository.FakeScheduledReminderRepository
 import com.trackr.ui.platform.LiveUpdateAccess
 import com.trackr.ui.platform.LiveUpdateStatus
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -62,7 +68,9 @@ class MeViewModelTest {
         boardingTrace: BoardingTraceLog? = null,
         locationSource: LocationSource? = null,
         switcher: DataSourceSwitcher? = null,
-        deviceInfoProvider: DeviceInfoProvider? = null
+        deviceInfoProvider: DeviceInfoProvider? = null,
+        locationPrivacyRepository: InMemoryLocationPrivacyRepository? = null,
+        locationConsentRequester: LocationConsentRequester? = null
     ) = MeViewModel(
         settings = settings,
         reminderRepository = reminders,
@@ -73,7 +81,9 @@ class MeViewModelTest {
         boardingTrace = boardingTrace,
         locationSource = locationSource,
         switcher = switcher,
-        deviceInfoProvider = deviceInfoProvider
+        deviceInfoProvider = deviceInfoProvider,
+        locationPrivacyRepository = locationPrivacyRepository,
+        locationConsentRequester = locationConsentRequester
     )
 
     /** 假的判定记录：[shareResult] 是分享面板开没开成 */
@@ -509,6 +519,61 @@ class MeViewModelTest {
         assertEquals("没填：可用站名规划路线，不显示地图", amapKeyStatusText(hasMapKey = false, canShowMap = false))
         assertEquals("只有 Web 服务 Key：能算路线，不显示地图", amapKeyStatusText(hasMapKey = true, canShowMap = false))
         assertEquals("已填，路线页显示地图", amapKeyStatusText(hasMapKey = true, canShowMap = true))
+    }
+
+    @Test
+    fun setLocateMode_withoutConsent_requestsConsentDialogInsteadOfDeadEnd() = runTest(main.dispatcher) {
+        val privacy = InMemoryLocationPrivacyRepository(LocationPrivacyDefaults.INITIAL.copy(consent = false))
+        val requester = MutableLocationConsentRequester()
+        var consentRequests = 0
+        val collector = backgroundScope.launch {
+            requester.requests.collect { consentRequests++ }
+        }
+        val vm = createViewModel(
+            locationPrivacyRepository = privacy,
+            locationConsentRequester = requester
+        )
+
+        vm.onEvent(MeEvent.SetLocateMode(NearbyLocateMode.AUTO))
+        testScheduler.advanceUntilIdle()
+
+        assertEquals(NearbyLocateMode.OFF, privacy.state.value.mode, "未同意时不能开启自动定位")
+        assertEquals(1, consentRequests, "必须重新唤起位置明示告知，避免只提示无入口")
+        assertTrue(vm.uiState.value.userMessages.isEmpty(), "告知弹窗已展示，不应再叠 Snackbar")
+        collector.cancel()
+    }
+
+    @Test
+    fun setLocateMode_withoutConsentRequester_showsFallbackNotice() = runTest(main.dispatcher) {
+        val privacy = InMemoryLocationPrivacyRepository(LocationPrivacyDefaults.INITIAL.copy(consent = false))
+        val vm = createViewModel(locationPrivacyRepository = privacy)
+
+        vm.onEvent(MeEvent.SetLocateMode(NearbyLocateMode.AUTO))
+        testScheduler.advanceUntilIdle()
+
+        assertEquals(NearbyLocateMode.OFF, privacy.state.value.mode)
+        assertTrue(vm.uiState.value.userMessages.any { it.text == "需要先同意位置授权才能开启自动 / 手动定位" })
+    }
+
+    @Test
+    fun setLocateMode_afterConsent_enablesAutoWithoutRequestingDialog() = runTest(main.dispatcher) {
+        val privacy = InMemoryLocationPrivacyRepository(LocationPrivacyDefaults.INITIAL.copy(consent = true))
+        val requester = MutableLocationConsentRequester()
+        var consentRequests = 0
+        val collector = backgroundScope.launch {
+            requester.requests.collect { consentRequests++ }
+        }
+        val vm = createViewModel(
+            locationPrivacyRepository = privacy,
+            locationConsentRequester = requester
+        )
+
+        vm.onEvent(MeEvent.SetLocateMode(NearbyLocateMode.AUTO))
+        testScheduler.advanceUntilIdle()
+
+        assertEquals(NearbyLocateMode.AUTO, privacy.state.value.mode)
+        assertEquals(0, consentRequests)
+        collector.cancel()
     }
 
     private fun reminder(id: String, hour: Int, minute: Int, lineName: String) = ScheduledReminder(

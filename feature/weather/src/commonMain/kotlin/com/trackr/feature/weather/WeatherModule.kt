@@ -56,6 +56,7 @@ val weatherModule = module {
             settingsRepository = getOrNull(),
             locationSanitizer = getOrNull(),
             locationPrivacyRepository = getOrNull(),
+            locationConsentRequester = getOrNull(),
         )
     }
 }

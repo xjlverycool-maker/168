@@ -41,7 +41,8 @@ val meModule = module {
             locationSource = getOrNull(),
             switcher = get(),
             deviceInfoProvider = getOrNull(),
-            locationPrivacyRepository = getOrNull()
+            locationPrivacyRepository = getOrNull(),
+            locationConsentRequester = getOrNull()
         )
     }
     // 换数据源后对城市要等网络，不跟页面走（页面关了也要做完）

@@ -2,7 +2,9 @@ package com.trackr.feature.weather
 
 import com.trackr.core.data.repository.CityCatalogRepository
 import com.trackr.core.data.repository.InMemoryLocationPrivacyRepository
+import com.trackr.core.data.repository.LocationConsentRequester
 import com.trackr.core.data.repository.LocationPrivacyRepository
+import com.trackr.core.data.repository.MutableLocationConsentRequester
 import com.trackr.core.data.repository.LocationRepository
 import com.trackr.core.data.repository.grantedLocationPrivacyRepository
 import com.trackr.core.domain.privacy.LocationPrivacyDefaults
@@ -587,10 +589,15 @@ class WeatherViewModelTest {
     }
 
     @Test
-    fun cycleLocateMode_withoutConsent_neverEnablesLocation() = runTest(main.dispatcher) {
+    fun cycleLocateMode_withoutConsentAndRequester_requestsConsentInsteadOfSnackbar() = runTest(main.dispatcher) {
         val api = FakeWeatherApi()
         val privacy = InMemoryLocationPrivacyRepository(LocationPrivacyDefaults.INITIAL)
-        val vm = createVm(api, locationPrivacyRepository = privacy)
+        val requester = MutableLocationConsentRequester()
+        var consentRequests = 0
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            requester.requests.collect { consentRequests++ }
+        }
+        val vm = createVm(api, locationPrivacyRepository = privacy, locationConsentRequester = requester)
         val effects = collectEffects(vm)
         testScheduler.advanceUntilIdle()
 
@@ -602,6 +609,22 @@ class WeatherViewModelTest {
 
         assertEquals(NearbyLocateMode.OFF, privacy.state.value.mode, "未同意时标签点击不能开启定位")
         assertFalse(vm.uiState.value.isLocationEnabled)
+        assertEquals(1, consentRequests, "未同意时必须重新唤起位置明示告知，避免死锁")
+        assertTrue(effects.isEmpty(), "告知弹窗已展示，不应再叠 Snackbar")
+    }
+
+    @Test
+    fun cycleLocateMode_withoutConsentOrRequester_showsSnackbar() = runTest(main.dispatcher) {
+        val api = FakeWeatherApi()
+        val privacy = InMemoryLocationPrivacyRepository(LocationPrivacyDefaults.INITIAL)
+        val vm = createVm(api, locationPrivacyRepository = privacy)
+        val effects = collectEffects(vm)
+        testScheduler.advanceUntilIdle()
+
+        vm.onEvent(WeatherEvent.CycleLocateMode)
+        testScheduler.advanceUntilIdle()
+
+        assertEquals(NearbyLocateMode.OFF, privacy.state.value.mode)
         assertEquals(
             listOf<WeatherSideEffect>(WeatherSideEffect.ShowSnackbar("需要先同意位置授权才能开启自动 / 手动定位")),
             effects,
@@ -813,6 +836,7 @@ class WeatherViewModelTest {
         settingsRepository: SettingsRepository? = null,
         clock: FakeClock = FakeClock(),
         locationPrivacyRepository: LocationPrivacyRepository? = null,
+        locationConsentRequester: LocationConsentRequester? = null,
     ): WeatherViewModel = WeatherViewModel(
         repository = CachedWeatherRepository(
             weatherApi = api,
@@ -825,6 +849,7 @@ class WeatherViewModelTest {
         placeRepository = null,
         settingsRepository = settingsRepository,
         locationPrivacyRepository = locationPrivacyRepository,
+        locationConsentRequester = locationConsentRequester,
     )
 
     /** 用非受限测试调度器尽早开始收集一次性副作用，避免错过 Channel 缓冲里的事件。 */

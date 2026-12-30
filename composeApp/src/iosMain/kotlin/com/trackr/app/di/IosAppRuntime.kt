@@ -177,6 +177,9 @@ internal class IosAppRuntime(val module: Module, val resolveFavorite: (String) -
                             single<SettingsRepository> { settings }
                             single<com.trackr.core.data.local.RemoteCacheStore> { remoteCacheStore }
                             single<LocationPrivacyRepository> { privacyRepository }
+                            single<com.trackr.core.data.repository.LocationConsentRequester> {
+                                com.trackr.core.data.repository.MutableLocationConsentRequester()
+                            }
                             single { locationSanitizer }
                             single<SearchHistoryRepository> { history }
                             single<CityRepository> { cityRepository }
