@@ -11,6 +11,9 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -642,6 +645,56 @@ class BusHomeScreenTest {
         val openStop = events.single() as BusHomeEvent.OpenStop
         assertEquals("s_empty", openStop.target.stopId)
         assertEquals("安柄村", openStop.target.stopName)
+    }
+
+    /**
+     * 回归：顶栏折叠后，单次连续下拉必须先把顶栏完整拉回来，剩余行程再触发下拉刷新。
+     * 顶栏连接曾挂在 Scaffold（PullToRefreshBox 外侧），下拉余量被下拉刷新在 onPostScroll
+     * 先消费，顶栏卡在半展开状态，需要反复下拉多次才有反应。
+     */
+    @Test
+    @Config(sdk = [34], qualifiers = "w360dp-h1000dp")
+    fun pullDownOnce_expandsTopBarAndTriggersRefresh() {
+        val manyStops = (1..12).map { i ->
+            NearbyStop(
+                stopId = "s$i",
+                name = "第${i}站",
+                distanceMeters = 100 + i * 20,
+                lines = emptyList()
+            )
+        }
+        setContent(stateOf(withFavorites = false).copy(nearbyStops = manyStops))
+
+        val expandedSearchTop = composeTestRule.onNodeWithTag(BusHomeTags.SEARCH)
+            .getUnclippedBoundsInRoot().top
+
+        // 先上滑，把顶栏折叠起来
+        composeTestRule.onNodeWithTag(BusHomeTags.LIST).performTouchInput {
+            swipeUp(startY = height * 0.85f, endY = height * 0.15f, durationMillis = 300)
+        }
+        composeTestRule.waitForIdle()
+        val collapsedSearchTop = composeTestRule.onNodeWithTag(BusHomeTags.SEARCH)
+            .getUnclippedBoundsInRoot().top
+        assertTrue(
+            "上滑后顶栏应收起，搜索框应上移：expanded=$expandedSearchTop collapsed=$collapsedSearchTop",
+            collapsedSearchTop < expandedSearchTop - 24.dp
+        )
+
+        // 单次连续下拉：先展开顶栏，再进入下拉刷新阈值
+        composeTestRule.onNodeWithTag(BusHomeTags.LIST).performTouchInput {
+            swipeDown(startY = height * 0.1f, endY = height * 0.9f, durationMillis = 400)
+        }
+        composeTestRule.waitForIdle()
+        val restoredSearchTop = composeTestRule.onNodeWithTag(BusHomeTags.SEARCH)
+            .getUnclippedBoundsInRoot().top
+        assertTrue(
+            "一次下拉后顶栏应完整展开：expanded=$expandedSearchTop restored=$restoredSearchTop",
+            restoredSearchTop >= expandedSearchTop - 4.dp
+        )
+        assertTrue(
+            "一次下拉应触发刷新，实际事件：${events.map { it::class.simpleName }}",
+            events.contains(BusHomeEvent.Refresh)
+        )
     }
 
 }

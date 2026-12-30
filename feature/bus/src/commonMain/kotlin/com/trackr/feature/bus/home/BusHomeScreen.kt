@@ -149,12 +149,12 @@ fun BusHomeScreen(
     var cityLinesExpanded by rememberSaveable(state.currentCity.cityId) { mutableStateOf(false) }
     // 底栏（页签）收起时，「乘车码」跟着一起往下走；底栏是根布局画的，这里只读它滑下去的距离
     val bottomBarCollapseOffset = LocalBottomBarCollapseOffset.current
-    // 标题栏和「我的」页一样，用 Material3 原生的滚动折叠：往下滑收成一条，往上滑展开
+    // 标题栏和「我的」页一样，用 Material3 原生的滚动折叠：往上滑退出，往下拉回来。
+    // 注意它的 nestedScrollConnection 不能挂在 Scaffold 上，见下方 LazyColumn 的说明。
     val topBarScrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
     Scaffold(
-        modifier = modifier
-            .nestedScroll(topBarScrollBehavior.nestedScrollConnection),
+        modifier = modifier,
         contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
             BusHomeTopBar(
@@ -217,6 +217,12 @@ fun BusHomeScreen(
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
+                    // 嵌套滚动按「子 → 父」分发。顶栏连接必须挂在 PullToRefreshBox 内侧、
+                    // 列表外侧：下拉时先由 ExitUntilCollapsedScrollBehavior 消费余量展开顶栏，
+                    // 顶栏完全展开后的剩余行程才交给 PullToRefreshBox 触发刷新，一次手势连贯完成。
+                    // 若挂在 Scaffold 上（PullToRefreshBox 外侧），下拉余量会被下拉刷新在
+                    // onPostScroll 阶段先消费掉，顶栏停在半展开状态，形成「断层 / 要拉好几次」。
+                    .nestedScroll(topBarScrollBehavior.nestedScrollConnection)
                     .testTag(BusHomeTags.LIST),
                 state = listState,
                 contentPadding = PaddingValues(
