@@ -110,7 +110,11 @@ data class RuleCapabilities(
     /** 是否提供线路拟合轨迹（`endpoints.line.polyline`）；不写时按是否配置了 polyline 推断 */
     val polyline: Boolean? = null,
     /** 是否提供站间路况（`endpoints.line.busesRequest.trafficSegments`）；不写时按是否配置推断 */
-    val trafficSegments: Boolean? = null
+    val trafficSegments: Boolean? = null,
+    /** 是否支持换乘算路（`endpoints.transfer`）；不写时按是否配置推断 */
+    val transfer: Boolean? = null,
+    /** 是否支持换乘方案批量实时到站（`endpoints.batchRealtime`）；不写时按是否配置推断 */
+    val batchRealtime: Boolean? = null
 )
 
 /** 结合端点配置与可选显式声明算出的有效能力集合 */
@@ -122,7 +126,9 @@ data class RuleEffectiveCapabilities(
     val listAllLines: Boolean,
     val discovery: Boolean = false,
     val polyline: Boolean = false,
-    val trafficSegments: Boolean = false
+    val trafficSegments: Boolean = false,
+    val transfer: Boolean = false,
+    val batchRealtime: Boolean = false
 )
 
 @Serializable
@@ -140,7 +146,11 @@ data class RuleEndpoints(
     /** 首页标题旁的天气小字 */
     val weather: WeatherEndpoint? = null,
     /** 发现页异构信息流（schemaVersion 2 起支持；无此端点时发现页走内置接口） */
-    val discovery: DiscoveryEndpoint? = null
+    val discovery: DiscoveryEndpoint? = null,
+    /** 换乘算路端点（schemaVersion 2 起支持；可选，复用本规则的请求与响应预处理管线） */
+    val transfer: TransferEndpoint? = null,
+    /** 换乘方案实时到站端点（schemaVersion 2 起支持；可选，不得携带用户坐标） */
+    val batchRealtime: BatchRealtimeEndpoint? = null
 )
 
 @Serializable
@@ -245,7 +255,9 @@ internal fun RuleDocument.withRequestDefaults(): RuleDocument {
             lines = e.lines?.let { it.copy(request = it.request.m()) },
             notice = e.notice?.let { it.copy(request = it.request.m()) },
             weather = e.weather?.let { it.copy(request = it.request.m()) },
-            discovery = e.discovery?.let { it.copy(request = it.request.m()) }
+            discovery = e.discovery?.let { it.copy(request = it.request.m()) },
+            transfer = e.transfer?.let { it.copy(request = it.request.m()) },
+            batchRealtime = e.batchRealtime?.let { it.copy(request = it.request.m()) }
         )
     )
 }
@@ -975,4 +987,66 @@ data class DiscoveryMemeMapping(
     val imageUrl: FieldRule? = null,
     val link: FieldRule? = null,
     val publishDate: FieldRule? = null
+)
+
+// ---- schemaVersion 2：可选换乘算路与批量实时到站 ----
+
+/**
+ * 换乘算路端点声明（schemaVersion 2 起支持，可选）。
+ *
+ * 复用 [RuleRequest] 既有的 `extract` / `decode` 响应预处理管线，不引入独立字段映射 DSL。
+ * 可用模板变量：`originLat`、`originLng`、`originName`、`destLat`、`destLng`、`destName`、
+ * `departureTimeMillis`、`isScheduled`、`strategyCode`。其中起终点坐标属于用户位置数据，
+ * 静态校验会把引用这些变量的域名标记为「接收位置」，在导入确认弹窗中公示。
+ *
+ * 规则文件只声明协议映射，仓库不内置任何第三方接口地址或密钥参数。
+ */
+@Serializable
+data class TransferEndpoint(
+    val request: RuleRequest,
+    val schemesPath: String = "$.schemes[*]",
+    val schemeId: FieldRule? = null,
+    val durationSeconds: FieldRule? = null,
+    val walkingMeters: FieldRule? = null,
+    val transferCount: FieldRule? = null,
+    val costText: FieldRule? = null,
+    val tagsPath: String? = null,
+    val segmentsPath: String? = null,
+    val segment: TransferSegmentMapping? = null
+)
+
+/** 换乘方案内的单个出行段映射；字段规则沿用 [FieldRule] */
+@Serializable
+data class TransferSegmentMapping(
+    val vars: Map<String, FieldRule> = emptyMap(),
+    val type: FieldRule? = null,
+    val lineId: FieldRule? = null,
+    val lineName: FieldRule? = null,
+    val directionText: FieldRule? = null,
+    val boardingStopId: FieldRule? = null,
+    val boardingStopName: FieldRule? = null,
+    val alightingStopId: FieldRule? = null,
+    val alightingStopName: FieldRule? = null,
+    val stopCount: FieldRule? = null,
+    val distanceMeters: FieldRule? = null,
+    val durationSeconds: FieldRule? = null,
+    val candidateLinesPath: String? = null
+)
+
+/**
+ * 换乘方案实时到站端点声明（schemaVersion 2 起支持，可选）。
+ *
+ * 可用模板变量：`scene`（列表页 / 详情页）、`lineStnPairs`（`lineId,stopId;` 去重拼接）。
+ * 按隐私红线，本端点不得携带用户定位坐标；若规则写了坐标变量，静态校验仍会按隐私审计标记。
+ */
+@Serializable
+data class BatchRealtimeEndpoint(
+    val request: RuleRequest,
+    val itemsPath: String = "$.realInfos[*]",
+    val lineId: FieldRule? = null,
+    val stopId: FieldRule? = null,
+    val busesPath: String? = null,
+    val etaSeconds: FieldRule? = null,
+    val distanceStops: FieldRule? = null,
+    val isArrived: FieldRule? = null
 )

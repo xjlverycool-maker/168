@@ -48,7 +48,12 @@ object RuleValidator {
     /** 每个映射最多几个 join */
     const val MAX_JOINS = 4
 
-    private val LOCATION_VARS = setOf("lat", "lng", "userLat", "userLng")
+    /** 起点/终点坐标也是用户位置数据，必须纳入导入前隐私审计 */
+    private val LOCATION_VARS = setOf(
+        "lat", "lng", "userLat", "userLng",
+        "originLat", "originLng", "destLat", "destLng",
+        "origin_lat", "origin_lng", "dest_lat", "dest_lng"
+    )
 
     internal val ruleJson = Json {
         ignoreUnknownKeys = true
@@ -85,6 +90,17 @@ object RuleValidator {
         if (doc.capabilities?.discovery == true && doc.endpoints.discovery == null) {
             errors += "capabilities.discovery 声明为 true，但未配置 endpoints.discovery"
         }
+        if (doc.endpoints.transfer != null || doc.endpoints.batchRealtime != null) {
+            if (doc.schemaVersion < RuleDocument.DISCOVERY_SCHEMA_VERSION) {
+                errors += "endpoints.transfer / endpoints.batchRealtime 需要 schemaVersion ${RuleDocument.DISCOVERY_SCHEMA_VERSION} 及以上（当前：${doc.schemaVersion}）"
+            }
+        }
+        if (doc.capabilities?.transfer == true && doc.endpoints.transfer == null) {
+            errors += "capabilities.transfer 声明为 true，但未配置 endpoints.transfer"
+        }
+        if (doc.capabilities?.batchRealtime == true && doc.endpoints.batchRealtime == null) {
+            errors += "capabilities.batchRealtime 声明为 true，但未配置 endpoints.batchRealtime"
+        }
 
         val normalizedBaseUrl = doc.baseUrl.trim().trimEnd('/')
         if (normalizedBaseUrl.isNotEmpty()) {
@@ -118,6 +134,8 @@ object RuleValidator {
         doc.endpoints.notice?.let { endpointRequests += "notice" to it.request }
         doc.endpoints.weather?.let { endpointRequests += "weather" to it.request }
         doc.endpoints.discovery?.let { endpointRequests += "discovery" to it.request }
+        doc.endpoints.transfer?.let { endpointRequests += "transfer" to it.request }
+        doc.endpoints.batchRealtime?.let { endpointRequests += "batchRealtime" to it.request }
         // 可选会话预热地址：按 GET 请求纳入域名白名单与隐私审计（运行时它也要过 assertRuntimeUrlAllowed）
         val warmupUrl = doc.defaultRequest?.warmupUrl?.trim().orEmpty()
         if (warmupUrl.isNotEmpty()) {
@@ -268,6 +286,9 @@ object RuleValidator {
         val polyline = (declared?.polyline ?: hasPolyline) && hasPolyline
         val trafficSegments = (declared?.trafficSegments ?: (doc.endpoints.line.busesRequest?.trafficSegments != null)) &&
             doc.endpoints.line.busesRequest?.trafficSegments != null
+        val transfer = (declared?.transfer ?: (doc.endpoints.transfer != null)) && doc.endpoints.transfer != null
+        val batchRealtime = (declared?.batchRealtime ?: (doc.endpoints.batchRealtime != null)) &&
+            doc.endpoints.batchRealtime != null
         return RuleEffectiveCapabilities(
             nearby = nearby,
             geocode = geocode,
@@ -276,7 +297,9 @@ object RuleValidator {
             listAllLines = listAllLines,
             discovery = discovery,
             polyline = polyline,
-            trafficSegments = trafficSegments
+            trafficSegments = trafficSegments,
+            transfer = transfer,
+            batchRealtime = batchRealtime
         )
     }
 
@@ -864,6 +887,44 @@ object RuleValidator {
                 checkField(m.link, "endpoints.discovery.memes.link")
                 checkField(m.publishDate, "endpoints.discovery.memes.publishDate")
             }
+        }
+
+        doc.endpoints.transfer?.let { t ->
+            val where = "endpoints.transfer"
+            checkPath(t.schemesPath, "$where.schemesPath")
+            checkField(t.schemeId, "$where.schemeId")
+            checkField(t.durationSeconds, "$where.durationSeconds")
+            checkField(t.walkingMeters, "$where.walkingMeters")
+            checkField(t.transferCount, "$where.transferCount")
+            checkField(t.costText, "$where.costText")
+            t.tagsPath?.let { checkPath(it, "$where.tagsPath") }
+            t.segmentsPath?.let { checkPath(it, "$where.segmentsPath") }
+            t.segment?.let { seg ->
+                val sw = "$where.segment"
+                checkVars(seg.vars, sw)
+                checkField(seg.type, "$sw.type")
+                checkField(seg.lineId, "$sw.lineId")
+                checkField(seg.lineName, "$sw.lineName")
+                checkField(seg.directionText, "$sw.directionText")
+                checkField(seg.boardingStopId, "$sw.boardingStopId")
+                checkField(seg.boardingStopName, "$sw.boardingStopName")
+                checkField(seg.alightingStopId, "$sw.alightingStopId")
+                checkField(seg.alightingStopName, "$sw.alightingStopName")
+                checkField(seg.stopCount, "$sw.stopCount")
+                checkField(seg.distanceMeters, "$sw.distanceMeters")
+                checkField(seg.durationSeconds, "$sw.durationSeconds")
+                seg.candidateLinesPath?.let { checkPath(it, "$sw.candidateLinesPath") }
+            }
+        }
+        doc.endpoints.batchRealtime?.let { b ->
+            val where = "endpoints.batchRealtime"
+            checkPath(b.itemsPath, "$where.itemsPath")
+            checkField(b.lineId, "$where.lineId")
+            checkField(b.stopId, "$where.stopId")
+            b.busesPath?.let { checkPath(it, "$where.busesPath") }
+            checkField(b.etaSeconds, "$where.etaSeconds")
+            checkField(b.distanceStops, "$where.distanceStops")
+            checkField(b.isArrived, "$where.isArrived")
         }
     }
 
