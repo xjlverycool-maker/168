@@ -90,6 +90,9 @@ class FakeSettingsRepository(
     override val favoritesCurrentCityOnly: StateFlow<Boolean> = _favoritesCurrentCityOnly.asStateFlow()
     private val _betaUpdates = MutableStateFlow(false)
     override val betaUpdates: StateFlow<Boolean> = _betaUpdates.asStateFlow()
+    /** 与生产默认值一致：自动检查更新默认关，需要验证的用例显式 setAutoCheckUpdateEnabled(true) */
+    private val _autoCheckUpdateEnabled = MutableStateFlow(false)
+    override val autoCheckUpdateEnabled: StateFlow<Boolean> = _autoCheckUpdateEnabled.asStateFlow()
     /** 测试默认开：预测返回是 Android 14+ 的基础体验，关掉要显式调 setPredictiveBackGesture(false) */
     private val _predictiveBackGesture = MutableStateFlow(true)
     override val predictiveBackGesture: StateFlow<Boolean> = _predictiveBackGesture.asStateFlow()
@@ -179,6 +182,10 @@ class FakeSettingsRepository(
 
     override fun setBetaUpdates(enabled: Boolean) {
         _betaUpdates.value = enabled
+    }
+
+    override fun setAutoCheckUpdateEnabled(enabled: Boolean) {
+        _autoCheckUpdateEnabled.value = enabled
     }
 
     override fun setPredictiveBackGesture(enabled: Boolean) {

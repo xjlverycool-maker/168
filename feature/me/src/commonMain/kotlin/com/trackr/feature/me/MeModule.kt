@@ -2,6 +2,7 @@ package com.trackr.feature.me
 
 import com.trackr.ui.screens.me.ThemeSettingsViewModel
 import com.trackr.ui.screens.me.ThemeSchemesViewModel
+import com.trackr.core.data.repository.AutoUpdateCheckCoordinator
 import com.trackr.core.data.repository.PendingRuleImportHolder
 import com.trackr.core.domain.platform.AppVersionInfo
 import com.trackr.core.navigation.ScreenKey
@@ -78,7 +79,8 @@ val meModule = module {
             updateChecker = getOrNull(),
             settings = get(),
             updateInstaller = getOrNull(),
-            versionProvider = { version.code to version.name }
+            versionProvider = { version.code to version.name },
+            autoUpdateCheckCoordinator = getOrNull()
         )
     }
 }

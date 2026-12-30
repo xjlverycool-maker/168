@@ -2,6 +2,7 @@
 
 package com.trackr.ui.screens.me
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -33,13 +34,17 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -70,15 +75,17 @@ import com.trackr.feature.me.resources.me_about_cancel_download
 import com.trackr.feature.me.resources.me_about_changelog
 import com.trackr.feature.me.resources.me_about_check_failed
 import com.trackr.feature.me.resources.me_about_check_failed_retry
+import com.trackr.feature.me.resources.me_about_auto_check_update
+import com.trackr.feature.me.resources.me_about_auto_check_update_desc
 import com.trackr.feature.me.resources.me_about_check_update
 import com.trackr.feature.me.resources.me_about_checking
 import com.trackr.feature.me.resources.me_about_copied_link
 import com.trackr.feature.me.resources.me_about_copy_failed
 import com.trackr.feature.me.resources.me_about_copy_link
+import com.trackr.feature.me.resources.me_about_current_version
 import com.trackr.feature.me.resources.me_about_data_body
 import com.trackr.feature.me.resources.me_about_disclaimer_body
 import com.trackr.feature.me.resources.me_about_disclaimer_title
-import com.trackr.feature.me.resources.me_about_download
 import com.trackr.feature.me.resources.me_about_downloading
 import com.trackr.feature.me.resources.me_about_downloading_bytes
 import com.trackr.feature.me.resources.me_about_feature_metro_desc
@@ -94,12 +101,16 @@ import com.trackr.feature.me.resources.me_about_feature_weather_title
 import com.trackr.feature.me.resources.me_about_fork_subtitle
 import com.trackr.feature.me.resources.me_about_fork_title
 import com.trackr.feature.me.resources.me_about_got_it
+import com.trackr.feature.me.resources.me_about_go_download
 import com.trackr.feature.me.resources.me_about_install_again
 import com.trackr.feature.me.resources.me_about_install_launched
 import com.trackr.feature.me.resources.me_about_install_permission
+import com.trackr.feature.me.resources.me_about_install_in_app
 import com.trackr.feature.me.resources.me_about_install_retry
+import com.trackr.feature.me.resources.me_about_ignore_this_version
 import com.trackr.feature.me.resources.me_about_latest
 import com.trackr.feature.me.resources.me_about_latest_body
+import com.trackr.feature.me.resources.me_about_manual_check_hint
 import com.trackr.feature.me.resources.me_about_license_dialog_confirm
 import com.trackr.feature.me.resources.me_about_license_dialog_title
 import com.trackr.feature.me.resources.me_about_license_full
@@ -111,12 +122,10 @@ import com.trackr.feature.me.resources.me_about_live_body_2
 import com.trackr.feature.me.resources.me_about_live_title
 import com.trackr.feature.me.resources.me_about_new_version
 import com.trackr.feature.me.resources.me_about_new_version_name
-import com.trackr.feature.me.resources.me_about_open_download_page
 import com.trackr.feature.me.resources.me_about_open_install_settings
 import com.trackr.feature.me.resources.me_about_publish_time
-import com.trackr.feature.me.resources.me_about_remind_later
+import com.trackr.feature.me.resources.me_about_release_notes
 import com.trackr.feature.me.resources.me_about_tagline
-import com.trackr.feature.me.resources.me_about_tap_to_check
 import com.trackr.feature.me.resources.me_about_title
 import com.trackr.feature.me.resources.me_about_up_to_date
 import com.trackr.feature.me.resources.me_about_update_title
@@ -126,6 +135,7 @@ import com.trackr.feature.me.resources.me_about_version_pill
 import com.trackr.feature.me.resources.me_about_version_pill_no_code
 import com.trackr.feature.me.resources.me_about_version_unknown
 import com.trackr.feature.me.resources.me_app_name
+import com.trackr.ui.animation.LocalAnimationEnabled
 import com.trackr.ui.platform.plainTextClipEntry
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
@@ -228,6 +238,7 @@ fun AboutScreen(
     UpdateDialogs(
         update = state.update,
         install = state.install,
+        canInstallInApp = state.canCheckUpdates,
         onStartInstall = { onEvent(AboutEvent.StartInstall) },
         onCancelInstall = { onEvent(AboutEvent.CancelInstall) },
         onOpenInstallSettings = { onEvent(AboutEvent.OpenInstallSettings) },
@@ -391,7 +402,7 @@ private fun FeatureRow(feature: ForkFeature, modifier: Modifier = Modifier) {
     }
 }
 
-/** 版本检查、测试版通道与实时活动通知说明 */
+/** 版本更新偏好与发版信息查看：手动入口始终可用，自动检查与提示由独立开关控制 */
 @Composable
 private fun AboutUpdateCard(
     state: AboutUiState,
@@ -403,7 +414,12 @@ private fun AboutUpdateCard(
         title = stringResource(MeRes.string.me_about_update_title)
     ) {
         if (state.canCheckUpdates) {
-            UpdateRow(state = state, onClick = { onEvent(AboutEvent.CheckForUpdates) })
+            ManualCheckRow(state = state, onClick = { onEvent(AboutEvent.CheckForUpdates) })
+            DottedDivider()
+            AutoCheckUpdatesRow(
+                checked = state.autoCheckUpdateEnabled,
+                onCheckedChange = { onEvent(AboutEvent.SetAutoCheckUpdateEnabled(it)) }
+            )
             BetaUpdatesRow(
                 checked = state.betaUpdates,
                 onCheckedChange = { onEvent(AboutEvent.SetBetaUpdates(it)) }
@@ -645,52 +661,88 @@ private fun LicenseDialog(onDismiss: () -> Unit) {
     )
 }
 
-/** 「检查新版本」那一行：检查中转圈，发现新版本给个标签 */
+/** 手动「检查更新 / 发行说明」独立入口：展示当前版本 vX.Y.Z，始终可用，不受自动检查开关限制 */
 @Composable
-private fun UpdateRow(state: AboutUiState, onClick: () -> Unit) {
+private fun ManualCheckRow(state: AboutUiState, onClick: () -> Unit) {
+    val animationsEnabled = LocalAnimationEnabled.current
     val checking = state.update is AboutUpdateUiState.Checking
     // 下载安装包时别再点出新的一次检查，否则正在下载的弹窗会被换成「正在检查」
     val busy = checking || state.install is AppUpdateInstallState.Downloading
+    val showAutoBadge = state.autoCheckUpdateEnabled &&
+        state.autoDetectedUpdate != null &&
+        state.update !is AboutUpdateUiState.HasUpdate
+    val newVersionBadge: @Composable () -> Unit = {
+        Surface(
+            shape = AboutInnerShape,
+            color = MaterialTheme.colorScheme.primaryContainer
+        ) {
+            Text(
+                text = stringResource(MeRes.string.me_about_new_version),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+            )
+        }
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(enabled = !busy, onClick = onClick)
-            .padding(vertical = 10.dp),
+            .padding(vertical = 10.dp)
+            .testTag("about_manual_check_row"),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(
-            text = stringResource(MeRes.string.me_about_check_update),
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.weight(1f)
-        )
+        Surface(
+            shape = AboutInnerShape,
+            color = MaterialTheme.colorScheme.secondaryContainer,
+            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+            modifier = Modifier.size(40.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = TrackrIcons.Refresh,
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = stringResource(MeRes.string.me_about_check_update),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = stringResource(MeRes.string.me_about_current_version, state.versionName),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Spacer(modifier = Modifier.width(8.dp))
+        if (animationsEnabled) {
+            AnimatedVisibility(visible = showAutoBadge) { newVersionBadge() }
+        } else if (showAutoBadge) {
+            newVersionBadge()
+        }
         when (val update = state.update) {
             is AboutUpdateUiState.Checking -> {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(16.dp),
-                    strokeWidth = 2.dp,
-                    color = MaterialTheme.colorScheme.primary
-                )
-                Spacer(modifier = Modifier.width(8.dp))
+                if (animationsEnabled) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                }
                 Text(
                     text = stringResource(MeRes.string.me_about_checking),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            is AboutUpdateUiState.HasUpdate -> {
-                Surface(
-                    shape = AboutInnerShape,
-                    color = MaterialTheme.colorScheme.primaryContainer
-                ) {
-                    Text(
-                        text = stringResource(MeRes.string.me_about_new_version),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                    )
-                }
-            }
+            is AboutUpdateUiState.HasUpdate -> newVersionBadge()
             is AboutUpdateUiState.UpToDate -> Text(
                 text = stringResource(MeRes.string.me_about_up_to_date),
                 style = MaterialTheme.typography.bodyMedium,
@@ -702,11 +754,39 @@ private fun UpdateRow(state: AboutUiState, onClick: () -> Unit) {
                 color = MaterialTheme.colorScheme.error
             )
             AboutUpdateUiState.Idle -> Text(
-                text = stringResource(MeRes.string.me_about_tap_to_check),
+                text = stringResource(MeRes.string.me_about_manual_check_hint),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.primary
             )
         }
+    }
+}
+
+/** 「自动检查更新」开关：控制启动 / 前台自动请求与提示角标，不影响手动入口 */
+@Composable
+private fun AutoCheckUpdatesRow(checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange)
+            .padding(vertical = 10.dp)
+            .testTag("switch_auto_check_update"),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = stringResource(MeRes.string.me_about_auto_check_update),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = stringResource(MeRes.string.me_about_auto_check_update_desc),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Spacer(modifier = Modifier.width(12.dp))
+        Switch(checked = checked, onCheckedChange = null)
     }
 }
 
@@ -767,6 +847,7 @@ private fun DottedDivider() {
 private fun UpdateDialogs(
     update: AboutUpdateUiState,
     install: AppUpdateInstallState,
+    canInstallInApp: Boolean,
     onStartInstall: () -> Unit,
     onCancelInstall: () -> Unit,
     onOpenInstallSettings: () -> Unit,
@@ -778,101 +859,123 @@ private fun UpdateDialogs(
     when (update) {
         is AboutUpdateUiState.HasUpdate -> {
             val downloading = install is AppUpdateInstallState.Downloading
-            AlertDialog(
-                onDismissRequest = { if (!update.isForce && !downloading) onDismiss() },
-                shape = AboutCardShape,
-                icon = {
-                    Icon(
-                        imageVector = TrackrIcons.DirectionsBus,
-                        contentDescription = stringResource(MeRes.string.me_about_new_version),
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(32.dp)
-                    )
-                },
-                title = {
-                    Text(
-                        text = stringResource(MeRes.string.me_about_new_version_name, update.updateInfo.versionName),
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
-                    )
-                },
-                text = {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        if (!update.updateInfo.publishTime.isNullOrBlank()) {
-                            Text(
-                                text = stringResource(MeRes.string.me_about_publish_time, update.updateInfo.publishTime.toString()),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+            // M3 1.5+：锚点仅 Hidden / Expanded，零弃用警告；发行说明完整展示且绝不强制升级
+            val sheetState = rememberBottomSheetState(
+                initialValue = SheetValue.Expanded,
+                enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)
+            )
+            ModalBottomSheet(
+                onDismissRequest = { if (!downloading) onDismiss() },
+                sheetState = sheetState,
+                modifier = Modifier.testTag("about_release_notes_sheet")
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 24.dp)
+                        .padding(bottom = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = TrackrIcons.Download,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(24.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = stringResource(MeRes.string.me_about_changelog),
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold,
+                            text = stringResource(MeRes.string.me_about_release_notes),
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface
                         )
-                        Surface(
-                            shape = AboutInnerShape,
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                text = update.updateInfo.changelog,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(12.dp)
-                            )
-                        }
-                        InstallStatus(install)
                     }
-                },
-                confirmButton = {
-                    Button(
-                        onClick = {
-                            when (install) {
-                                is AppUpdateInstallState.Downloading -> onCancelInstall()
-                                AppUpdateInstallState.AwaitingPermission -> onOpenInstallSettings()
-                                AppUpdateInstallState.Launched -> onRetryInstall()
-                                is AppUpdateInstallState.Failed -> onStartInstall()
-                                AppUpdateInstallState.Idle -> onStartInstall()
-                            }
-                        }
-                    ) {
+                    Text(
+                        text = stringResource(MeRes.string.me_about_new_version_name, update.updateInfo.versionName),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    if (!update.updateInfo.publishTime.isNullOrBlank()) {
                         Text(
-                            stringResource(
-                                when (install) {
-                                    is AppUpdateInstallState.Downloading -> MeRes.string.me_about_cancel_download
-                                    AppUpdateInstallState.AwaitingPermission -> MeRes.string.me_about_open_install_settings
-                                    AppUpdateInstallState.Launched -> MeRes.string.me_about_install_again
-                                    is AppUpdateInstallState.Failed -> MeRes.string.me_about_install_retry
-                                    AppUpdateInstallState.Idle -> MeRes.string.me_about_download
-                                }
-                            )
+                            text = stringResource(MeRes.string.me_about_publish_time, update.updateInfo.publishTime.toString()),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                },
-                dismissButton = when {
-                    // 应用内装不了时留个出口：用浏览器打开发布页
-                    install is AppUpdateInstallState.Failed -> {
-                        {
-                            TextButton(onClick = { onOpenDownloadPage(update.updateInfo.downloadUrl) }) {
-                                Text(stringResource(MeRes.string.me_about_open_download_page))
-                            }
+                    Text(
+                        text = stringResource(MeRes.string.me_about_changelog),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Surface(
+                        shape = AboutInnerShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = update.updateInfo.changelog,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(12.dp)
+                        )
+                    }
+                    InstallStatus(install)
+                    Button(
+                        onClick = { onOpenDownloadPage(update.updateInfo.downloadUrl) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 44.dp)
+                            .testTag("btn_go_download")
+                    ) {
+                        Text(stringResource(MeRes.string.me_about_go_download))
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            if (downloading) onCancelInstall()
+                            onDismiss()
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 44.dp)
+                            .testTag("btn_ignore_version")
+                    ) {
+                        Text(stringResource(MeRes.string.me_about_ignore_this_version))
+                    }
+                    if (canInstallInApp) {
+                        TextButton(
+                            onClick = {
+                                when (install) {
+                                    is AppUpdateInstallState.Downloading -> onCancelInstall()
+                                    AppUpdateInstallState.AwaitingPermission -> onOpenInstallSettings()
+                                    AppUpdateInstallState.Launched -> onRetryInstall()
+                                    is AppUpdateInstallState.Failed -> onStartInstall()
+                                    AppUpdateInstallState.Idle -> onStartInstall()
+                                }
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("btn_install_in_app")
+                        ) {
+                            Text(
+                                stringResource(
+                                    when (install) {
+                                        is AppUpdateInstallState.Downloading -> MeRes.string.me_about_cancel_download
+                                        AppUpdateInstallState.AwaitingPermission -> MeRes.string.me_about_open_install_settings
+                                        AppUpdateInstallState.Launched -> MeRes.string.me_about_install_again
+                                        is AppUpdateInstallState.Failed -> MeRes.string.me_about_install_retry
+                                        AppUpdateInstallState.Idle -> MeRes.string.me_about_install_in_app
+                                    }
+                                )
+                            )
                         }
                     }
-                    !update.isForce && !downloading -> {
-                        {
-                            TextButton(onClick = onDismiss) { Text(stringResource(MeRes.string.me_about_remind_later)) }
-                        }
-                    }
-                    else -> null
                 }
-            )
+            }
         }
 
         is AboutUpdateUiState.UpToDate -> AlertDialog(
@@ -945,6 +1048,7 @@ private fun UpdateDialogs(
 /** 更新弹窗里的下载 / 授权 / 安装状态 */
 @Composable
 private fun InstallStatus(install: AppUpdateInstallState) {
+    val animationsEnabled = LocalAnimationEnabled.current
     when (install) {
         is AppUpdateInstallState.Downloading -> {
             if (install.totalBytes > 0) {
@@ -963,8 +1067,12 @@ private fun InstallStatus(install: AppUpdateInstallState) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             } else {
-                // 服务器没给总长度：转圈 + 已下载多少兆
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                // 服务器没给总长度：转圈 + 已下载多少兆；关闭动画时退化为静态进度，避免无限帧请求
+                if (animationsEnabled) {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                } else {
+                    LinearProgressIndicator(progress = { 0.3f }, modifier = Modifier.fillMaxWidth())
+                }
                 Text(
                     text = stringResource(
                         MeRes.string.me_about_downloading_bytes,

@@ -37,6 +37,20 @@ class PersistentPreferencesTest {
     }
 
     @Test
+    fun autoCheckUpdateEnabled_defaultsFalseAndPersistsAcrossReopen() = runTest {
+        val store = MemoryPreferencesStore()
+        val writer = SerialWriter(backgroundScope)
+        val first = DefaultSettingsRepository.create(store, writer)
+        assertFalse(first.autoCheckUpdateEnabled.value)
+
+        first.setAutoCheckUpdateEnabled(true)
+        first.flushWrites()
+        val reopened = DefaultSettingsRepository.create(store, writer)
+        assertTrue(reopened.autoCheckUpdateEnabled.value)
+        assertEquals(true, store.snapshot.autoCheckUpdateEnabled)
+    }
+
+    @Test
     fun malformedValuesFallBackToUsableDefaults() = runTest {
         val store = MemoryPreferencesStore(TransitLocalSnapshot(
             selectedCityJson = "{broken", engineMode = "unknown", themeColorsJson = "not json",
@@ -83,6 +97,7 @@ private class MemoryPreferencesStore(var snapshot: TransitLocalSnapshot = Transi
     override suspend fun saveSortLinesByArrival(enabled: Boolean) { snapshot = snapshot.copy(sortLinesByArrival = enabled) }
     override suspend fun saveFavoritesCurrentCityOnly(enabled: Boolean) { snapshot = snapshot.copy(favoritesCurrentCityOnly = enabled) }
     override suspend fun saveBetaUpdates(enabled: Boolean) { snapshot = snapshot.copy(betaUpdates = enabled) }
+    override suspend fun saveAutoCheckUpdateEnabled(enabled: Boolean) { snapshot = snapshot.copy(autoCheckUpdateEnabled = enabled) }
     override suspend fun savePredictiveBackGesture(enabled: Boolean) { snapshot = snapshot.copy(predictiveBackGesture = enabled) }
     override suspend fun saveNearbyStopsCount(count: Int) { snapshot = snapshot.copy(nearbyStopsCount = count) }
     override suspend fun saveLiveNotificationEnabled(enabled: Boolean) { snapshot = snapshot.copy(liveNotificationEnabled = enabled) }

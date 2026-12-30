@@ -18,6 +18,14 @@
     <string name="me_about_check_update">检查新版本</string>
     <string name="me_about_beta_updates">接收测试版</string>
     <string name="me_about_beta_updates_desc">检查更新时也提示 beta 版。测试版功能还没定型，可能有问题；关掉后等下一个正式版发布再升级回正式通道。</string>
+    <string name="me_about_auto_check_update">自动检查更新</string>
+    <string name="me_about_auto_check_update_desc">启动或回到前台时自动检查新版本并提示；关闭后不再发起自动检查，也不会有弹窗或角标打扰</string>
+    <string name="me_about_current_version">当前版本 v%1$s</string>
+    <string name="me_about_manual_check_hint">查看发行说明</string>
+    <string name="me_about_release_notes">发行说明</string>
+    <string name="me_about_go_download">前往下载</string>
+    <string name="me_about_ignore_this_version">忽略此版本</string>
+    <string name="me_about_install_in_app">应用内安装</string>
     <string name="me_about_checking">正在检查...</string>
     <string name="me_about_new_version">发现新版本</string>
     <string name="me_about_up_to_date">已是最新</string>

@@ -14,6 +14,8 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.test.core.app.ApplicationProvider
 import com.trackr.core.designsystem.theme.TrackrTheme
+import com.trackr.core.model.AppUpdateInfo
+import com.trackr.ui.animation.LocalAnimationEnabled
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -37,14 +39,17 @@ class AboutScreenTest {
 
     private val openedUris = mutableListOf<String>()
 
+    private fun aboutState() = AboutUiState(
+        versionCode = 25,
+        versionName = "0.2.3",
+        canCheckUpdates = true,
+        showLiveUpdateNote = true
+    )
+
     private fun show(
-        state: AboutUiState = AboutUiState(
-            versionCode = 25,
-            versionName = "0.2.3",
-            canCheckUpdates = true,
-            showLiveUpdateNote = true
-        ),
-        events: MutableList<AboutEvent> = mutableListOf()
+        state: AboutUiState = aboutState(),
+        events: MutableList<AboutEvent> = mutableListOf(),
+        animationsEnabled: Boolean = false
     ) {
         rule.setContent {
             TrackrTheme {
@@ -53,7 +58,8 @@ class AboutScreenTest {
                         override fun openUri(uri: String) {
                             openedUris += uri
                         }
-                    }
+                    },
+                    LocalAnimationEnabled provides animationsEnabled
                 ) {
                     AboutScreen(state = state, onEvent = { events += it })
                 }
@@ -157,5 +163,91 @@ class AboutScreenTest {
 
         rule.onNodeWithText("接收测试版").performScrollTo().performClick()
         assertTrue(events.contains(AboutEvent.SetBetaUpdates(true)))
+    }
+
+    @Test
+    fun updateCard_showsCurrentVersionAndAutoCheckToggle() {
+        val events = mutableListOf<AboutEvent>()
+        show(events = events)
+
+        rule.onNodeWithTag("about_update_card").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("about_manual_check_row").assertIsDisplayed()
+        rule.onNodeWithText("当前版本 v0.2.3").assertIsDisplayed()
+        rule.onNodeWithText("自动检查更新").assertIsDisplayed()
+        rule.onNodeWithTag("switch_auto_check_update").assertIsDisplayed()
+
+        // 默认关闭：首次点击应发出开启事件
+        rule.onNodeWithTag("switch_auto_check_update").performClick()
+        assertTrue(events.contains(AboutEvent.SetAutoCheckUpdateEnabled(true)))
+    }
+
+    @Test
+    fun manualCheckRow_isAlwaysAvailableAndAutoBadgeHiddenWhenDisabled() {
+        val events = mutableListOf<AboutEvent>()
+        val detected = AppUpdateInfo(
+            versionCode = 30,
+            versionName = "0.3.0",
+            changelog = "新版本",
+            downloadUrl = "https://github.com/xjlverycool-maker/168/releases/tag/v0.3.0"
+        )
+        show(
+            state = aboutState().copy(autoCheckUpdateEnabled = false, autoDetectedUpdate = detected),
+            events = events
+        )
+
+        rule.onNodeWithTag("about_manual_check_row").performScrollTo().performClick()
+        assertTrue(events.contains(AboutEvent.CheckForUpdates))
+        rule.onNodeWithText("发现新版本").assertDoesNotExist()
+    }
+
+    @Test
+    fun autoBadge_shownWhenAutoCheckEnabledAndUpdateDetected() {
+        val detected = AppUpdateInfo(
+            versionCode = 30,
+            versionName = "0.3.0",
+            changelog = "新版本",
+            downloadUrl = "https://github.com/xjlverycool-maker/168/releases/tag/v0.3.0"
+        )
+        show(state = aboutState().copy(autoCheckUpdateEnabled = true, autoDetectedUpdate = detected))
+
+        rule.onNodeWithTag("about_manual_check_row").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("发现新版本").assertIsDisplayed()
+    }
+
+    @Test
+    fun releaseNotesSheet_showsVersionPublishTimeChangelogAndNonForcedActions() {
+        val events = mutableListOf<AboutEvent>()
+        val info = AppUpdateInfo(
+            versionCode = 102,
+            versionName = "1.0.2",
+            changelog = "修复位置明示告知死锁，新增自动检查更新偏好",
+            downloadUrl = "https://github.com/xjlverycool-maker/168/releases/tag/v1.0.2",
+            publishTime = "2026-12-30",
+            forceUpdate = true
+        )
+        show(state = aboutState().copy(update = AboutUpdateUiState.HasUpdate(info, isForce = true)), events = events)
+
+        rule.onNodeWithTag("about_release_notes_sheet").assertIsDisplayed()
+        rule.onNodeWithText("发行说明").assertIsDisplayed()
+        rule.onNodeWithText("发现新版本 v1.0.2").assertIsDisplayed()
+        rule.onNodeWithText("发布时间: 2026-12-30").assertIsDisplayed()
+        rule.onNodeWithText("修复位置明示告知死锁，新增自动检查更新偏好").assertIsDisplayed()
+        rule.onNodeWithTag("btn_go_download").assertIsDisplayed()
+        rule.onNodeWithTag("btn_ignore_version").assertIsDisplayed()
+
+        rule.onNodeWithTag("btn_ignore_version").performClick()
+        assertTrue("绝不强制升级：忽略此版本必须可用", events.contains(AboutEvent.DismissUpdateDialog))
+
+        rule.onNodeWithTag("btn_go_download").performClick()
+        assertEquals(listOf(info.downloadUrl), openedUris)
+    }
+
+    @Test
+    fun checkingState_respectsLocalAnimationEnabled() {
+        show(
+            state = aboutState().copy(update = AboutUpdateUiState.Checking),
+            animationsEnabled = false
+        )
+        rule.onNodeWithText("正在检查...").assertIsDisplayed()
     }
 }

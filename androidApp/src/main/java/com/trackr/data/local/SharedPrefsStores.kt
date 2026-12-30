@@ -65,6 +65,7 @@ class SharedPrefsTransitStore(private val prefs: SharedPreferences) : TransitLoc
         sortLinesByArrival = if (prefs.contains(KEY_SORT_LINES_BY_ARRIVAL)) prefs.getBoolean(KEY_SORT_LINES_BY_ARRIVAL, false) else null,
         favoritesCurrentCityOnly = if (prefs.contains(KEY_FAVORITES_CURRENT_CITY_ONLY)) prefs.getBoolean(KEY_FAVORITES_CURRENT_CITY_ONLY, false) else null,
         betaUpdates = if (prefs.contains(KEY_BETA_UPDATES)) prefs.getBoolean(KEY_BETA_UPDATES, false) else null,
+        autoCheckUpdateEnabled = if (prefs.contains(KEY_AUTO_CHECK_UPDATE_ENABLED)) prefs.getBoolean(KEY_AUTO_CHECK_UPDATE_ENABLED, false) else null,
         predictiveBackGesture = if (prefs.contains(KEY_PREDICTIVE_BACK_GESTURE)) {
             prefs.getBoolean(KEY_PREDICTIVE_BACK_GESTURE, true)
         } else {
@@ -124,6 +125,10 @@ class SharedPrefsTransitStore(private val prefs: SharedPreferences) : TransitLoc
 
     override suspend fun saveBetaUpdates(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_BETA_UPDATES, enabled).apply()
+    }
+
+    override suspend fun saveAutoCheckUpdateEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_AUTO_CHECK_UPDATE_ENABLED, enabled).apply()
     }
 
     override suspend fun savePredictiveBackGesture(enabled: Boolean) {
@@ -189,6 +194,7 @@ class SharedPrefsTransitStore(private val prefs: SharedPreferences) : TransitLoc
         private const val KEY_SORT_LINES_BY_ARRIVAL = "sort_lines_by_arrival"
         private const val KEY_FAVORITES_CURRENT_CITY_ONLY = "favorites_current_city_only"
         private const val KEY_BETA_UPDATES = "beta_updates"
+        private const val KEY_AUTO_CHECK_UPDATE_ENABLED = "auto_check_update_enabled"
         private const val KEY_PREDICTIVE_BACK_GESTURE = "predictive_back_gesture"
         private const val KEY_NEARBY_STOPS_COUNT = "nearby_stops_count"
         private const val KEY_LIVE_NOTIFICATION = "is_live_notification_enabled"

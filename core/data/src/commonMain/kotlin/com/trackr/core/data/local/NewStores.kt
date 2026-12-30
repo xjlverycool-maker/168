@@ -37,6 +37,7 @@ class RoomDataStoreTransitStore(
             sortLinesByArrival = prefs[SettingsKeys.SORT_LINES_BY_ARRIVAL],
             favoritesCurrentCityOnly = prefs[SettingsKeys.FAVORITES_CURRENT_CITY_ONLY],
             betaUpdates = prefs[SettingsKeys.BETA_UPDATES],
+            autoCheckUpdateEnabled = prefs[SettingsKeys.AUTO_CHECK_UPDATE_ENABLED],
             predictiveBackGesture = prefs[SettingsKeys.PREDICTIVE_BACK_GESTURE],
             nearbyStopsCount = prefs[SettingsKeys.NEARBY_STOPS_COUNT],
             liveNotificationEnabled = prefs[SettingsKeys.LIVE_NOTIFICATION_ENABLED],
@@ -93,6 +94,10 @@ class RoomDataStoreTransitStore(
 
     override suspend fun saveBetaUpdates(enabled: Boolean) {
         settings.edit { it[SettingsKeys.BETA_UPDATES] = enabled }
+    }
+
+    override suspend fun saveAutoCheckUpdateEnabled(enabled: Boolean) {
+        settings.edit { it[SettingsKeys.AUTO_CHECK_UPDATE_ENABLED] = enabled }
     }
 
     override suspend fun savePredictiveBackGesture(enabled: Boolean) {

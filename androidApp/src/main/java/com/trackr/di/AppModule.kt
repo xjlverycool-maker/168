@@ -18,6 +18,7 @@ import com.trackr.core.data.city.RoomCityDataMetaStore
 import com.trackr.core.data.repository.CityRepository
 import com.trackr.core.data.provider.TransitProviderCoordinator
 import com.trackr.core.data.repository.AmapKeyRepository
+import com.trackr.core.data.repository.AutoUpdateCheckCoordinator
 import com.trackr.core.data.repository.DefaultFavoritesRepository
 import com.trackr.core.data.repository.DefaultLocationRepository
 import com.trackr.core.data.repository.FavoritesRepository
@@ -291,6 +292,15 @@ val appModule: Module = module {
 
     // 原来每个 AboutViewModel 都新建一个检查器，这里保持 factory
     factory<UpdateChecker> { GithubUpdateChecker(get()) }
+    // 启动 / 前台自动更新检查的门控与角标状态：受 autoCheckUpdateEnabled 控制，节流 + 去重
+    single {
+        val version = get<com.trackr.core.domain.platform.AppVersionInfo>()
+        AutoUpdateCheckCoordinator(
+            settings = get(),
+            updateChecker = get(),
+            versionProvider = { version.code to version.name }
+        )
+    }
     // 应用内更新：下载安装包并调系统安装器，用自己的 HttpClient（不限下载总时长）
     single<AppUpdateInstaller> { AndroidAppUpdateInstaller(androidContext()) } onClose {
         (it as? AndroidAppUpdateInstaller)?.close()

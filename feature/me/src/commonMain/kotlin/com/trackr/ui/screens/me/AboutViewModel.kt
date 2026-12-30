@@ -2,6 +2,7 @@ package com.trackr.ui.screens.me
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.trackr.core.data.repository.AutoUpdateCheckCoordinator
 import com.trackr.core.data.repository.SettingsRepository
 import com.trackr.core.domain.platform.AppUpdateInstaller
 import com.trackr.core.domain.platform.UpdateChecker
@@ -33,6 +34,8 @@ sealed interface AboutUpdateUiState {
  * @param canCheckUpdates 有没有应用内「检查更新」：只有 Android 有（§2.9，iOS 走 App Store）
  * @param showLiveUpdateNote 显示「实时通知支持哪些系统」那段说明（只对 Android 有意义，跟 [canCheckUpdates] 同一个平台条件）
  * @param betaUpdates 检查更新时也收测试版（beta 通道）；只在 [canCheckUpdates] 时显示开关
+ * @param autoCheckUpdateEnabled 启动 / 后台自动检查更新与提示，默认关；手动「检查更新 / 发行说明」始终可用
+ * @param autoDetectedUpdate 自动检查发现的新版本；仅用于角标提示，开关关闭时恒为 null
  * @param install 应用内下载安装的进度；iOS 不会变化
  */
 data class AboutUiState(
@@ -41,16 +44,22 @@ data class AboutUiState(
     val canCheckUpdates: Boolean = false,
     val showLiveUpdateNote: Boolean = false,
     val betaUpdates: Boolean = false,
+    val autoCheckUpdateEnabled: Boolean = false,
+    val autoDetectedUpdate: AppUpdateInfo? = null,
     val update: AboutUpdateUiState = AboutUpdateUiState.Idle,
     val install: AppUpdateInstallState = AppUpdateInstallState.Idle
 )
 
 sealed interface AboutEvent {
+    /** 手动「检查更新 / 发行说明」：不受 [AboutUiState.autoCheckUpdateEnabled] 限制 */
     data object CheckForUpdates : AboutEvent
     data object DismissUpdateDialog : AboutEvent
 
     /** 「接收测试版」开关 */
     data class SetBetaUpdates(val enabled: Boolean) : AboutEvent
+
+    /** 「自动检查更新」开关 */
+    data class SetAutoCheckUpdateEnabled(val enabled: Boolean) : AboutEvent
     data object Back : AboutEvent
 
     /** 下载安装包并调系统安装器 */
@@ -77,13 +86,15 @@ const val PROJECT_URL: String = "https://github.com/5151561/Trackr"
  * @param updateInstaller 应用内下载安装；平台没有（iOS）时为 null，更新弹窗只给「下载」按钮
  * @param versionProvider 当前安装包的版本号（code to name）；Koin 里由 `AppVersionInfo` 给出
  *   （Android：androidApp 的 `androidAppVersion(context)`，即原 `getDefaultAppVersion`）
- * @param settings 读写「接收测试版」；为 null 时（旧测试）按只收正式版
+ * @param settings 读写「接收测试版」与「自动检查更新」；为 null 时（旧测试）按只收正式版、自动检查关
+ * @param autoUpdateCheckCoordinator 自动检查角标状态；为 null 时（iOS 或旧测试）不显示自动发现提示
  */
 class AboutViewModel(
     private val updateChecker: UpdateChecker?,
     private val settings: SettingsRepository? = null,
     private val updateInstaller: AppUpdateInstaller? = null,
-    private val versionProvider: () -> Pair<Int, String> = { 1 to "0.0.1" }
+    private val versionProvider: () -> Pair<Int, String> = { 1 to "0.0.1" },
+    private val autoUpdateCheckCoordinator: AutoUpdateCheckCoordinator? = null
 ) : ViewModel() {
 
     private val initialVersion = versionProvider()
@@ -94,7 +105,8 @@ class AboutViewModel(
             versionName = initialVersion.second,
             canCheckUpdates = updateChecker != null,
             showLiveUpdateNote = updateChecker != null,
-            betaUpdates = settings?.betaUpdates?.value ?: false
+            betaUpdates = settings?.betaUpdates?.value ?: false,
+            autoCheckUpdateEnabled = settings?.autoCheckUpdateEnabled?.value ?: false
         )
     )
     val uiState: StateFlow<AboutUiState> = _uiState.asStateFlow()
@@ -103,6 +115,26 @@ class AboutViewModel(
         settings?.let { repo ->
             viewModelScope.launch {
                 repo.betaUpdates.collect { enabled -> _uiState.update { it.copy(betaUpdates = enabled) } }
+            }
+            viewModelScope.launch {
+                repo.autoCheckUpdateEnabled.collect { enabled ->
+                    _uiState.update {
+                        it.copy(
+                            autoCheckUpdateEnabled = enabled,
+                            autoDetectedUpdate = if (enabled) it.autoDetectedUpdate else null
+                        )
+                    }
+                    if (!enabled) autoUpdateCheckCoordinator?.onAutoCheckDisabled()
+                }
+            }
+        }
+        autoUpdateCheckCoordinator?.let { coordinator ->
+            viewModelScope.launch {
+                coordinator.autoUpdateAvailable.collect { info ->
+                    _uiState.update { state ->
+                        if (state.autoCheckUpdateEnabled) state.copy(autoDetectedUpdate = info) else state
+                    }
+                }
             }
         }
     }
@@ -118,6 +150,7 @@ class AboutViewModel(
             AboutEvent.CheckForUpdates -> checkForUpdates()
             AboutEvent.DismissUpdateDialog -> dismissUpdateDialog()
             is AboutEvent.SetBetaUpdates -> setBetaUpdates(event.enabled)
+            is AboutEvent.SetAutoCheckUpdateEnabled -> setAutoCheckUpdateEnabled(event.enabled)
             AboutEvent.Back -> Unit
             AboutEvent.StartInstall -> startInstall()
             AboutEvent.CancelInstall -> cancelInstall()
@@ -142,8 +175,9 @@ class AboutViewModel(
 
             setUpdate(
                 when (result) {
+                    // 手动「检查更新 / 发行说明」绝不强制升级：即使元数据标了 forceUpdate，也允许忽略此版本
                     is UpdateCheckResult.HasUpdate ->
-                        AboutUpdateUiState.HasUpdate(result.updateInfo, result.isForceUpdate)
+                        AboutUpdateUiState.HasUpdate(result.updateInfo, isForce = false)
                     is UpdateCheckResult.UpToDate ->
                         AboutUpdateUiState.UpToDate(result.currentVersionName)
                     is UpdateCheckResult.Error ->
@@ -163,8 +197,20 @@ class AboutViewModel(
         }
     }
 
+    fun setAutoCheckUpdateEnabled(enabled: Boolean) {
+        settings?.setAutoCheckUpdateEnabled(enabled)
+        if (!enabled) autoUpdateCheckCoordinator?.onAutoCheckDisabled()
+        _uiState.update {
+            it.copy(
+                autoCheckUpdateEnabled = enabled,
+                autoDetectedUpdate = if (enabled) it.autoDetectedUpdate else null
+            )
+        }
+    }
+
     fun dismissUpdateDialog() {
         setUpdate(AboutUpdateUiState.Idle)
+        autoUpdateCheckCoordinator?.clearAutoUpdateNotice()
     }
 
     /**

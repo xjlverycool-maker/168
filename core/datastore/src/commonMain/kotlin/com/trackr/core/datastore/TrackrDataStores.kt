@@ -116,6 +116,9 @@ object SettingsKeys {
     /** 检查更新也收测试版（beta 通道）；没有 = 关 */
     val BETA_UPDATES = booleanPreferencesKey("beta_updates")
 
+    /** 启动时 / 后台自动检查版本更新并提示；没有 = 开（手动「检查更新 / 发行说明」始终可用，不受此开关影响） */
+    val AUTO_CHECK_UPDATE_ENABLED = booleanPreferencesKey("auto_check_update_enabled")
+
     /** 预测性返回手势（Android 14+ 侧滑实时预览上一级）；没有 = 开 */
     val PREDICTIVE_BACK_GESTURE = booleanPreferencesKey("predictive_back_gesture")
 

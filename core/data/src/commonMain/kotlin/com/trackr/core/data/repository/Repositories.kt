@@ -96,6 +96,9 @@ interface SettingsRepository {
     /** 检查更新时也收测试版（beta 通道），默认关；只有 Android 有应用内更新 */
     val betaUpdates: StateFlow<Boolean>
 
+    /** 启动 / 后台自动检查更新与提示，默认关；开启后才发起自动检查请求，手动「检查更新 / 发行说明」始终可用 */
+    val autoCheckUpdateEnabled: StateFlow<Boolean>
+
     /**
      * 预测性返回手势（Android 14+）：侧滑返回时实时预览上一级界面，默认开。
      * Manifest 的 `android:enableOnBackInvokedCallback="true"` 只负责让系统把手势进度交给应用；
@@ -150,6 +153,7 @@ interface SettingsRepository {
     fun setSortLinesByArrival(enabled: Boolean)
     fun setFavoritesCurrentCityOnly(enabled: Boolean)
     fun setBetaUpdates(enabled: Boolean)
+    fun setAutoCheckUpdateEnabled(enabled: Boolean)
     fun setPredictiveBackGesture(enabled: Boolean)
 }
 

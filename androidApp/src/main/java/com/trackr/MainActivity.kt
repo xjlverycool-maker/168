@@ -13,6 +13,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.lifecycleScope
 import com.trackr.app.TrackrRoot
 import com.trackr.core.data.repository.AmapKeyRepository
+import com.trackr.core.data.repository.AutoUpdateCheckCoordinator
 import com.trackr.core.data.repository.CityRepository
 import com.trackr.core.data.repository.PendingRuleImportHolder
 import com.trackr.core.domain.platform.MapSdkInitializer
@@ -84,6 +85,10 @@ class MainActivity : ComponentActivity() {
                 cityRepository.ensureLoaded()
                 cityRepository.checkCatchUp()
             }.let { }
+        }
+        // 启动 / 前台自动检查版本更新：开关关闭时协调器直接返回 DISABLED，零请求、零弹窗、零角标
+        lifecycleScope.launch(Dispatchers.IO) {
+            runCatching { get<AutoUpdateCheckCoordinator>().checkOnLaunchIfEnabled() }.let { }
         }
     }
 

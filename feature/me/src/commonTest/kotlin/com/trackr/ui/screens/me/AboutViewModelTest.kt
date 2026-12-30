@@ -1,5 +1,7 @@
 package com.trackr.ui.screens.me
 
+import com.trackr.core.data.repository.AutoUpdateCheckCoordinator
+import com.trackr.core.data.repository.AutoUpdateCheckOutcome
 import com.trackr.core.model.AppUpdateInfo
 import com.trackr.core.model.AppUpdateInstallState
 import com.trackr.core.model.UpdateCheckResult
@@ -17,6 +19,7 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -306,6 +309,76 @@ class AboutViewModelTest {
         advanceUntilIdle()
 
         assertEquals(AppUpdateInstallState.Idle, viewModel.uiState.value.install)
+    }
+
+    @Test
+    fun autoCheckUpdateToggle_persistsAndClearsAutoBadge() = runTest(main.dispatcher) {
+        val settings = FakeSettingsRepository().apply { setAutoCheckUpdateEnabled(true) }
+        val updateInfo = AppUpdateInfo(
+            versionCode = 3,
+            versionName = "0.0.3",
+            changelog = "发行说明",
+            downloadUrl = "https://github.com/xjlverycool-maker/168/releases/tag/v1.0.3"
+        )
+        val checker = FakeUpdateChecker(UpdateCheckResult.HasUpdate(updateInfo, isForceUpdate = false))
+        val coordinator = AutoUpdateCheckCoordinator(
+            settings = settings,
+            updateChecker = checker,
+            versionProvider = { 2 to "0.0.2" }
+        )
+        assertEquals(AutoUpdateCheckOutcome.HAS_UPDATE, coordinator.checkOnLaunchIfEnabled())
+
+        val viewModel = AboutViewModel(
+            updateChecker = checker,
+            settings = settings,
+            versionProvider = { 2 to "0.0.2" },
+            autoUpdateCheckCoordinator = coordinator
+        )
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.autoCheckUpdateEnabled)
+        assertEquals("0.0.3", viewModel.uiState.value.autoDetectedUpdate?.versionName)
+
+        viewModel.onEvent(AboutEvent.SetAutoCheckUpdateEnabled(false))
+        advanceUntilIdle()
+        assertFalse(settings.autoCheckUpdateEnabled.value)
+        assertFalse(viewModel.uiState.value.autoCheckUpdateEnabled)
+        assertNull(viewModel.uiState.value.autoDetectedUpdate)
+        assertNull(coordinator.autoUpdateAvailable.value)
+
+        viewModel.onEvent(AboutEvent.SetAutoCheckUpdateEnabled(true))
+        advanceUntilIdle()
+        assertTrue(settings.autoCheckUpdateEnabled.value)
+        assertTrue(viewModel.uiState.value.autoCheckUpdateEnabled)
+    }
+
+    @Test
+    fun manualCheck_worksWhenAutoCheckDisabled_andNeverForcesUpgrade() = runTest(main.dispatcher) {
+        // 默认关闭：手动「检查更新 / 发行说明」仍应可用
+        val settings = FakeSettingsRepository()
+        val updateInfo = AppUpdateInfo(
+            versionCode = 3,
+            versionName = "0.0.3",
+            changelog = "发行说明",
+            downloadUrl = "https://github.com/xjlverycool-maker/168/releases/tag/v1.0.3",
+            forceUpdate = true
+        )
+        val checker = FakeUpdateChecker(UpdateCheckResult.HasUpdate(updateInfo, isForceUpdate = true))
+        val viewModel = AboutViewModel(
+            updateChecker = checker,
+            settings = settings,
+            versionProvider = { 2 to "0.0.2" }
+        )
+
+        val checksBefore = checker.checkCount
+        viewModel.onEvent(AboutEvent.CheckForUpdates)
+        advanceUntilIdle()
+
+        assertEquals(checksBefore + 1, checker.checkCount)
+        val state = viewModel.uiState.value.update
+        assertTrue(state is AboutUpdateUiState.HasUpdate)
+        assertFalse(state.isForce, "手动查看发行说明绝不强制升级")
+        assertEquals("0.0.3", state.updateInfo.versionName)
+        assertFalse(viewModel.uiState.value.autoCheckUpdateEnabled)
     }
 
     /** 已经检查到新版本的 ViewModel */
