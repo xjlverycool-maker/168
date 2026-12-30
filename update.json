@@ -1,12 +1,12 @@
 {
-  "versionCode": 102,
-  "versionName": "1.0.2",
+  "versionCode": 103,
+  "versionName": "1.0.3",
   "minSupportedVersionCode": 1,
-  "changelog": "fix(location): 未同意位置明示告知时重唤起同意弹窗，消除自动定位死锁，版本升至 1.0.2/102",
-  "downloadUrl": "https://github.com/xjlverycool-maker/168/releases/tag/v1.0.2",
+  "changelog": "fix(route): 修复路线规划高德线路编号未对齐导致的 0002 业务错误，版本升至 1.0.3/103",
+  "downloadUrl": "https://github.com/xjlverycool-maker/168/releases/tag/v1.0.3",
   "downloadUrls": {
-    "arm64-v8a": "https://github.com/xjlverycool-maker/168/releases/download/v1.0.2/trackr-1.0.2-arm64-v8a.apk",
-    "armeabi-v7a": "https://github.com/xjlverycool-maker/168/releases/download/v1.0.2/trackr-1.0.2-armeabi-v7a.apk"
+    "arm64-v8a": "https://github.com/xjlverycool-maker/168/releases/download/v1.0.3/trackr-1.0.3-arm64-v8a.apk",
+    "armeabi-v7a": "https://github.com/xjlverycool-maker/168/releases/download/v1.0.3/trackr-1.0.3-armeabi-v7a.apk"
   },
   "publishTime": "2026-12-30",
   "forceUpdate": false
