@@ -1,13 +1,13 @@
 {
-  "versionCode": 100,
-  "versionName": "1.0.0",
+  "versionCode": 101,
+  "versionName": "1.0.1",
   "minSupportedVersionCode": 1,
-  "changelog": "release: 建立自有 Releases APK 与 update-v2 更新源\n- 更新检查器端点切换到 xjlverycool-maker/168 自有更新源\n- 发布流水线合并为单一入口：推 v* tag 自动构建签名 Release APK、创建 Release、再同步 update.json\n- 元数据脚本读取 gradle.properties 集中版本号，并校验 tag 与 APP_VERSION_NAME 一致\n- 自有版本线起点 1.0.0 (versionCode 100)",
-  "downloadUrl": "https://github.com/xjlverycool-maker/168/releases/tag/v1.0.0",
+  "changelog": "feat(route-plan): 四档换乘偏好与无地图空态引导，版本升至 1.0.1/101",
+  "downloadUrl": "https://github.com/xjlverycool-maker/168/releases/tag/v1.0.1",
   "downloadUrls": {
-    "arm64-v8a": "https://github.com/xjlverycool-maker/168/releases/download/v1.0.0/trackr-1.0.0-arm64-v8a.apk",
-    "armeabi-v7a": "https://github.com/xjlverycool-maker/168/releases/download/v1.0.0/trackr-1.0.0-armeabi-v7a.apk"
+    "arm64-v8a": "https://github.com/xjlverycool-maker/168/releases/download/v1.0.1/trackr-1.0.1-arm64-v8a.apk",
+    "armeabi-v7a": "https://github.com/xjlverycool-maker/168/releases/download/v1.0.1/trackr-1.0.1-armeabi-v7a.apk"
   },
-  "publishTime": "2026-12-29",
+  "publishTime": "2026-12-30",
   "forceUpdate": false
 }
