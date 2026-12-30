@@ -40,9 +40,13 @@ proguard/
 captures/
 .navigation/
 
-# Keystore files
+# Keystore / 私钥与证书（与 safe-push-skill 必需规则对齐）
 *.jks
 *.keystore
+*.key
+*.pem
+*.p12
+*.pfx
 
 # External native build folder
 .cxx/
@@ -76,9 +80,15 @@ artifacts/
 # WorkBuddy 本地会话数据与技能镜像
 .workbuddy/
 
-# Python 缓存
+# Python 缓存与本地开发产物（与 safe-push-skill 建议规则对齐）
 __pycache__/
 *.pyc
+node_modules/
+*.log
+*.sqlite3
+.venv/
+venv/
+dist/
 
 # Gradle 本地守护进程 JVM 选择（机器相关）
 gradle/gradle-daemon-jvm.properties

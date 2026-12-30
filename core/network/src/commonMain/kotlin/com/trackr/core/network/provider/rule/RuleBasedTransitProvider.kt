@@ -58,6 +58,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
@@ -76,6 +77,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
 import kotlin.concurrent.Volatile
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
 
@@ -87,6 +89,16 @@ private val FILL_LINES_TTL = 20.seconds
 
 /** 补查缓存最多记多少个站，超过就清空重来 */
 private const val FILL_LINES_CACHE_MAX = 64
+
+/** 上游明确提示可重试的业务错误文案（如「异常信息，请重试」），仅对此类瞬时错误做有限退避 */
+private val RETRYABLE_BUSINESS_MARKERS = listOf("请重试", "稍后重试", "系统繁忙", "服务异常", "网络异常", "超时")
+
+/** 可重试业务错误的退避间隔；总重试次数 = 列表长度 */
+private val BUSINESS_RETRY_DELAYS = listOf(300.milliseconds, 900.milliseconds)
+
+private fun isRetryableBusinessError(message: String?): Boolean =
+    message != null && message.contains("规则数据源返回业务错误") &&
+        RETRYABLE_BUSINESS_MARKERS.any(message::contains)
 
 /** 城市图标等静态图片单次响应上限 1 MB（图标本身只有几十 KB） */
 private const val MAX_ASSET_BYTES = 1024 * 1024
@@ -132,6 +144,16 @@ class RuleBasedTransitProvider(
     /** 已完成预热的规则文档（按对象引用比较，规则更新后引用变化会重新预热） */
     @Volatile
     private var warmedDoc: RuleDocument? = null
+
+    /**
+     * 规则城市目录索引：把调用方传入的标准城市 adcode / 城市名映射到规则自己的 cityId。
+     * 例如路线规划传入 adcode 610100，而车来了规则只认 076；不映射会让线路详情返回 0002「异常信息，请重试」。
+     */
+    @Volatile
+    private var cachedRuleCityIndex: Pair<RuleDocument, Map<String, String>>? = null
+
+    @Volatile
+    private var ruleCityIndexLoading = false
 
     /** 规则声明了会话预热地址、但 HTTP 200 响应体不是合法 JSON（视为会话过期）时内部抛出 */
     private class NonJsonBodyException(val safeTarget: String, message: String, cause: Throwable?) : Exception(message, cause)
@@ -186,7 +208,7 @@ class RuleBasedTransitProvider(
         }
         val req = endpoint.request ?: return emptyList()
         val vars = baseVars(cfg, inspection.document, city = null)
-        val root = executeRuleRequest(cfg, inspection.document, req, vars)
+        val root = executeRuleRequest(cfg, inspection.document, req, vars, allowCityIndexLoad = false)
         val items = RuleJsonPath.selectAll(root, endpoint.itemsPath, RuleValidator.MAX_ITEMS)
         val scope = RuleMapScope.ofRequest(vars)
         return items.mapNotNull { item ->
@@ -336,18 +358,33 @@ class RuleBasedTransitProvider(
         // 接口只能拉全量时，在本地按关键字过滤
         val fields = endpoint.keywordFilter.toSet()
         fun hit(value: String) = value.contains(needle, ignoreCase = true)
+        // 高德路线规划给出的线路名常带「路/线/区间」后缀（如「740路」），而规则数据源的线路名
+        // 可能是纯编号（如「740」）。按字母数字主干比较，避免单向 contains 漏匹配，
+        // 也避免直接用双向 contains 让「740路」误命中「7」「74」等短编号。
+        val needleCore = lineNameCore(needle)
+        fun hitLineName(value: String): Boolean {
+            if (hit(value)) return true
+            val core = lineNameCore(value)
+            if (core.isEmpty() || needleCore.isEmpty()) return false
+            return core == needleCore ||
+                (needleCore.length >= 2 && core.startsWith(needleCore))
+        }
         val filteredLines = lines.filter { summary ->
-            ("name" in fields && hit(summary.name)) ||
-                ("lineNo" in fields && hit(summary.lineNo)) ||
+            ("name" in fields && hitLineName(summary.name)) ||
+                ("lineNo" in fields && hitLineName(summary.lineNo)) ||
                 summary.directions.any { dir ->
-                    ("name" in fields && hit(dir.name)) ||
-                        ("lineNo" in fields && hit(dir.lineNo)) ||
+                    ("name" in fields && hitLineName(dir.name)) ||
+                        ("lineNo" in fields && hitLineName(dir.lineNo)) ||
                         ("startStop" in fields && hit(dir.startStop)) ||
                         ("endStop" in fields && hit(dir.endStop))
                 }
         }
         return TransitSearchResult(keyword = keyword, lines = filteredLines, stops = stops.filter { hit(it.name) })
     }
+
+    /** 线路名主干：只保留 ASCII 字母与数字，用于「740路」↔「740」这类后缀差异的匹配 */
+    private fun lineNameCore(value: String): String =
+        value.filter { it in '0'..'9' || it in 'a'..'z' || it in 'A'..'Z' }.lowercase()
 
     /** 接入隐私拦截层后才收敛坐标；未接入（旧测试 / 兼容路径）保持原始行为 */
     private fun sanitizedOutbound(wgsLat: Double, wgsLng: Double, purpose: LocationPurpose): Pair<Double, Double> =
@@ -1210,18 +1247,35 @@ class RuleBasedTransitProvider(
         cfg: CustomSourceConfig,
         doc: RuleDocument,
         request: RuleRequest,
-        baseRequestVars: Map<String, String?>
+        baseRequestVars: Map<String, String?>,
+        allowCityIndexLoad: Boolean = true
     ): JsonElement {
         val hasWarmup = !doc.defaultRequest?.warmupUrl.isNullOrBlank()
         if (hasWarmup) ensureWarmup(cfg, doc, baseRequestVars)
-        return try {
-            executeRuleRequestOnce(cfg, doc, request, baseRequestVars, allowNonJson = hasWarmup)
-        } catch (e: NonJsonBodyException) {
-            // 会话过期：清掉预热标记后重新预热（其他协程若已重做则复用），再重试一次当前请求
-            warmedDoc = null
-            ensureWarmup(cfg, doc, baseRequestVars)
-            executeRuleRequestOnce(cfg, doc, request, baseRequestVars, allowNonJson = false)
+        if (allowCityIndexLoad) ensureRuleCityIndex(doc)
+        var lastError: IOException? = null
+        repeat(BUSINESS_RETRY_DELAYS.size + 1) { attempt ->
+            try {
+                val result = try {
+                    executeRuleRequestOnce(cfg, doc, request, baseRequestVars, allowNonJson = hasWarmup)
+                } catch (e: NonJsonBodyException) {
+                    // 会话过期：清掉预热标记后重新预热（其他协程若已重做则复用），再重试一次当前请求
+                    warmedDoc = null
+                    ensureWarmup(cfg, doc, baseRequestVars)
+                    executeRuleRequestOnce(cfg, doc, request, baseRequestVars, allowNonJson = false)
+                }
+                lastError = null
+                return result
+            } catch (e: IOException) {
+                if (attempt < BUSINESS_RETRY_DELAYS.size && isRetryableBusinessError(e.message)) {
+                    lastError = e
+                    delay(BUSINESS_RETRY_DELAYS[attempt])
+                    return@repeat
+                }
+                throw e
+            }
         }
+        throw lastError ?: IOException("规则数据源请求失败")
     }
 
     /** 按规则摘要单飞预热会话：已预热直接返回；并发到达时只有一个协程真正发 GET */
@@ -1298,7 +1352,7 @@ class RuleBasedTransitProvider(
         baseRequestVars: Map<String, String?>,
         allowNonJson: Boolean
     ): JsonElement {
-        val vars = withComputedVars(request, baseRequestVars)
+        val vars = withComputedVars(request, resolveRuleCityVars(baseRequestVars, doc))
         val renderedUrl = appendQuery(RuleTemplate.render(request.url, vars).trim(), encodePairs(request.query, vars))
         val parsedUrl = try {
             Url(renderedUrl)
@@ -1500,6 +1554,30 @@ class RuleBasedTransitProvider(
 
     // ---- 变量与坐标系辅助 ----
 
+    /** 懒加载一次规则自己的城市目录，建立 adcode / 城市名 → 规则 cityId 映射 */
+    private suspend fun ensureRuleCityIndex(doc: RuleDocument) {
+        if (cachedRuleCityIndex?.first === doc || ruleCityIndexLoading) return
+        val endpoint = doc.endpoints.cities
+        if (endpoint.static.isEmpty() && endpoint.request == null) return
+        ruleCityIndexLoading = true
+        try {
+            val index = HashMap<String, String>()
+            for (c in getSupportedCities()) {
+                val id = c.cityId.trim()
+                if (id.isEmpty()) continue
+                index.putIfAbsent(id, id)
+                c.cityCode?.trim()?.takeIf { it.isNotEmpty() }?.let { index.putIfAbsent(it, id) }
+                c.cityName.trim().takeIf { it.isNotEmpty() }?.let { index.putIfAbsent(it, id) }
+                c.cityName.trim().removeSuffix("市").takeIf { it.isNotEmpty() }?.let { index.putIfAbsent(it, id) }
+            }
+            cachedRuleCityIndex = doc to index
+        } catch (_: Exception) {
+            // 目录不可用时保持调用方原始 cityId，避免阻断主链路
+        } finally {
+            ruleCityIndexLoading = false
+        }
+    }
+
     private fun baseVars(
         cfg: CustomSourceConfig,
         doc: RuleDocument,
@@ -1513,6 +1591,17 @@ class RuleBasedTransitProvider(
             put("city.adcode", city.cityCode)
             put("city.province", city.province)
         }
+    }
+
+    /** 发请求前把调用方标准 adcode / 城市名归一为规则自己的 cityId */
+    private fun resolveRuleCityVars(vars: Map<String, String?>, doc: RuleDocument): Map<String, String?> {
+        val index = cachedRuleCityIndex?.takeIf { it.first === doc }?.second ?: return vars
+        val raw = vars["city.cityId"] ?: return vars
+        val mapped = index[raw.trim()]
+            ?: vars["city.adcode"]?.trim()?.let(index::get)
+            ?: vars["city.cityName"]?.trim()?.let(index::get)
+            ?: return vars
+        return if (mapped == raw) vars else vars + ("city.cityId" to mapped)
     }
 
     private fun MutableMap<String, String?>.putCoords(

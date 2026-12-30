@@ -49,7 +49,11 @@ class RuleBasedTransitProviderTest {
     )
 
     private fun approvedConfig(ruleJson: String, token: String = ""): CustomSourceConfig {
-        val valid = RuleValidator.inspect(ruleJson) as RuleValidationResult.Valid
+        val inspected = RuleValidator.inspect(ruleJson)
+        if (inspected !is RuleValidationResult.Valid) {
+            throw IllegalArgumentException("invalid rule: ${(inspected as RuleValidationResult.Invalid).errors}")
+        }
+        val valid = inspected
         return CustomSourceConfig(
             mode = CustomSourceMode.LOCAL_RULE,
             token = token,
@@ -637,5 +641,192 @@ class RuleBasedTransitProviderTest {
         val (detail, overlapped) = fetchTwoRequestLine(extract = true)
         assertFalse(overlapped)
         assertEquals(listOf("v1"), detail.buses.map { it.busId })
+    }
+
+    private fun retryRuleJson() = """
+        {
+          "schemaVersion": 1,
+          "name": "重试测试规则",
+          "baseUrl": "https://retry.example.org",
+          "defaultRequest": {
+            "successCheck": { "path": "$.jsonr.status", "equals": "00", "messagePath": "$.jsonr.errmsg" }
+          },
+          "endpoints": {
+            "cities": { "static": ["310100"] },
+            "search": {
+              "request": { "url": "{{baseUrl}}/search" },
+              "lines": { "itemsPath": "$.lines[*]", "lineId": "$.id", "name": "$.name" }
+            },
+            "stop": {
+              "request": { "url": "{{baseUrl}}/stop" },
+              "stops": { "itemsPath": "$", "name": "$.name" }
+            },
+            "line": {
+              "request": { "url": "{{baseUrl}}/line?id={{lineId|url}}" },
+              "line": {
+                "lineId": "$.jsonr.data.lineId",
+                "name": "$.jsonr.data.name",
+                "startStop": "$.jsonr.data.startSn",
+                "endStop": "$.jsonr.data.endSn"
+              },
+              "stops": { "itemsPath": "$.jsonr.data.stops[*]", "name": "$.name" },
+              "buses": { "itemsPath": "$.jsonr.data.buses[*]", "busId": "$.id", "order": "$.order" }
+            }
+          }
+        }
+    """.trimIndent()
+
+    @Test
+    fun `上游提示请重试的业务错误自动退避并重发`() = runTest {
+        var calls = 0
+        val client = ruleHttpClient { _ ->
+            calls++
+            if (calls == 1) {
+                MockReply("""{"jsonr":{"status":"-1","errmsg":"异常信息，请重试"}}""")
+            } else {
+                MockReply("""{"jsonr":{"status":"00","data":{"lineId":"L1","name":"740路","startSn":"A","endSn":"B","stops":[{"name":"A"}],"buses":[]}}}""")
+            }
+        }
+        val provider = RuleBasedTransitProvider(client) { approvedConfig(retryRuleJson()) }
+        val detail = provider.getLineDetail(shanghai, LineDetailRequest("L1"))
+        assertEquals(2, calls)
+        assertEquals("740路", detail.line.name)
+    }
+
+    @Test
+    fun `确定性业务错误不重试`() = runTest {
+        var calls = 0
+        val client = ruleHttpClient { _ ->
+            calls++
+            MockReply("""{"jsonr":{"status":"100016","errmsg":"参数错误"}}""")
+        }
+        val provider = RuleBasedTransitProvider(client) { approvedConfig(retryRuleJson()) }
+        val error = assertFailsWith<IOException> {
+            provider.getLineDetail(shanghai, LineDetailRequest("L1"))
+        }
+        assertEquals(1, calls)
+        assertTrue(error.message.orEmpty().contains("参数错误"))
+    }
+
+    @Test
+    fun `路线规划传入标准adcode时映射为规则城市编号`() = runTest {
+        val ruleJson = """
+            {
+              "schemaVersion": 1,
+              "name": "城市编号映射测试规则",
+              "baseUrl": "https://citymap.example.org",
+              "defaultRequest": {
+                "successCheck": { "path": "$.jsonr.status", "equals": "00", "messagePath": "$.jsonr.errmsg" }
+              },
+              "endpoints": {
+                "cities": {
+                  "request": { "url": "{{baseUrl}}/cities" },
+                  "itemsPath": "$.jsonr.data.cities[*]",
+                  "cityId": "$.cityId",
+                  "cityName": "$.cityName",
+                  "pinyin": "$.pinyin",
+                  "province": "$.cityProvince"
+                },
+                "search": {
+                  "request": { "url": "{{baseUrl}}/search" },
+                  "lines": { "itemsPath": "$.lines[*]", "lineId": "$.id", "name": "$.name" }
+                },
+                "stop": {
+                  "request": { "url": "{{baseUrl}}/stop" },
+                  "stops": { "itemsPath": "$", "name": "$.name" }
+                },
+                "line": {
+                  "request": { "url": "{{baseUrl}}/line?city={{city.cityId}}&id={{lineId|url}}" },
+                  "line": {
+                    "lineId": "$.jsonr.data.lineId",
+                    "name": "$.jsonr.data.name",
+                    "startStop": "$.jsonr.data.startSn",
+                    "endStop": "$.jsonr.data.endSn"
+                  },
+                  "stops": { "itemsPath": "$.jsonr.data.stops[*]", "name": "$.name" },
+                  "buses": { "itemsPath": "$.jsonr.data.buses[*]", "busId": "$.id", "order": "$.order" }
+                }
+              }
+            }
+        """.trimIndent()
+        var sentCity: String? = null
+        val client = ruleHttpClient { req ->
+            when (req.encodedPath) {
+                "/cities" -> MockReply(
+                    """{"jsonr":{"status":"00","data":{"cities":[{"cityId":"076","cityName":"西安","pinyin":"XiAn","cityProvince":"陕西"}]}}}"""
+                )
+                "/line" -> {
+                    sentCity = req.queryParameter("city")
+                    MockReply("""{"jsonr":{"status":"00","data":{"lineId":"L1","name":"740路","startSn":"A","endSn":"B","stops":[{"name":"A"}],"buses":[]}}}""")
+                }
+                else -> MockReply("{}", 404)
+            }
+        }
+        val provider = RuleBasedTransitProvider(client) { approvedConfig(ruleJson) }
+        val catalog = provider.getSupportedCities()
+        assertEquals("076", catalog.single().cityId)
+        assertEquals("610100", catalog.single().cityCode)
+        val xianAdcode = TransitCity(cityId = "610100", cityName = "西安", cityCode = "610100")
+        val detail = provider.getLineDetail(xianAdcode, LineDetailRequest("L1"))
+        assertEquals("076", sentCity)
+        assertEquals("740路", detail.line.name)
+    }
+
+    @Test
+    fun `路线规划线路名带路后缀时仍能匹配数据源纯编号线路`() = runTest {
+        val ruleJson = """
+            {
+              "schemaVersion": 1,
+              "name": "线路名后缀匹配测试规则",
+              "baseUrl": "https://linename.example.org",
+              "defaultRequest": {
+                "successCheck": { "path": "$.jsonr.status", "equals": "00", "messagePath": "$.jsonr.errmsg" }
+              },
+              "endpoints": {
+                "cities": { "static": ["076"] },
+                "search": {
+                  "request": { "url": "{{baseUrl}}/cityLineList?city={{city.cityId}}" },
+                  "keywordFilter": ["name", "lineNo", "startStop", "endStop"],
+                  "lines": {
+                    "mode": "flat",
+                    "itemsPath": "$.jsonr.data.allLines.all[*]",
+                    "lineId": "$.lineId",
+                    "name": "$.lineName",
+                    "lineNo": "$.lineName",
+                    "startStop": "$.startStopName",
+                    "endStop": "$.endStopName"
+                  }
+                },
+                "stop": { "request": { "url": "{{baseUrl}}/stop" }, "stops": { "itemsPath": "$", "name": "$.name" } },
+                "line": {
+                  "request": { "url": "{{baseUrl}}/line?id={{lineId}}" },
+                  "line": { "lineId": "$.lineId", "name": "$.name", "startStop": "$.startSn", "endStop": "$.endSn" },
+                  "stops": { "itemsPath": "$.stops[*]", "name": "$.name" },
+                  "buses": { "itemsPath": "$.buses[*]", "busId": "$.id", "order": "$.order" }
+                }
+              }
+            }
+        """.trimIndent()
+        val catalogJson = """
+            {"jsonr":{"status":"00","data":{"allLines":{"all":[
+              {"lineId":"L740","lineName":"740","startStopName":"樊家十字","endStopName":"太乙小学"},
+              {"lineId":"L7","lineName":"7","startStopName":"A","endStopName":"B"},
+              {"lineId":"L74","lineName":"74","startStopName":"C","endStopName":"D"},
+              {"lineId":"L901","lineName":"901区间","startStopName":"E","endStopName":"F"}
+            ]}}}}
+        """.trimIndent()
+        val client = ruleHttpClient { _ -> MockReply(catalogJson) }
+        val provider = RuleBasedTransitProvider(client) { approvedConfig(ruleJson) }
+        val city = TransitCity(cityId = "076", cityName = "西安", cityCode = "610100")
+
+        // 高德路线规划给出「740路」，数据源线路名是纯编号「740」
+        val byRoadSuffix = provider.search(city, "740路")
+        assertEquals(listOf("740"), byRoadSuffix.lines.map { it.name })
+
+        // 区间/纯编号同样可命中，且不误命中短编号
+        assertEquals(listOf("901区间"), provider.search(city, "901").lines.map { it.name })
+        assertEquals(listOf("7"), provider.search(city, "7路").lines.map { it.name })
+        // 站名关键字仍走原有子串匹配
+        assertEquals(listOf("740"), provider.search(city, "樊家十字").lines.map { it.name })
     }
 }
