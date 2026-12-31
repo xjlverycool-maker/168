@@ -37,6 +37,8 @@ data class RoutePlanUiState(
     val showDeparturePicker: Boolean = false,
     /** 算路偏好：时间短 / 少步行 / 少换乘 / 不坐地铁 */
     val strategy: RoutePlanStrategy = RoutePlanStrategy.FASTEST,
+    /** 实时请求得到的地铁线路识别色表（线路名 → "R,G,B"），拿到方案后按线路查询 */
+    val metroLineColors: Map<String, String> = emptyMap(),
     /** 正在追踪的路线（`RouteDetailViewModel` 给的，由 Route 填进来） */
     val trackingSession: GroupTrackingSessionState? = null
 ) {

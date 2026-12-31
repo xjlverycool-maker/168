@@ -19,6 +19,7 @@ import com.trackr.feature.favorites.favoritesModule
 import com.trackr.feature.line.lineModule
 import com.trackr.feature.me.meModule
 import com.trackr.feature.metro.metroModule
+import com.trackr.feature.metro.MetroSegmentViewModel
 import com.trackr.feature.metro.MetroViewModel
 import com.trackr.feature.route.routeAndroidModule
 import com.trackr.feature.route.routeModule
@@ -84,7 +85,9 @@ class KoinGraphVerifyTest {
         SavedStateHandle::class,
         // LocationSanitizer 的状态流参数在模块 lambda 里现取 LocationPrivacyRepository.state，
         // 不是独立的 Koin 定义（verify 会把构造参数里的 StateFlow 当成缺绑定）
-        StateFlow::class
+        StateFlow::class,
+        // 地铁段详情页的导航键由 koinViewModel { parametersOf(key) } 传入，不是 Koin 定义
+        ScreenKey.MetroSegment::class
     )
 
     @OptIn(org.koin.core.annotation.KoinExperimentalAPI::class)
@@ -187,6 +190,15 @@ class KoinGraphVerifyTest {
         WeatherViewModel::class -> parametersOf(WeatherArgs())
         // 地铁城市目录点进来带 citycode 的限定 ViewModel；无参的默认 MetroViewModel 忽略该参数
         MetroViewModel::class -> parametersOf("021")
+        MetroSegmentViewModel::class -> parametersOf(
+            ScreenKey.MetroSegment(
+                cityId = "6101",
+                lineName = "2号线",
+                boardStopName = "韦曲南",
+                alightStopName = "钟楼",
+                viaStopNames = listOf("韦曲南", "钟楼")
+            )
+        )
         else -> emptyParametersHolder()
     }
 

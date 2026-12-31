@@ -40,6 +40,7 @@ import com.trackr.core.model.TrackingSessionState
 import com.trackr.core.model.TransitCity
 import com.trackr.core.model.TransitGroup
 import com.trackr.core.model.TransitLeg
+import com.trackr.core.model.TransitViaStop
 import com.trackr.core.testing.FakeAmapRouteGateway
 import com.trackr.core.testing.FakeAppSigningInfo
 import com.trackr.core.testing.FakeRealtimeRepository
@@ -256,6 +257,52 @@ class RoutePlanScreenTest {
         }
         composeTestRule.waitForIdle()
         assertTrue(events.none { it == RoutePlanEvent.DismissTips })
+    }
+
+    @Test
+    fun schemePanel_expandShowsConcreteStopsAndLineInfo() {
+        val leg = TransitLeg(
+            legIndex = 0,
+            fromStopName = "丈八四路 地铁站",
+            toStopName = "省体育馆 地铁站",
+            candidateLines = listOf(
+                CandidateLine(
+                    cityId = "610100",
+                    lineId = "610100020622",
+                    lineName = "6号线",
+                    isMetro = true,
+                    lineColor = "118,122,194",
+                    rideDurationSeconds = 420
+                )
+            ),
+            walkingDistanceMeters = 0,
+            viaStops = listOf(
+                TransitViaStop("丈八四路 地铁站"),
+                TransitViaStop("丈八一路"),
+                TransitViaStop("省体育馆 地铁站")
+            )
+        )
+        val detailed = AmapTransitSchemeResult(
+            title = "详细方案",
+            durationMinutes = 12,
+            walkingMeters = 0,
+            costYuan = "3.0",
+            transferCount = 0,
+            group = TransitGroup(id = "detailed", name = "detailed", legs = listOf(leg))
+        )
+        setScreen(RoutePlanUiState(schemeTabs = listOf(SchemeTabUi("唯一方案", detailed))))
+
+        composeTestRule.onNodeWithTag("scheme_steps").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("scheme_expand_0").tap()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("scheme_steps").assertExists()
+        composeTestRule.onNodeWithTag("scheme_stop_list_0").assertExists()
+        composeTestRule.onNodeWithText("丈八一路").assertExists()
+        composeTestRule.onNodeWithText("丈八四路 地铁站 → 省体育馆 地铁站 · 共 2 站 · 约 7 分钟").assertExists()
+
+        composeTestRule.onNodeWithTag("scheme_expand_0").tap()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("scheme_steps").assertDoesNotExist()
     }
 
     @Test

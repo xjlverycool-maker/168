@@ -5,7 +5,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** 掌上公交地铁页城市码/站点提示补全逻辑（mybus.subway.js 逆向）的纯函数测试。 */
+/** 地铁页城市码/站点提示补全逻辑的纯函数测试。 */
 class MetroModelsTest {
 
     private val beijing = MetroCity(

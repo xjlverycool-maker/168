@@ -15,6 +15,7 @@ import com.trackr.core.model.MetroNetwork
 import com.trackr.core.model.MetroPoint
 import com.trackr.core.model.MetroStation
 import com.trackr.core.model.MetroStop
+import com.trackr.core.model.NearbyStop
 import com.trackr.core.model.TransitCity
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -95,4 +96,34 @@ class FakeMetroCityRepository(
     override suspend fun useSnapshot(versionId: String): Result<CityDataVersionInfo> = Result.success(CityDataVersionInfo())
     override suspend fun useBaseline(): Result<CityDataVersionInfo> = Result.success(CityDataVersionInfo())
     override suspend fun readSnapshotContent(versionId: String): String? = null
+}
+
+/** 仅模拟规则实时端点返回的地铁线路色表，用于验证客户端不保存色值常量。 */
+class FakeLineColorProvider(
+    var colors: Map<String, String> = emptyMap(),
+    var fail: Boolean = false
+) : com.trackr.core.network.provider.BaseTransitProvider() {
+    override val sourceType: com.trackr.core.model.DataSourceType = com.trackr.core.model.DataSourceType.CUSTOM
+    override fun ownsId(id: String): Boolean = false
+    override suspend fun loadSupportedCities(): List<TransitCity> = emptyList()
+    override suspend fun resolveCityByLocation(wgsLat: Double, wgsLng: Double): String? = null
+    override suspend fun search(
+        city: TransitCity, keyword: String, userLat: Double?, userLng: Double?
+    ): com.trackr.core.model.TransitSearchResult = com.trackr.core.model.TransitSearchResult(keyword = keyword)
+    override suspend fun getNearbyStops(
+        city: TransitCity, wgsLat: Double, wgsLng: Double, limit: Int
+    ): List<NearbyStop> = emptyList()
+    override suspend fun getStopDetail(
+        city: TransitCity, request: com.trackr.core.network.provider.model.StopDetailRequest
+    ): List<NearbyStop> = emptyList()
+    override suspend fun getLineDetail(
+        city: TransitCity, request: com.trackr.core.network.provider.model.LineDetailRequest
+    ): com.trackr.core.model.BusLineDetail = throw IllegalStateException("not used")
+    override suspend fun getTimetable(
+        city: TransitCity, line: com.trackr.core.model.BusLineDirection, atTimeHHMM: String?
+    ): com.trackr.core.model.LineTimetable = throw IllegalStateException("not used")
+    override suspend fun getMetroLineColors(city: TransitCity): Map<String, String> {
+        if (fail) throw IllegalStateException("offline")
+        return colors
+    }
 }

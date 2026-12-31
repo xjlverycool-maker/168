@@ -83,7 +83,7 @@
     <string name="bus_notice_change_modified">调整</string>
     <string name="bus_notice_change_renamed">更名</string>
     <string name="bus_notice_change_moved">迁移</string>
-    <!-- 公告分享：对齐车来了官方分享弹窗（分享到朋友圈 / 微信 / QQ / QQ空间 / 取消，另加二维码与系统分享） -->
+    <!-- 公告分享：对齐公交资讯分享弹窗（分享到朋友圈 / 微信 / QQ / QQ空间 / 取消，另加二维码与系统分享） -->
     <string name="bus_notice_detail_share">分享公告</string>
     <string name="bus_notice_share_title">分享公交公告</string>
     <string name="bus_notice_share_moments">朋友圈</string>

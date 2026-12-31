@@ -42,6 +42,26 @@ sealed interface ScreenKey : NavKey {
         val alightStopName: String = ""
     ) : ScreenKey
 
+    /**
+     * 地铁段专属详情页：数据全部来自算路明文 `buslines[]`（线路名、识别色、首末站、首末班、
+     * 本次乘车区间逐站），不借用公交实时详情页面，也不向公交实时接口发请求。
+     */
+    @Serializable
+    data class MetroSegment(
+        val cityId: String,
+        val lineName: String,
+        val boardStopName: String = "",
+        val alightStopName: String = "",
+        val viaStopNames: List<String> = emptyList(),
+        val lineColor: String = "",
+        val startStation: String = "",
+        val endStation: String = "",
+        val firstTime: String = "",
+        val lastTime: String = "",
+        val rideDurationSeconds: Int = 0,
+        val rideDistanceMeters: Int = 0
+    ) : ScreenKey
+
     @Serializable
     data class StopDetail(
         val cityId: String,

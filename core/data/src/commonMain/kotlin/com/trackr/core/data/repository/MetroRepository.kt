@@ -11,7 +11,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-/** 地铁线网仓库：高德地铁城市目录 + 各城市的线网站点数据（掌上公交地铁页协议只作城市码与站点提示补充）。 */
+/** 地铁线网仓库：高德地铁城市目录 + 各城市的线网站点数据（地铁页补充接口只作城市码与站点提示补充）。 */
 interface MetroRepository {
     suspend fun getCities(forceRefresh: Boolean = false): Result<List<MetroCity>>
     suspend fun getNetwork(city: MetroCity, forceRefresh: Boolean = false): Result<MetroNetwork>
@@ -19,7 +19,7 @@ interface MetroRepository {
 
 /**
  * 高德地铁线网仓库。
- * - 城市目录：高德 `citylist.json`，再叠加掌上公交 `MetroCitys.json` 的 `citycode`（旧城市码入口兼容）。
+ * - 城市目录：高德 `citylist.json`，再叠加地铁页城市表 `MetroCitys.json` 的 `citycode`（旧城市码入口兼容）。
  * - 城市线网：高德 `{adcode}_drw_{spell}.json`，有 `legacyCityCode` 时并发拉 `GetStationServlet` 站点提示并覆盖真实坐标。
  * - 城市目录与每城线网只在内存缓存；提示接口失败（或城市没有 citycode）只少提示，不阻断线网加载。
  */

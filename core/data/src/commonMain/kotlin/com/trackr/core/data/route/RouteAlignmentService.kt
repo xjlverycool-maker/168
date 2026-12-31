@@ -13,6 +13,7 @@ import com.trackr.core.model.EngineMode
 import com.trackr.core.model.TransitCity
 import com.trackr.core.model.TransitGroup
 import com.trackr.core.model.TransitLeg
+import com.trackr.core.model.isMetroLineName
 import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
 import kotlinx.coroutines.CoroutineDispatcher
@@ -106,6 +107,8 @@ class RouteAlignmentService(
                     val fromCore = RouteProjectionMath.coreStopName(leg.fromStopName)
                     val toCore = RouteProjectionMath.coreStopName(leg.toStopName)
                     for (candidate in leg.candidateLines) {
+                        // 地铁段不在 H5 公交实时源里：跳过对齐，避免把高德数字 ID 当实时 lineId 用
+                        if (candidate.isMetro || isMetroLineName(candidate.lineName)) continue
                         val key = memoKey(candidate.lineName, fromCore, toCore)
                         if (!memo.containsKey(key)) {
                             val lineName = candidate.lineName
@@ -141,44 +144,48 @@ class RouteAlignmentService(
         lineName: String,
         fromCore: String,
         toCore: String
-    ): SchemeLineMatch? = runCatching {
-        val searchRes = coord.search(city, lineName, EngineMode.CUSTOM)
-        val matchedDirs = searchRes.lines.flatMap { it.directions }.filter { dir ->
-            dir.name.contains(lineName) || lineName.contains(dir.name)
-        }
-        var fallback: SchemeLineMatch? = null
-        for (dir in matchedDirs) {
-            // 线路详情只走 realtime 一条路径，失败不再对同一上游重复请求
-            val detail = realtime.getLineDetail(
-                city = city,
-                lineId = dir.lineId,
-                source = dir.source,
-                lineNameHint = dir.name,
-                directionHint = dir.direction
-            ).getOrNull()
-            if (detail != null) {
-                val fromStop = detail.stops.find {
-                    it.name.contains(fromCore) || fromCore.contains(RouteProjectionMath.coreStopName(it.name))
+    ): SchemeLineMatch? {
+        if (isMetroLineName(lineName)) return null
+        return runCatching {
+            val searchRes = coord.search(city, lineName, EngineMode.CUSTOM)
+            val matchedDirs = searchRes.lines.flatMap { it.directions }.filter { dir ->
+                dir.name.contains(lineName) || lineName.contains(dir.name)
+            }
+            var fallback: SchemeLineMatch? = null
+            for (dir in matchedDirs) {
+                // 线路详情只走 realtime 一条路径，失败不再对同一上游重复请求
+                val detail = realtime.getLineDetail(
+                    city = city,
+                    lineId = dir.lineId,
+                    source = dir.source,
+                    lineNameHint = dir.name,
+                    directionHint = dir.direction
+                ).getOrNull()
+                if (detail != null) {
+                    val fromStop = detail.stops.find {
+                        it.name.contains(fromCore) || fromCore.contains(RouteProjectionMath.coreStopName(it.name))
+                    }
+                    val toStop = detail.stops.find {
+                        it.name.contains(toCore) || toCore.contains(RouteProjectionMath.coreStopName(it.name))
+                    }
+                    if (fromStop != null && toStop != null && fromStop.order < toStop.order) {
+                        return@runCatching SchemeLineMatch(dir, fromStop, toStop)
+                    }
                 }
-                val toStop = detail.stops.find {
-                    it.name.contains(toCore) || toCore.contains(RouteProjectionMath.coreStopName(it.name))
-                }
-                if (fromStop != null && toStop != null && fromStop.order < toStop.order) {
-                    return@runCatching SchemeLineMatch(dir, fromStop, toStop)
+                if (fallback == null) {
+                    fallback = SchemeLineMatch(dir, null, null)
                 }
             }
-            if (fallback == null) {
-                fallback = SchemeLineMatch(dir, null, null)
-            }
-        }
-        fallback
-    }.getOrNull()
+            fallback
+        }.getOrNull()
+    }
 
     private fun applySchemeLineMatch(
         candidate: CandidateLine,
         match: SchemeLineMatch,
         city: TransitCity
     ): CandidateLine {
+        if (candidate.isMetro || isMetroLineName(candidate.lineName)) return candidate
         val dir = match.direction
         val fromStop = match.fromStop
         val toStop = match.toStop
@@ -217,6 +224,8 @@ class RouteAlignmentService(
         toStopName: String,
         preferredDirection: Int? = null
     ): CandidateLine? {
+        // 地铁段不属于 H5 公交实时源，禁止把高德数字合成 ID 当成实时 lineId 对齐
+        if (isMetroLineName(lineName)) return null
         val fromCore = RouteProjectionMath.coreStopName(fromStopName)
         val toCore = RouteProjectionMath.coreStopName(toStopName)
 

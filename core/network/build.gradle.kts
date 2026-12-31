@@ -14,7 +14,7 @@ kotlin {
             api(libs.ktor.client.core)
             implementation(libs.kotlinx.serialization.json)
             implementation(libs.atomicfu)
-            // 车来了公告页 HTML 解析（NoticeArticleParser）；纯 Kotlin，三端共用
+            // 公交公告页 HTML 解析（NoticeArticleParser）；纯 Kotlin，三端共用
             implementation(libs.ksoup)
         }
         androidMain.dependencies {

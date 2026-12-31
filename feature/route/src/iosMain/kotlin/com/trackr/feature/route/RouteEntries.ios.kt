@@ -35,7 +35,7 @@ actual fun EntryProviderScope<NavKey>.routeEntries(navigator: TrackrNavigator) {
             onNavigateToLineDetail = { line, _ ->
                 // 只在 RESUMED 时跳，防连点重复入栈（同 dropUnlessResumed）
                 if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-                    navigator.open(line.toLineDetailKey())
+                    navigator.open(line.toRouteLineKey())
                 }
             },
             onCreateCustomRoute = dropUnlessResumed {

@@ -3,6 +3,9 @@ package com.trackr.ui.screens.routeplan
 import com.trackr.core.model.AmapTransitSchemeResult
 import com.trackr.core.model.GroupTrackingSessionState
 import com.trackr.core.model.LegPhase
+import com.trackr.core.model.isMetroLineName
+import com.trackr.core.model.isValidMetroRgb
+import com.trackr.core.model.normalizeMetroLineName
 import com.trackr.ui.screens.favoritesgroup.components.etaMinutesOf
 import com.trackr.ui.screens.favoritesgroup.components.reliableRideStops
 import com.trackr.ui.screens.favoritesgroup.components.trackingPhaseLabel
@@ -147,6 +150,71 @@ internal fun trackingPhaseOf(session: GroupTrackingSessionState): LegPhase =
     session.trackingSessionState
         ?.takeIf { it.legPhase != LegPhase.SINGLE && it.currentLegIndex == session.activeLegIndex }
         ?.legPhase ?: LegPhase.WAITING_BOARD
+
+/** 方案展开后的步骤类型：步行 / 乘车 / 末段步行 */
+internal enum class SchemeStepKind { WALK, RIDE, FINAL_WALK }
+
+/** 方案展开后的一步：线路信息与经过站点直接来自算路明文 */
+internal data class SchemeStep(
+    val kind: SchemeStepKind,
+    val title: String,
+    val subtitle: String = "",
+    val stops: List<String> = emptyList(),
+    val isMetro: Boolean = false,
+    val legIndex: Int = -1,
+    val lineColorRgb: String = ""
+)
+
+/**
+ * 把一个方案拆成可展开查看的「步行 → 乘车（含逐站） → … → 末段步行」步骤。
+ * 途经站优先取算路明文 `via_stops`，缺失时用上/下车站兜底，保证每程都能看到完整区间。
+ */
+internal fun schemeSteps(
+    scheme: AmapTransitSchemeResult,
+    metroLineColors: Map<String, String> = emptyMap()
+): List<SchemeStep> = buildList {
+    val legs = scheme.group.legs
+    legs.forEachIndexed { index, leg ->
+        val walk = leg.walkingDistanceMeters.coerceAtLeast(0)
+        if (walk > 0) {
+            add(
+                SchemeStep(
+                    kind = SchemeStepKind.WALK,
+                    title = "步行 $walk 米",
+                    subtitle = "到 ${leg.fromStopName}",
+                    legIndex = index
+                )
+            )
+        }
+        val line = leg.primaryLine
+        val stops = leg.viaStops.map { it.name.trim() }.filter { it.isNotEmpty() }.ifEmpty {
+            listOf(leg.fromStopName, leg.toStopName).filter { it.isNotEmpty() }.distinct()
+        }
+        val rideMinutes = line?.rideDurationSeconds?.takeIf { it > 0 }?.let { (it + 59) / 60 }
+        val detail = buildList {
+            add("${leg.fromStopName} → ${leg.toStopName}")
+            add("共 ${(stops.size - 1).coerceAtLeast(0)} 站")
+            if (rideMinutes != null) add("约 $rideMinutes 分钟")
+        }.joinToString(" · ")
+        add(
+            SchemeStep(
+                kind = SchemeStepKind.RIDE,
+                title = line?.lineName.orEmpty(),
+                subtitle = detail,
+                stops = stops,
+                isMetro = line?.isMetro == true || (line != null && isMetroLineName(line.lineName)),
+                legIndex = index,
+                lineColorRgb = if (line == null) "" else
+                    metroLineColors[normalizeMetroLineName(line.lineName)]
+                        ?: line.lineColor.takeIf { isValidMetroRgb(it) }.orEmpty()
+            )
+        )
+    }
+    val finalWalk = (scheme.walkingMeters - legs.sumOf { it.walkingDistanceMeters.coerceAtLeast(0) }).coerceAtLeast(0)
+    if (finalWalk > 0) {
+        add(SchemeStep(kind = SchemeStepKind.FINAL_WALK, title = "步行 $finalWalk 米", subtitle = "到目的地"))
+    }
+}
 
 /**
  * 规划页追踪状态条文字：

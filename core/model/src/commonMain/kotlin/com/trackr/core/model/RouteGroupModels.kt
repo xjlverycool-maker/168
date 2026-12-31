@@ -80,6 +80,22 @@ data class FavoriteGroup(
 }
 
 /**
+ * 算路结果中的地铁线路判定。
+ *
+ * 高德公交算路把地铁段也放在 `bus.buslines[]` 里，`id` 是纯数字合成 ID（如 `610100020622`），
+ * 规则数据源的 H5 公交详情接口不接受这类 ID（返回 `status=0002`）；
+ * 地铁线路由独立地铁线网承载，不能送进公交实时详情链路。
+ *
+ * 判定以线路名为准：含「地铁」或为纯数字 + 「号线」（如「6号线」「15号线」）。
+ */
+fun isMetroLineName(lineName: String): Boolean {
+    val core = lineName.trim()
+    return core.contains("地铁") || METRO_LINE_NAME_REGEX.matches(core)
+}
+
+private val METRO_LINE_NAME_REGEX = Regex("""^\d+号(线)?$""")
+
+/**
  * 单段行程中可乘坐的候选公交/地铁线路
  */
 @Serializable
@@ -94,7 +110,24 @@ data class CandidateLine(
     val toStopOrder: Int = 1,
     val startStopName: String = "",
     val endStopName: String = "",
-    val cityCode: String? = null
+    val cityCode: String? = null,
+    /** 地铁段（由算路 `lineType`/`type` 或线路名识别）；不参与 H5 公交实时详情对齐 */
+    val isMetro: Boolean = false,
+    /** 算路明文给的真实公交线路标识（地铁段为空） */
+    val realLineId: String = "",
+    /** 算路明文给的线路识别色（"R,G,B"） */
+    val lineColor: String = "",
+    /** 线路全程首站 / 末站（与本次乘车的上/下车站不同） */
+    val startStation: String = "",
+    val endStation: String = "",
+    /** 线路首班 / 末班（"HHmm"） */
+    val firstTime: String = "",
+    val lastTime: String = "",
+    /** 本段乘车时长（秒）与里程（米） */
+    val rideDurationSeconds: Int = 0,
+    val rideDistanceMeters: Int = 0,
+    /** 本段经过站点（含上/下车站），直接来自算路明文 `via_stops` */
+    val viaStops: List<TransitViaStop> = emptyList()
 )
 
 /**
@@ -123,11 +156,20 @@ data class GeoPoint(
     val lng: Double
 )
 
+/** 算路结果中某一段的途经站点（GCJ-02 坐标，高德 `via_stops`）。 */
+@Serializable
+data class TransitViaStop(
+    val name: String,
+    val lng: Double = 0.0,
+    val lat: Double = 0.0
+)
+
 /**
  * 串联行程中的单程段（例如：第一程、换乘第二程）
  *
  * @param ridePath 主线路（第一条候选线路）的实际乘车行驶轨迹点序列（GCJ-02）
  * @param walkPathBefore 上车前（上一段下车点/起点 POI -> 本段上车站）的步行轨迹点序列（GCJ-02）
+ * @param viaStops 本段经过的全部站点（含上车与下车），算路未返回途经站时至少保留起终点
  */
 @Serializable
 data class TransitLeg(
@@ -143,7 +185,8 @@ data class TransitLeg(
     val candidateLines: List<CandidateLine> = emptyList(),
     val walkingDistanceMeters: Int = 0,
     val ridePath: List<GeoPoint> = emptyList(),
-    val walkPathBefore: List<GeoPoint> = emptyList()
+    val walkPathBefore: List<GeoPoint> = emptyList(),
+    val viaStops: List<TransitViaStop> = emptyList()
 ) {
     val primaryLine: CandidateLine?
         get() = candidateLines.firstOrNull()

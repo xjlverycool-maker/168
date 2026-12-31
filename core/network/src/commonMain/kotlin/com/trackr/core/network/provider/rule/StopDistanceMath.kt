@@ -10,14 +10,14 @@ import kotlin.math.sqrt
 /**
  * 真实站距口径与车辆段内进度推算（纯函数，不读网络、不依赖具体数据源字段名）。
  *
- * 车来了 `lines[].line.stopDistances` 实测口径（13 份 HAR 全量解包、2685 帧验证）：
+ * 规则数据源 `lines[].line.stopDistances` 实测口径（13 份 HAR 全量解包、2685 帧验证）：
  * - 数组长度 = 站点数，`stopDistances[0] = 0.0` 为首站占位，`stopDistances[i]`（i ≥ 1）
  *   是第 i 站 → 第 i+1 站的距离（米）；
  * - `buses[].distanceToTgt` 是车辆到 `targetOrder` 站的距离：当 `order == targetOrder` 时
  *   即到下一站的剩余距离；当 `order < targetOrder` 时等于
  *   `Σ stopDistances[order .. targetOrder-1] + 当前段剩余`。
  *
- * 掌上公交 `dislist` 一类长度 = 站点数 - 1 的纯站间数组，由 [normalize] 前置 0.0 对齐。
+ * 规则数据源 `dislist` 一类长度 = 站点数 - 1 的纯站间数组，由 [normalize] 前置 0.0 对齐。
  */
 internal object StopDistanceMath {
 

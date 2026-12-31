@@ -8,6 +8,8 @@ import com.trackr.core.model.GeoPoint
 import com.trackr.core.model.GroupCategory
 import com.trackr.core.model.TransitGroup
 import com.trackr.core.model.TransitLeg
+import com.trackr.core.model.TransitViaStop
+import com.trackr.core.model.isMetroLineName
 import com.trackr.core.network.json.JSONArray
 import com.trackr.core.network.json.JSONObject
 import com.trackr.core.network.remote.common.BaseTransitApiClient
@@ -246,7 +248,10 @@ class AmapTransitApiClient(
     }
 
     /**
-     * 将高德规划返回的多个方案（transits）转换为应用内统一的 [AmapTransitSchemeResult]
+     * 将算路返回的多个方案（`route.transits[]`）转换为应用内统一的 [AmapTransitSchemeResult]。
+     * 公开算路响应与规则数据源算路明文共用 `segments[].bus.buslines[]` 同构结构：
+     * `via_stops`、`departure_stop` / `arrival_stop`、`start_station` / `final_station`、
+     * `start_time` / `end_time`、`color`、`lineId`、`duration` / `distance` 一并按原值透传。
      */
     @OptIn(ExperimentalUuidApi::class)
     fun parseTransitsToSchemes(
@@ -297,12 +302,17 @@ class AmapTransitApiClient(
                 var toLat = 0.0
                 var toLng = 0.0
                 var ridePath: List<GeoPoint> = emptyList()
+                var viaStops: List<TransitViaStop> = emptyList()
 
                 for (k in 0 until buslinesArray.length()) {
                     val lineObj = buslinesArray.optJSONObject(k) ?: continue
                     val rawName = lineObj.optString("name")
                     val lineName = rawName.substringBefore("(").trim()
                     val lineId = lineObj.optString("id")
+                    // 高德把地铁段也放进 buslines[]：lineType=1 / type="地铁线路" 或「6号线」这类名称
+                    val isMetro = lineObj.optInt("lineType", -1) == 1 ||
+                        lineObj.optString("type") == "地铁线路" ||
+                        isMetroLineName(lineName)
 
                     val depStop = lineObj.optJSONObject("departure_stop")
                     val arrStop = lineObj.optJSONObject("arrival_stop")
@@ -330,6 +340,14 @@ class AmapTransitApiClient(
                     if (lineArrName.isEmpty()) lineArrName = destName
 
                     val viaNum = lineObj.optInt("via_num", 1)
+                    val realLineId = lineObj.optString("lineId")
+                    val lineColor = lineObj.optString("color")
+                    val startStation = lineObj.optString("start_station")
+                    val endStation = lineObj.optString("final_station")
+                    val firstTime = lineObj.optString("start_time")
+                    val lastTime = lineObj.optString("end_time")
+                    val rideDurationSeconds = lineObj.optInt("duration", 0)
+                    val rideDistanceMeters = lineObj.optInt("distance", 0)
 
                     // 仅以第一条候选线路（主线路）填充站名、坐标与行驶轨迹
                     if (k == 0) {
@@ -340,6 +358,11 @@ class AmapTransitApiClient(
                         toLat = lineArrLat
                         toLng = lineArrLng
                         ridePath = parsePolyline(lineObj.optString("polyline"))
+                        viaStops = parseViaStops(
+                            lineObj = lineObj,
+                            depName = lineDepName, depLng = lineDepLng, depLat = lineDepLat,
+                            arrName = lineArrName, arrLng = lineArrLng, arrLat = lineArrLat
+                        )
                     }
 
                     candidateLines.add(
@@ -353,7 +376,17 @@ class AmapTransitApiClient(
                             fromStopOrder = 1,
                             toStopOrder = 1 + viaNum,
                             startStopName = lineDepName,
-                            endStopName = lineArrName
+                            endStopName = lineArrName,
+                            isMetro = isMetro,
+                            realLineId = realLineId,
+                            lineColor = lineColor,
+                            startStation = startStation,
+                            endStation = endStation,
+                            firstTime = firstTime,
+                            lastTime = lastTime,
+                            rideDurationSeconds = rideDurationSeconds,
+                            rideDistanceMeters = rideDistanceMeters,
+                            viaStops = if (k == 0) viaStops else emptyList()
                         )
                     )
                 }
@@ -373,7 +406,8 @@ class AmapTransitApiClient(
                             candidateLines = candidateLines,
                             walkingDistanceMeters = walkingDist,
                             ridePath = ridePath,
-                            walkPathBefore = walkPathBefore
+                            walkPathBefore = walkPathBefore,
+                            viaStops = viaStops
                         )
                     )
                 }
@@ -412,6 +446,43 @@ class AmapTransitApiClient(
         }
 
         return schemeResults
+    }
+
+    /**
+     * 解析算路返回的 `buslines[].via_stops` 途经站点，并补齐上/下车站点。
+     * 上游可能只给中间站、也可能把上/下车站包含在途经站列表里；相邻同名去重，
+     * 保证方案展开时至少能看到完整的「上车站 → … → 下车站」序列。
+     */
+    private fun parseViaStops(
+        lineObj: JSONObject,
+        depName: String, depLng: Double, depLat: Double,
+        arrName: String, arrLng: Double, arrLat: Double
+    ): List<TransitViaStop> {
+        val stops = mutableListOf<TransitViaStop>()
+        fun append(stop: TransitViaStop) {
+            if (stop.name.isBlank()) return
+            if (stops.lastOrNull()?.name == stop.name) return
+            stops += stop
+        }
+        val viaArray = lineObj.optJSONArray("via_stops")
+        if (viaArray != null) {
+            for (i in 0 until viaArray.length()) {
+                val item = viaArray.optJSONObject(i) ?: continue
+                val name = item.optString("name").trim()
+                if (name.isEmpty()) continue
+                val parts = item.optString("location").split(",")
+                val lng = parts.getOrNull(0)?.trim()?.toDoubleOrNull() ?: 0.0
+                val lat = parts.getOrNull(1)?.trim()?.toDoubleOrNull() ?: 0.0
+                append(TransitViaStop(name = name, lng = lng, lat = lat))
+            }
+        }
+        val departure = TransitViaStop(depName, depLng, depLat)
+        val arrival = TransitViaStop(arrName, arrLng, arrLat)
+        val depIndex = stops.indexOfFirst { it.name == depName }
+        if (depIndex >= 0) stops[depIndex] = departure else stops.add(0, departure)
+        val arrIndex = stops.indexOfLast { it.name == arrName }
+        if (arrIndex >= 0) stops[arrIndex] = arrival else stops += arrival
+        return stops
     }
 
     /**

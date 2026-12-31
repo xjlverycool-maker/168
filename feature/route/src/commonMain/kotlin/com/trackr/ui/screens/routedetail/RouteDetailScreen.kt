@@ -116,7 +116,7 @@ import com.trackr.core.model.TransitLeg
 import com.trackr.core.model.TransitSegmentRealtime
 import com.trackr.core.navigation.ScreenKey
 import com.trackr.core.navigation.TrackrNavigator
-import com.trackr.feature.route.toLineDetailKey
+import com.trackr.feature.route.toRouteLineKey
 import com.trackr.ui.animation.LocalAnimationEnabled
 import com.trackr.ui.components.common.BusArrivalBadge
 import com.trackr.ui.components.common.BusArrivalStatusInfo
@@ -1375,7 +1375,7 @@ fun RouteDetailRoute(
     val lifecycleOwner = LocalLifecycleOwner.current
     val openLine: (CandidateLine) -> Unit = { candidate ->
         if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-            navigator.open(candidate.toLineDetailKey())
+            navigator.open(candidate.toRouteLineKey())
         }
     }
 

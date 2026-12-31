@@ -1,7 +1,10 @@
 package com.trackr.ui.screens.routeplan.panel
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -9,11 +12,15 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -21,11 +28,17 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -36,9 +49,12 @@ import com.trackr.core.designsystem.resources.action_favorite
 import com.trackr.core.designsystem.resources.action_start_tracking
 import com.trackr.core.designsystem.resources.ic_play
 import com.trackr.core.designsystem.resources.ic_star
+import com.trackr.core.designsystem.icon.TrackrIcons
 import com.trackr.core.model.AmapTransitSchemeResult
 import com.trackr.core.model.CandidateLine
 import com.trackr.core.model.GroupTrackingSessionState
+import com.trackr.core.model.isValidMetroRgb
+import com.trackr.core.model.normalizeMetroLineName
 import com.trackr.feature.route.resources.Res as RouteRes
 import com.trackr.feature.route.resources.route_leg_n
 import com.trackr.feature.route.resources.route_minutes
@@ -49,6 +65,9 @@ import com.trackr.ui.screens.routeplan.departArriveText
 import com.trackr.ui.screens.routeplan.planSegments
 import com.trackr.ui.screens.routeplan.schemeSummaryText
 import com.trackr.ui.screens.routeplan.schemeTransferText
+import com.trackr.ui.screens.routeplan.schemeSteps
+import com.trackr.ui.screens.routeplan.SchemeStep
+import com.trackr.ui.screens.routeplan.SchemeStepKind
 import kotlin.time.Clock
 import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.resources.vectorResource
@@ -69,6 +88,7 @@ internal fun SchemePanel(
     onConfirmBoarded: () -> Unit,
     onStopTracking: () -> Unit,
     modifier: Modifier = Modifier,
+    metroLineColors: Map<String, String> = emptyMap(),
     nowMillis: () -> Long = { Clock.System.now().toEpochMilliseconds() }
 ) {
     // 出发时间按拿到方案的那一刻算（和原来一样，方案变了才重算）
@@ -105,7 +125,8 @@ internal fun SchemePanel(
                     page = page,
                     scheme = tab.scheme,
                     nowMillis = planNowMillis,
-                    onLineClick = onLineClick
+                    onLineClick = onLineClick,
+                    metroLineColors = metroLineColors
                 )
             }
         }
@@ -211,8 +232,10 @@ private fun SchemeDetail(
     page: Int,
     scheme: AmapTransitSchemeResult,
     nowMillis: Long,
-    onLineClick: (CandidateLine) -> Unit
+    onLineClick: (CandidateLine) -> Unit,
+    metroLineColors: Map<String, String>
 ) {
+    var expanded by remember(page) { mutableStateOf(false) }
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -249,16 +272,26 @@ private fun SchemeDetail(
                 )
                 leg.candidateLines.forEachIndexed { lineIndex, line ->
                     val isMain = lineIndex == 0
+                    val metroRgb = if (line.isMetro) {
+                        metroLineColors[normalizeMetroLineName(line.lineName)]
+                            ?: line.lineColor.trim().takeIf { isValidMetroRgb(it) }
+                    } else null
+                    val metroTint = metroRgb?.let { parseSchemeColorRgb(it) }
                     Surface(
                         onClick = { onLineClick(line) },
                         shape = MaterialTheme.shapes.small,
-                        color = if (isMain) legLineColor(legIndex) else MaterialTheme.colorScheme.surfaceContainerHighest,
+                        color = when {
+                            metroTint != null -> metroTint
+                            isMain -> legLineColor(legIndex)
+                            else -> MaterialTheme.colorScheme.surfaceContainerHighest
+                        },
                         modifier = Modifier.testTag("scheme_line_chip_${line.lineName}")
                     ) {
                         Text(
                             text = if (isMain) line.lineName else stringResource(RouteRes.string.route_scheme_or, line.lineName),
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                             color = when {
+                                metroTint != null -> schemeTextOnColor(metroTint)
                                 !isMain -> MaterialTheme.colorScheme.onSurfaceVariant
                                 // legLineColor 只有 primary / legSecondary(=primary) 两种底色，文字统一用 onPrimary
                                 else -> MaterialTheme.colorScheme.onPrimary
@@ -269,5 +302,174 @@ private fun SchemeDetail(
                 }
             }
         }
+
+        TextButton(
+            onClick = { expanded = !expanded },
+            modifier = Modifier
+                .align(Alignment.Start)
+                .heightIn(min = 44.dp)
+                .testTag("scheme_expand_$page")
+        ) {
+            Icon(
+                imageVector = TrackrIcons.ArrowDropDown,
+                contentDescription = null,
+                modifier = Modifier
+                    .size(18.dp)
+                    .rotate(if (expanded) 180f else 0f)
+            )
+            Spacer(modifier = Modifier.width(4.dp))
+            Text(
+                text = if (expanded) "收起详细站点" else "展开具体方案 · 看经过站点",
+                style = MaterialTheme.typography.labelLarge
+            )
+        }
+
+        if (expanded) {
+                SchemeSteps(
+                    steps = remember(scheme, metroLineColors) { schemeSteps(scheme, metroLineColors) },
+                    modifier = Modifier.animateContentSize()
+                )
+        }
     }
+}
+
+/** 展开后的逐段方案：线路信息、步行换乘与经过站点逐站列出 */
+@Composable
+private fun SchemeSteps(
+    steps: List<SchemeStep>,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(max = 300.dp)
+            .verticalScroll(rememberScrollState())
+            .background(
+                MaterialTheme.colorScheme.surfaceContainerLowest,
+                shape = RoundedCornerShape(8.dp)
+            )
+            .padding(12.dp)
+            .testTag("scheme_steps"),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        steps.forEach { step ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(
+                            if (step.kind == SchemeStepKind.RIDE) {
+                                MaterialTheme.colorScheme.primaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainerHighest
+                            }
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = when (step.kind) {
+                            SchemeStepKind.RIDE -> if (step.isMetro) TrackrIcons.Metro else TrackrIcons.DirectionsBus
+                            else -> TrackrIcons.Walk
+                        },
+                        contentDescription = null,
+                        tint = if (step.kind == SchemeStepKind.RIDE) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    step.lineColorRgb.takeIf { it.isNotBlank() }?.let { rgb ->
+                        parseSchemeColorRgb(rgb)?.let { color ->
+                            Spacer(
+                                modifier = Modifier
+                                    .width(36.dp)
+                                    .height(3.dp)
+                                    .clip(RoundedCornerShape(2.dp))
+                                    .background(color)
+                            )
+                            Spacer(modifier = Modifier.height(3.dp))
+                        }
+                    }
+                    Text(
+                        text = step.title,
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    if (step.subtitle.isNotEmpty()) {
+                        Text(
+                            text = step.subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    if (step.stops.size >= 2) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("scheme_stop_list_${step.legIndex}")
+                        ) {
+                            step.stops.forEachIndexed { index, name ->
+                                val isTerminal = index == 0 || index == step.stops.lastIndex
+                                Row(
+                                    modifier = Modifier.height(28.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(if (isTerminal) 9.dp else 6.dp)
+                                            .clip(CircleShape)
+                                            .background(
+                                                if (isTerminal) MaterialTheme.colorScheme.primary
+                                                else MaterialTheme.colorScheme.outlineVariant
+                                            )
+                                    )
+                                    Text(
+                                        text = name,
+                                        style = if (isTerminal) {
+                                            MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold)
+                                        } else {
+                                            MaterialTheme.typography.bodySmall
+                                        },
+                                        color = if (isTerminal) {
+                                            MaterialTheme.colorScheme.onSurface
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** 线路色徽标上的文字按相对亮度选深/浅，保证亮色线路也有足够对比度。 */
+private fun schemeTextOnColor(accent: Color): Color {
+    val luminance = 0.299 * accent.red + 0.587 * accent.green + 0.114 * accent.blue
+    return if (luminance > 0.62f) Color(0xFF1B1B1F) else Color.White
+}
+
+/** 算路明文线路色 "R,G,B" → Compose Color；无效值返回 null 由主题色兜底 */
+private fun parseSchemeColorRgb(raw: String): Color? {
+    val parts = raw.split(",")
+    if (parts.size != 3) return null
+    val r = parts[0].trim().toIntOrNull() ?: return null
+    val g = parts[1].trim().toIntOrNull() ?: return null
+    val b = parts[2].trim().toIntOrNull() ?: return null
+    if (listOf(r, g, b).any { it !in 0..255 }) return null
+    return Color(r, g, b)
 }

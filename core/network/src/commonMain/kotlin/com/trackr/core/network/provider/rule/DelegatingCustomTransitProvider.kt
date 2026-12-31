@@ -80,4 +80,7 @@ class DelegatingCustomTransitProvider(
     ): LineTimetable = active().getTimetable(city, line, atTimeHHMM)
     override suspend fun getNotices(city: TransitCity): List<TransitNotice> = active().getNotices(city)
     override suspend fun getWeather(city: TransitCity): CityWeather? = active().getWeather(city)
+    // 不覆写会落到接口默认实现（永远空表），规则实时端点取到的线路色就到不了页面
+    override suspend fun getMetroLineColors(city: TransitCity): Map<String, String> =
+        active().getMetroLineColors(city)
 }

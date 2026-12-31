@@ -147,7 +147,7 @@ class RuleBasedTransitProvider(
 
     /**
      * 规则城市目录索引：把调用方传入的标准城市 adcode / 城市名映射到规则自己的 cityId。
-     * 例如路线规划传入 adcode 610100，而车来了规则只认 076；不映射会让线路详情返回 0002「异常信息，请重试」。
+     * 例如路线规划传入 adcode 610100，而规则数据源只认 076；不映射会让线路详情返回 0002「异常信息，请重试」。
      */
     @Volatile
     private var cachedRuleCityIndex: Pair<RuleDocument, Map<String, String>>? = null
@@ -822,6 +822,42 @@ class RuleBasedTransitProvider(
             iconUrl = f.readStringOrNull(endpoint.iconUrl).orEmpty(),
             link = f.readStringOrNull(endpoint.link).orEmpty()
         )
+    }
+
+    /**
+     * 地铁线路识别色：完全按规则里声明的两个实时请求执行，先取版本入口，再按返回地址取线路色数据。
+     * 规则未声明时返回空表；动态取到的地址仍要过 `assertRuntimeUrlAllowed` 的 HTTPS 与白名单复核。
+     */
+    override suspend fun getMetroLineColors(city: TransitCity): Map<String, String> {
+        val (cfg, inspection) = requireRule()
+        val endpoint = inspection.document.endpoints.metroLineColors ?: return emptyMap()
+        val vars = baseVars(cfg, inspection.document, city)
+        val versionRoot = executeRuleRequest(cfg, inspection.document, endpoint.request, vars)
+        val resolvedVars = resolveRuleCityVars(vars, inspection.document)
+        val dataUrlPath = RuleTemplate.render(endpoint.dataUrlPath, resolvedVars)
+        val dynamicUrl = (RuleJsonPath.selectFirst(versionRoot, dataUrlPath) as? JsonPrimitive)
+            ?.content?.trim().orEmpty()
+        // 版本入口没给出当前城市的数据地址时不猜地址，直接返回空表由上层退回算路明文色
+        if (dynamicUrl.isEmpty()) return emptyMap()
+        val staticHost = Url(RuleTemplate.render(endpoint.dataRequest.url, resolvedVars)).host
+        val dynamicHost = runCatching { Url(dynamicUrl).host }.getOrNull()
+        if (dynamicHost != staticHost) throw IOException("线路色数据地址与规则声明域名不一致")
+        val root = executeRuleRequest(cfg, inspection.document, endpoint.dataRequest.copy(url = dynamicUrl), vars)
+        val scope = RuleMapScope.ofRequest(vars)
+        val colors = linkedMapOf<String, String>()
+        for (item in RuleJsonPath.selectAll(root, endpoint.itemsPath, RuleValidator.MAX_ITEMS)) {
+            val f = scope.on(item)
+            val name = f.readString(endpoint.name, "").trim()
+            val color = f.readString(endpoint.color, "").trim()
+            if (name.isNotEmpty() && isValidRgbTriple(color)) colors[name] = color
+        }
+        return colors
+    }
+
+    private fun isValidRgbTriple(raw: String): Boolean {
+        val parts = raw.split(",")
+        if (parts.size != 3) return false
+        return parts.all { part -> part.trim().toIntOrNull()?.let { it in 0..255 } == true }
     }
 
     // ---- 映射实现 ----
@@ -1627,11 +1663,19 @@ class RuleBasedTransitProvider(
     /** 发请求前把调用方标准 adcode / 城市名归一为规则自己的 cityId */
     private fun resolveRuleCityVars(vars: Map<String, String?>, doc: RuleDocument): Map<String, String?> {
         val index = cachedRuleCityIndex?.takeIf { it.first === doc }?.second ?: return vars
-        val raw = vars["city.cityId"] ?: return vars
-        val mapped = index[raw.trim()]
-            ?: vars["city.adcode"]?.trim()?.let(index::get)
-            ?: vars["city.cityName"]?.trim()?.let(index::get)
-            ?: return vars
+        val raw = vars["city.cityId"]?.trim().orEmpty()
+        val adcode = vars["city.adcode"]?.trim().orEmpty()
+        val cityName = vars["city.cityName"]?.trim().orEmpty()
+        val candidates = buildList {
+            if (raw.isNotEmpty()) add(raw)
+            if (adcode.isNotEmpty()) add(adcode)
+            if (cityName.isNotEmpty()) {
+                add(cityName)
+                add(cityName.removeSuffix("市"))
+            }
+            if (adcode.length >= 4) add(adcode.take(4))
+        }
+        val mapped = candidates.firstNotNullOfOrNull(index::get) ?: return vars
         return if (mapped == raw) vars else vars + ("city.cityId" to mapped)
     }
 

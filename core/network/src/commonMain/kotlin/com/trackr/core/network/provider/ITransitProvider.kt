@@ -90,4 +90,10 @@ interface ITransitProvider {
 
     /** 当前城市天气（首页标题旁的小字）；不支持或取不到返回 null */
     suspend fun getWeather(city: TransitCity): CityWeather? = null
+
+    /**
+     * 当前城市地铁线路识别色表（线路名 → `"R,G,B"`），由规则里的实时端点声明并请求；
+     * 规则未声明或请求失败时返回空表，客户端不保存任何线路色常量。
+     */
+    suspend fun getMetroLineColors(city: TransitCity): Map<String, String> = emptyMap()
 }

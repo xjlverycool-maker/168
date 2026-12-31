@@ -114,7 +114,7 @@ class MetroViewModel(
             result.fold(
                 onSuccess = { cities ->
                     val fixedCode = initialCityCode?.trim()?.takeIf { it.isNotEmpty() }
-                    // 城市列表点选传高德 adcode；外部入口可能传掌上公交 citycode（010/029/02901 等），统一按城市码查找
+                    // 城市列表点选传高德 adcode；外部入口可能传旧城市码（010/029/02901 等），统一按城市码查找
                     val selected = if (fixedCode != null) {
                         cities.findByCityCode(fixedCode)
                     } else {

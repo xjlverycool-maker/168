@@ -98,7 +98,7 @@
 ### 天气与地铁线网
 
 - **天气**：接入彩云天气与高德地点能力，展示实况、逐小时预报、7 日预报、三日对比、分钟级降水、预警以及限行 / 生活指数；头部接入 Meteocons Lottie 动效。
-- **地铁线网**：以高德地铁静态数据（`webapi.amap.com/subway/data/*`）为主体，结合掌上公交地铁页（`metro.mygolbs.com`）的明文接口补充城市码映射与站点提示，构建可离线浏览的拓扑线网；纯 Canvas 渲染线路、换乘站、线路色块与八方位站名避让，不依赖公交数据源或高德 Key。
+- **地铁线网**：以高德地铁静态数据（`webapi.amap.com/subway/data/*`）为主体，结合第三方地铁页明文接口补充城市码映射与站点提示，构建可离线浏览的拓扑线网；纯 Canvas 渲染线路、换乘站、线路色块与八方位站名避让，不依赖公交数据源或高德 Key。
 
 ### 我的与个性化
 
@@ -148,7 +148,7 @@ v2 扩展规范与脱敏示例见 [rule-schema-v2.md](docs/rule-schema-v2.md) �
 :core:model          纯 Kotlin 领域模型
 :core:domain         纯领域逻辑：到站规则、追踪状态机、几何投影、位置隐私策略
 :core:designsystem   设计系统：颜色、字体、TrackrIcons、矢量图标与通用文案
-:core:network        Ktor 客户端、规则引擎、数据源协议、车来了 / 掌上公交 / 高德 / 天气等接口实现
+:core:network        Ktor 客户端、规则引擎、数据源协议、公交数据源 / 地铁线网 / 高德 / 天气等接口实现
 :core:data           仓库实现、追踪会话、缓存协调、位置隐私与城市数据
 :core:database       Room 数据库与迁移 schema
 :core:datastore      DataStore：设置、高德 Key、追踪会话

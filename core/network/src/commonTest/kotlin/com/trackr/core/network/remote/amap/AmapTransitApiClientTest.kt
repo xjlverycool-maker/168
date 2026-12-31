@@ -410,4 +410,164 @@ class AmapTransitApiClientTest {
         assertNull(AmapTransitApiClient.cityAdcodeOf("[]"))
         assertNull(AmapTransitApiClient.cityAdcodeOf(""))
     }
+
+    /** 12-31 真机 HAR 的地铁段：高德 lineType=1 / 数字合成 ID，必须与公交段分流 */
+    @Test
+    fun parseTransitsToSchemes_metroSegmentMarkedIsMetro_andBusSegmentNot() {
+        val sampleJson = """
+        [
+          {
+            "cost": "5.0",
+            "duration": 2400,
+            "walking_distance": 200,
+            "segments": [
+              {
+                "bus": {
+                  "buslines": [
+                    {
+                      "name": "740路",
+                      "id": "610100011071",
+                      "type": "普通公交线路",
+                      "lineType": 0,
+                      "departure_stop": { "name": "王曲村", "location": "108.960,34.160" },
+                      "arrival_stop": { "name": "省体育馆", "location": "108.970,34.190" },
+                      "via_num": 4
+                    }
+                  ]
+                }
+              },
+              {
+                "bus": {
+                  "buslines": [
+                    {
+                      "name": "6号线",
+                      "id": "610100020622",
+                      "type": "地铁线路",
+                      "lineType": 1,
+                      "departure_stop": { "name": "丈八四路 地铁站", "location": "108.870497,34.193836" },
+                      "arrival_stop": { "name": "省体育馆 地铁站", "location": "108.889730,34.202993" },
+                      "lineId": "",
+                      "color": "118,122,194",
+                      "start_station": "西安南站",
+                      "final_station": "纺织城",
+                      "start_time": "0600",
+                      "end_time": "2310",
+                      "via_num": 1
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+        """.trimIndent()
+
+        val schemes = client.parseTransitsToSchemes(JSONArray(sampleJson), "起点", "终点", "西安")
+        assertEquals(1, schemes.size)
+        val candidates = schemes[0].group.legs.flatMap { it.candidateLines }
+        assertEquals(2, candidates.size)
+        assertFalse(candidates[0].isMetro)
+        assertTrue(candidates[1].isMetro)
+        assertEquals("610100020622", candidates[1].lineId)
+    }
+
+    @Test
+    fun parseTransitsToSchemes_collectsViaStopsAndPadsBoardAlight() {
+        val sampleJson = """
+        [
+          {
+            "cost": "3.0",
+            "duration": 900,
+            "walking_distance": 120,
+            "segments": [
+              {
+                "walking": { "distance": 120 },
+                "bus": {
+                  "buslines": [
+                    {
+                      "name": "740路",
+                      "id": "610100011051",
+                      "lineId": "837a5ce0792cf934912ca370",
+                      "color": "118,122,194",
+                      "start_station": "韦曲北街靖宁路口",
+                      "final_station": "南江兆村",
+                      "start_time": "0620",
+                      "end_time": "1900",
+                      "duration": 1780,
+                      "distance": 9722,
+                      "departure_stop": { "name": "王曲村", "location": "108.960,34.160" },
+                      "arrival_stop": { "name": "省体育馆", "location": "108.970,34.190" },
+                      "via_num": 3,
+                      "via_stops": [
+                        { "name": "王曲村", "location": "108.960,34.160" },
+                        { "name": "王曲村", "location": "108.960,34.160" },
+                        { "name": "韦曲南", "location": "108.964,34.170" },
+                        { "name": "省体育馆", "location": "108.970,34.190" }
+                      ]
+                    }
+                  ]
+                }
+              },
+              {
+                "bus": {
+                  "buslines": [
+                    {
+                      "name": "6号线",
+                      "id": "610100020622",
+                      "type": "地铁线路",
+                      "lineType": 1,
+                      "departure_stop": { "name": "丈八四路 地铁站", "location": "108.870497,34.193836" },
+                      "arrival_stop": { "name": "省体育馆 地铁站", "location": "108.889730,34.202993" },
+                      "lineId": "",
+                      "color": "118,122,194",
+                      "start_station": "西安南站",
+                      "final_station": "纺织城",
+                      "start_time": "0600",
+                      "end_time": "2310",
+                      "via_num": 1
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+        """.trimIndent()
+
+        val schemes = client.parseTransitsToSchemes(JSONArray(sampleJson), "起点", "终点", "西安")
+        assertEquals(1, schemes.size)
+        val legs = schemes[0].group.legs
+        assertEquals(2, legs.size)
+        assertEquals(
+            listOf("王曲村", "韦曲南", "省体育馆"),
+            legs[0].viaStops.map { it.name }
+        )
+        assertEquals(108.964, legs[0].viaStops[1].lng, 0.0001)
+        assertEquals(34.170, legs[0].viaStops[1].lat, 0.0001)
+        val busLine = legs[0].primaryLine!!
+        assertEquals("837a5ce0792cf934912ca370", busLine.realLineId)
+        assertEquals("118,122,194", busLine.lineColor)
+        assertEquals("韦曲北街靖宁路口", busLine.startStation)
+        assertEquals("南江兆村", busLine.endStation)
+        assertEquals("0620", busLine.firstTime)
+        assertEquals("1900", busLine.lastTime)
+        assertEquals(1780, busLine.rideDurationSeconds)
+        assertEquals(9722, busLine.rideDistanceMeters)
+        assertEquals(listOf("王曲村", "韦曲南", "省体育馆"), busLine.viaStops.map { it.name })
+        // 上游无 via_stops 时至少保留上/下车站点，保证方案展开能看到完整区间
+        assertEquals(
+            listOf("丈八四路 地铁站", "省体育馆 地铁站"),
+            legs[1].viaStops.map { it.name }
+        )
+    }
+
+    @Test
+    fun isMetroLineName_recognizesSubwayAndRejectsBus() {
+        assertTrue(com.trackr.core.model.isMetroLineName("地铁1号线"))
+        assertTrue(com.trackr.core.model.isMetroLineName("6号线"))
+        assertTrue(com.trackr.core.model.isMetroLineName("15号"))
+        assertFalse(com.trackr.core.model.isMetroLineName("740路"))
+        assertFalse(com.trackr.core.model.isMetroLineName("机场大巴1号线"))
+        assertFalse(com.trackr.core.model.isMetroLineName(""))
+    }
 }

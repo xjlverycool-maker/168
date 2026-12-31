@@ -1,7 +1,9 @@
 package com.trackr.feature.metro
 
+import com.trackr.core.data.provider.TransitProviderCoordinator
 import com.trackr.core.data.repository.DefaultMetroRepository
 import com.trackr.core.data.repository.MetroRepository
+import com.trackr.core.navigation.ScreenKey
 import com.trackr.core.network.metro.MetroApiClient
 import org.koin.core.module.dsl.viewModel
 import org.koin.core.qualifier.named
@@ -32,4 +34,12 @@ val metroModule = module {
         )
     }
     viewModel { MetroCityListViewModel(repository = get()) }
+    viewModel { (key: ScreenKey.MetroSegment) ->
+        MetroSegmentViewModel(
+            key = key,
+            repository = get(),
+            coordinator = get(),
+            settings = get()
+        )
+    }
 }

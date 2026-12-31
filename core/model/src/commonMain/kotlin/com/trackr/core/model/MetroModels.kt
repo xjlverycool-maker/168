@@ -10,11 +10,11 @@ data class MetroCity(
     val adcode: String,
     val spell: String = "",
     val iconUrl: String = "",
-    /** 掌上公交 `MetroCitys.json` 的 citycode（如 010、029）：用于兼容旧城市码入口与站点提示请求，不作为展示字段 */
+    /** 地铁页数据源 `MetroCitys.json` 的 citycode（如 010、029）：用于兼容旧城市码入口与站点提示请求，不作为展示字段 */
     val legacyCityCode: String = ""
 )
 
-/** 掌上公交 `MetroCitys.json` 的一条城市记录：`citycode` 是电话区号式城市码，`adcode` 对齐高德城市表。 */
+/** 地铁页数据源 `MetroCitys.json` 的一条城市记录：`citycode` 是电话区号式城市码，`adcode` 对齐高德城市表。 */
 data class MetroLegacyCity(
     val cityCode: String,
     val cityName: String,
@@ -22,7 +22,7 @@ data class MetroLegacyCity(
     val iconUrl: String = ""
 )
 
-/** 掌上公交 `GetStationServlet?citycode=` 的单站提示：站名全称与 GCJ-02 真实坐标。 */
+/** 地铁页数据源 `GetStationServlet?citycode=` 的单站提示：站名全称与 GCJ-02 真实坐标。 */
 data class MetroStationHint(
     val fullName: String,
     val lng: Double,
@@ -93,7 +93,7 @@ data class MetroStation(
     /** 站名标注方位（该站高德 `lg`） */
     val labelDirection: Int = 4,
     val showLabel: Boolean = true,
-    /** 掌上公交站点提示的站名全称（如「四惠东（地铁站）」）；无提示数据时为空 */
+    /** 地铁页数据源站点提示的站名全称（如「四惠东（地铁站）」）；无提示数据时为空 */
     val fullName: String = ""
 )
 
@@ -126,7 +126,7 @@ data class MetroRoutePlan(
 
 /**
  * 把当前公交城市对到地铁城市：先按城市名精确匹配（去掉「市」等后缀），
- * 再按城市码（高德 adcode 或掌上公交 citycode）匹配；对不上返回 null，由页面让用户手选。
+ * 再按城市码（高德 adcode 或地铁页数据源 citycode）匹配；对不上返回 null，由页面让用户手选。
  */
 fun List<MetroCity>.findMetroCity(city: TransitCity?): MetroCity? {
     if (city == null || isEmpty()) return null
@@ -141,14 +141,14 @@ fun List<MetroCity>.findMetroCity(city: TransitCity?): MetroCity? {
     return null
 }
 
-/** 掌上公交地铁页缺省城市码（`mybus.subway.js` 默认北京 010）。 */
+/** 地铁页缺省城市码（默认北京 010）。 */
 const val METRO_DEFAULT_LEGACY_CITY_CODE = "010"
 
-/** 掌上公交地铁页缺省高德城市码（北京 1100）。 */
+/** 地铁页缺省高德城市码（北京 1100）。 */
 const val METRO_DEFAULT_ADCODE = "1100"
 
 /**
- * 逆向 `mybus.subway.js` 的城市码清洗：空值回落 010、去掉 `_`、长度大于 4 且以 `00` 结尾时去掉末两位。
+ * 地铁页脚本的城市码清洗：空值回落 010、去掉 `_`、长度大于 4 且以 `00` 结尾时去掉末两位。
  */
 fun normalizeMetroCityCode(raw: String?): String {
     var code = raw?.trim().orEmpty().replace("_", "")
@@ -157,14 +157,14 @@ fun normalizeMetroCityCode(raw: String?): String {
     return code
 }
 
-/** `mybus.subway.js` 的 `getadcode` 特例：02901 归到 029、057703 归到 0577。 */
+/** 地铁页脚本的 `getadcode` 特例：02901 归到 029、057703 归到 0577。 */
 fun aliasMetroCityCode(code: String): String = when (code) {
     "02901" -> "029"
     "057703" -> "0577"
     else -> code
 }
 
-/** 按高德 adcode / 掌上公交 citycode（含清洗与特例）查找地铁城市，城市列表或外部入口统一走这里。 */
+/** 按高德 adcode / 地铁页数据源 citycode（含清洗与特例）查找地铁城市，城市列表或外部入口统一走这里。 */
 fun List<MetroCity>.findByCityCode(raw: String?): MetroCity? {
     val code = raw?.trim().orEmpty()
     if (code.isEmpty()) return null
@@ -180,7 +180,7 @@ fun List<MetroCity>.findByCityCode(raw: String?): MetroCity? {
 }
 
 /**
- * 合并掌上公交 `MetroCitys.json`：按 adcode 把 `citycode` 挂到高德城市上（同 adcode 的区级条目取与城市名一致或第一条）。
+ * 合并地铁页数据源 `MetroCitys.json`：按 adcode 把 `citycode` 挂到高德城市上（同 adcode 的区级条目取与城市名一致或第一条）。
  */
 fun List<MetroCity>.attachLegacyCityCodes(legacy: List<MetroLegacyCity>): List<MetroCity> {
     if (legacy.isEmpty()) return this
@@ -220,4 +220,20 @@ fun MetroNetwork.withStationHints(hints: Map<String, MetroStationHint>): MetroNe
             station.copy(lng = lng, lat = lat, fullName = fullName)
         }
     )
+}
+
+/** 算路线路名可能是「地铁2号线」「2号线」「8号线」，对齐到线网数据的线路名。 */
+fun normalizeMetroLineName(raw: String): String {
+    val name = raw.trim().removePrefix("地铁").replace("（", "(").replace("）", ")")
+    return when (name) {
+        "8号线", "8号环线" -> "8号(环)线"
+        else -> name
+    }
+}
+
+/** `"R,G,B"` 格式合法性校验（三项均为 0..255）；不含任何色值常量。 */
+fun isValidMetroRgb(raw: String): Boolean {
+    val parts = raw.trim().split(",")
+    if (parts.size != 3) return false
+    return parts.all { part -> part.trim().toIntOrNull()?.let { it in 0..255 } == true }
 }

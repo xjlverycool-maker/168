@@ -1,6 +1,9 @@
 package com.trackr.feature.metro
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
@@ -34,6 +37,23 @@ fun EntryProviderScope<NavKey>.metroEntries(navigator: TrackrNavigator) {
             qualifier = named(METRO_FIXED_CITY_VM),
         ) { parametersOf(key.cityCode) }
         MetroNetworkRoute(viewModel = viewModel, navigator = navigator)
+    }
+
+    // 路线规划 / 路线详情点地铁段进入的专属页面：不借用公交实时详情；
+    // 全程站表走已有地铁线网仓库，线路识别色查离线明文重放目录，本次乘车区间来自算路明文。
+    entry<ScreenKey.MetroSegment> { key ->
+        val viewModel: MetroSegmentViewModel = koinViewModel { parametersOf(key) }
+        val state by viewModel.uiState.collectAsStateWithLifecycle()
+        var fullLineExpanded by rememberSaveable { mutableStateOf(false) }
+        MetroSegmentScreen(
+            key = key,
+            onBack = { navigator.popChildPage() },
+            onOpenMetroNetwork = { navigator.open(ScreenKey.Metro) },
+            lineInfo = state.lineInfo,
+            lineColorRgb = state.lineColorRgb,
+            fullLineExpanded = fullLineExpanded,
+            onToggleFullLine = { fullLineExpanded = !fullLineExpanded }
+        )
     }
 }
 

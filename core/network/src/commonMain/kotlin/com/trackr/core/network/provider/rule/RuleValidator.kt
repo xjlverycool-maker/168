@@ -136,6 +136,16 @@ object RuleValidator {
         doc.endpoints.discovery?.let { endpointRequests += "discovery" to it.request }
         doc.endpoints.transfer?.let { endpointRequests += "transfer" to it.request }
         doc.endpoints.batchRealtime?.let { endpointRequests += "batchRealtime" to it.request }
+        doc.endpoints.metroLineColors?.let { colors ->
+            endpointRequests += "metroLineColors" to colors.request
+            endpointRequests += "metroLineColors.data" to colors.dataRequest
+            RuleTemplate.validate(colors.dataUrlPath)?.let {
+                errors += "endpoints.metroLineColors.dataUrlPath：$it"
+            }
+            RuleJsonPath.validate(colors.itemsPath)?.let {
+                errors += "endpoints.metroLineColors.itemsPath：$it"
+            }
+        }
         // 可选会话预热地址：按 GET 请求纳入域名白名单与隐私审计（运行时它也要过 assertRuntimeUrlAllowed）
         val warmupUrl = doc.defaultRequest?.warmupUrl?.trim().orEmpty()
         if (warmupUrl.isNotEmpty()) {

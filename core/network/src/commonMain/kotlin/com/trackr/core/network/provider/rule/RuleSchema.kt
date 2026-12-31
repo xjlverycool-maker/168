@@ -150,7 +150,9 @@ data class RuleEndpoints(
     /** 换乘算路端点（schemaVersion 2 起支持；可选，复用本规则的请求与响应预处理管线） */
     val transfer: TransferEndpoint? = null,
     /** 换乘方案实时到站端点（schemaVersion 2 起支持；可选，不得携带用户坐标） */
-    val batchRealtime: BatchRealtimeEndpoint? = null
+    val batchRealtime: BatchRealtimeEndpoint? = null,
+    /** 地铁线路识别色实时端点（可选；先取版本入口，再按返回地址取线路色数据） */
+    val metroLineColors: MetroLineColorsEndpoint? = null
 )
 
 @Serializable
@@ -173,6 +175,8 @@ data class RuleRequest(
     val body: String? = null,
     /** 不写时：有 [form] 用表单类型，否则 `application/json` */
     val contentType: String? = null,
+    /** 显式忽略 `defaultRequest.successCheck`（用于响应结构与默认约定不同的独立端点） */
+    val skipDefaultSuccessCheck: Boolean = false,
     val successCheck: SuccessCheck? = null,
     /**
      * 本请求的计算变量：名字 → 模板，按书写顺序渲染，后面的可以引用前面的。
@@ -224,8 +228,8 @@ internal fun RuleRequest.withDefaults(d: RequestDefaults?): RuleRequest {
         headers = if (d == null) headers else d.headers + headers,
         query = if (d == null) query else d.query + query,
         form = effForm,
-        contentType = contentType ?: d?.contentType ?: if (effForm.isNotEmpty()) FORM_CONTENT_TYPE else "application/json",
-        successCheck = successCheck ?: d?.successCheck,
+            contentType = contentType ?: d?.contentType ?: if (effForm.isNotEmpty()) FORM_CONTENT_TYPE else "application/json",
+            successCheck = if (skipDefaultSuccessCheck) null else (successCheck ?: d?.successCheck),
         vars = if (d == null) vars else d.vars + vars,
         response = response ?: d?.response ?: emptyList()
     )
@@ -257,7 +261,10 @@ internal fun RuleDocument.withRequestDefaults(): RuleDocument {
             weather = e.weather?.let { it.copy(request = it.request.m()) },
             discovery = e.discovery?.let { it.copy(request = it.request.m()) },
             transfer = e.transfer?.let { it.copy(request = it.request.m()) },
-            batchRealtime = e.batchRealtime?.let { it.copy(request = it.request.m()) }
+            batchRealtime = e.batchRealtime?.let { it.copy(request = it.request.m()) },
+            metroLineColors = e.metroLineColors?.let {
+                it.copy(request = it.request.m(), dataRequest = it.dataRequest.m())
+            }
         )
     )
 }
@@ -1055,4 +1062,21 @@ data class BatchRealtimeEndpoint(
     val etaSeconds: FieldRule? = null,
     val distanceStops: FieldRule? = null,
     val isArrived: FieldRule? = null
+)
+
+/**
+ * 地铁线路识别色实时端点声明（可选，v1 / v2 规则均可配置）。
+ *
+ * 仓库不内置任何第三方接口地址或线路色值：先请求 [request] 取当前版本与数据地址，
+ * 从版本响应按 [dataUrlPath] 取出实际数据地址覆盖 [dataRequest] 的 url 再请求，
+ * 最后按 [itemsPath] 逐项读 [name] 与 [color] 得到「线路名 → "R,G,B"」。不涉及用户坐标。
+ */
+@Serializable
+data class MetroLineColorsEndpoint(
+    val request: RuleRequest,
+    val dataUrlPath: String,
+    val dataRequest: RuleRequest,
+    val itemsPath: String = "$.l[*]",
+    val name: FieldRule = FieldRule(paths = listOf("$.name")),
+    val color: FieldRule = FieldRule(paths = listOf("$.color"))
 )

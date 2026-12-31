@@ -7,11 +7,13 @@ import com.trackr.core.model.LegPhase
 import com.trackr.core.model.TrackingSessionState
 import com.trackr.core.model.TransitGroup
 import com.trackr.core.model.TransitLeg
+import com.trackr.core.model.TransitViaStop
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toInstant
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 /** 规划页纯函数：方案标签选法、文案、分段条、追踪状态条（原 RoutePlanScreenTest 里的纯函数用例搬来） */
 class SchemeTextsTest {
@@ -108,6 +110,56 @@ class SchemeTextsTest {
         assertEquals(1f, segments[1].weight, 0.01f)
         assertEquals(2f, segments[3].weight, 0.01f)
         assertEquals(13.5f, segments[0].weight, 0.01f)
+    }
+
+    @Test
+    fun schemeSteps_usesPlanViaStopsAndLineMeta() {
+        val leg = TransitLeg(
+            legIndex = 0,
+            fromStopName = "丈八四路 地铁站",
+            toStopName = "省体育馆 地铁站",
+            candidateLines = listOf(
+                CandidateLine(
+                    cityId = "610100",
+                    lineId = "610100020622",
+                    lineName = "6号线",
+                    isMetro = true,
+                    lineColor = "118,122,194",
+                    rideDurationSeconds = 420,
+                    rideDistanceMeters = 2760
+                )
+            ),
+            walkingDistanceMeters = 557,
+            viaStops = listOf(
+                TransitViaStop("丈八四路 地铁站", 108.870497, 34.193836),
+                TransitViaStop("丈八一路", 108.884744, 34.193835),
+                TransitViaStop("省体育馆 地铁站", 108.889730, 34.202993)
+            )
+        )
+        val scheme = AmapTransitSchemeResult(
+            title = "地铁方案",
+            durationMinutes = 24,
+            walkingMeters = 773,
+            costYuan = "3.0",
+            transferCount = 0,
+            group = TransitGroup(id = "g", name = "g", legs = listOf(leg))
+        )
+        val steps = schemeSteps(scheme)
+        assertEquals(3, steps.size)
+        assertEquals(SchemeStepKind.WALK, steps[0].kind)
+        assertEquals("步行 557 米", steps[0].title)
+        assertEquals("到 丈八四路 地铁站", steps[0].subtitle)
+        assertEquals(SchemeStepKind.RIDE, steps[1].kind)
+        assertEquals("6号线", steps[1].title)
+        assertTrue(steps[1].isMetro)
+        assertEquals("118,122,194", steps[1].lineColorRgb)
+        assertEquals(
+            listOf("丈八四路 地铁站", "丈八一路", "省体育馆 地铁站"),
+            steps[1].stops
+        )
+        assertEquals("丈八四路 地铁站 → 省体育馆 地铁站 · 共 2 站 · 约 7 分钟", steps[1].subtitle)
+        assertEquals(SchemeStepKind.FINAL_WALK, steps[2].kind)
+        assertEquals("步行 216 米", steps[2].title)
     }
 
     private fun trackingSession(phase: LegPhase, stops: Int, eta: Int) = GroupTrackingSessionState(

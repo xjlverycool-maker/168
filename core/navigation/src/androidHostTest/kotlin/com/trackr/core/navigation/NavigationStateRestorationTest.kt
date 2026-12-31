@@ -71,6 +71,18 @@ class NavigationStateRestorationTest {
         ScreenKey.Metro,
         ScreenKey.MetroCities,
         ScreenKey.MetroCity(cityCode = "021"),
+        ScreenKey.MetroSegment(
+            cityId = "076",
+            lineName = "2号线",
+            boardStopName = "韦曲南",
+            alightStopName = "钟楼",
+            viaStopNames = listOf("韦曲南", "航天城", "钟楼"),
+            lineColor = "118,122,194",
+            startStation = "韦曲南",
+            endStation = "纺织城",
+            firstTime = "0600",
+            lastTime = "2310"
+        ),
     )
 
     class PageViewModel : ViewModel() {
@@ -287,5 +299,6 @@ class NavigationStateRestorationTest {
             ScreenKey.Metro -> ScreenKey.Metro.serializer()
             ScreenKey.MetroCities -> ScreenKey.MetroCities.serializer()
             is ScreenKey.MetroCity -> ScreenKey.MetroCity.serializer()
+            is ScreenKey.MetroSegment -> ScreenKey.MetroSegment.serializer()
         }.descriptor.serialName
 }

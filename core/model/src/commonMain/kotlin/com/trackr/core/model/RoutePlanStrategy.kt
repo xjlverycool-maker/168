@@ -1,7 +1,7 @@
 package com.trackr.core.model
 
 /**
- * 公交算路偏好（与车来了 `strategyConfig` 的四档一致：时间短 / 少步行 / 少换乘 / 不坐地铁）。
+ * 公交算路偏好（对应规则数据源 `strategyConfig` 的四档：时间短 / 少步行 / 少换乘 / 不坐地铁）。
  *
  * [webStrategy] 是高德 Web 服务 `restapi.amap.com/v3/direction/transit/integrated` 的 `strategy` 取值；
  * 高德 Android 搜索 SDK 的枚举值不同，由 `AmapSdkTransitService` 按本枚举单独映射，避免两通道串码。

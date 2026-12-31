@@ -281,7 +281,8 @@ private fun BottomSheetCard(
                         onSaveFavorite = { onEvent(RoutePlanEvent.OpenSaveDialog) },
                         onStartTracking = { onEvent(RoutePlanEvent.StartTracking(it)) },
                         onConfirmBoarded = { onEvent(RoutePlanEvent.ConfirmBoarded) },
-                        onStopTracking = { onEvent(RoutePlanEvent.StopTracking) }
+                        onStopTracking = { onEvent(RoutePlanEvent.StopTracking) },
+                        metroLineColors = state.metroLineColors
                     )
                 }
 

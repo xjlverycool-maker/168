@@ -43,6 +43,7 @@ val TrackrSavedStateConfiguration: SavedStateConfiguration = SavedStateConfigura
             subclass(ScreenKey.Metro.serializer())
             subclass(ScreenKey.MetroCities.serializer())
             subclass(ScreenKey.MetroCity.serializer())
+            subclass(ScreenKey.MetroSegment.serializer())
         }
     }
 }

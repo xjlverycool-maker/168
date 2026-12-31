@@ -9,6 +9,7 @@ import com.trackr.core.data.repository.AmapKeyRepository
 import com.trackr.core.data.repository.DefaultLocationRepository
 import com.trackr.core.data.repository.LocationPrivacyRepository
 import com.trackr.core.data.repository.LocationRepository
+import com.trackr.core.data.provider.TransitProviderCoordinator
 import com.trackr.core.data.repository.RealtimeRepository
 import com.trackr.core.data.repository.RoutePlanRepository
 import com.trackr.core.data.repository.SettingsRepository
@@ -24,6 +25,7 @@ import com.trackr.core.model.GroupCategory
 import com.trackr.core.model.RoutePlanStrategy
 import com.trackr.core.model.TransitCity
 import com.trackr.core.model.TransitGroup
+import com.trackr.core.model.isMetroLineName
 import com.trackr.data.repository.IRouteGroupRepository
 import com.trackr.core.data.route.MAX_VISIBLE_SCHEMES
 import com.trackr.ui.screens.routeplan.map.RouteMapState
@@ -72,7 +74,9 @@ class RoutePlanViewModel(
     /** 「我的位置」兜底用的系统 lastKnown 定位；为 null 时没有兜底 */
     private val locationRepository: LocationRepository? = null,
     /** 定位隐私门控：为 null（测试默认）时不拦截，非 null 时必须已同意且未关闭定位才允许用「我的位置」 */
-    private val locationPrivacyRepository: LocationPrivacyRepository? = null
+    private val locationPrivacyRepository: LocationPrivacyRepository? = null,
+    /** 地铁线路实时识别色：由当前数据源规则端点请求，为 null 时只显示算路明文色 */
+    private val transitProvider: TransitProviderCoordinator? = null
 ) : ViewModel() {
 
     companion object {
@@ -117,6 +121,9 @@ class RoutePlanViewModel(
 
     private val _plannedSchemes = MutableStateFlow<List<AmapTransitSchemeResult>>(emptyList())
     val plannedSchemes: StateFlow<List<AmapTransitSchemeResult>> = _plannedSchemes.asStateFlow()
+
+    /** 实时请求的地铁线路识别色表（线路名 → "R,G,B"）；官方调整线路色后下次算路即生效 */
+    private val _metroLineColors = MutableStateFlow<Map<String, String>>(emptyMap())
 
     private val _isPlanningRoute = MutableStateFlow(false)
     val isPlanningRoute: StateFlow<Boolean> = _isPlanningRoute.asStateFlow()
@@ -221,6 +228,8 @@ class RoutePlanViewModel(
         PlanPart(tabs, selected.coerceIn(0, (tabs.tabs.size - 1).coerceAtLeast(0)), planning, error, saveDialog)
     }
 
+    private val planPartWithColors = combine(planPart, _metroLineColors) { plan, colors -> plan to colors }
+
     private val mapPart = combine(canShowMap, customAmapApiKey, userLocation, currentCity) { show, key, location, city ->
         MapPart(show, key, location, city)
     }
@@ -240,11 +249,11 @@ class RoutePlanViewModel(
     /** 页面状态；输入框文字（[originText] / [destText]）和追踪会话由 Route 填进来 */
     val uiState: StateFlow<RoutePlanUiState> = combine(
         tipsPart,
-        planPart,
+        planPartWithColors,
         mapPart,
         favoriteGroups,
         departurePart
-    ) { (inputState, tipsField, tips), plan, mapState, groups, departure ->
+    ) { (inputState, tipsField, tips), (plan, metroLineColors), mapState, groups, departure ->
         RoutePlanUiState(
             tipsField = tipsField,
             tips = tips,
@@ -268,7 +277,8 @@ class RoutePlanViewModel(
                 nowMillis = Clock.System.now().toEpochMilliseconds()
             ),
             showDeparturePicker = departure.showPicker,
-            strategy = departure.strategy
+            strategy = departure.strategy,
+            metroLineColors = metroLineColors
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, RoutePlanUiState())
 
@@ -284,6 +294,21 @@ class RoutePlanViewModel(
         viewModelScope.launch {
             _amapDestTips.collect { tips ->
                 if (tips.isNotEmpty()) input.update { it.copy(dismissDestTips = false) }
+            }
+        }
+        val provider = transitProvider
+        if (provider != null) {
+            viewModelScope.launch {
+                _plannedSchemes.collectLatest { schemes ->
+                    val hasMetro = schemes.any { scheme ->
+                        scheme.group.legs.any { leg ->
+                            leg.candidateLines.any { it.isMetro || isMetroLineName(it.lineName) }
+                        }
+                    }
+                    if (!hasMetro) return@collectLatest
+                    provider.getMetroLineColors(currentCity.value)
+                        .takeIf { it.isNotEmpty() }?.let { _metroLineColors.value = it }
+                }
             }
         }
     }

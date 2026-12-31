@@ -30,7 +30,7 @@ class MetroApiException(message: String, cause: Throwable? = null) : RuntimeExce
  * 地铁线网客户端。
  *
  * - 线网主体：高德地铁静态数据（`citylist.json` + `{adcode}_drw_{spell}.json`），坐标与渲染字段见官网 subway 组件。
- * - 掌上公交地铁页协议（`mybus.subway.js` 逆向）：`MetroCitys.json` 提供 `citycode ↔ adcode` 城市码映射，
+ * - 地铁页补充协议：`MetroCitys.json` 提供 `citycode ↔ adcode` 城市码映射，
  *   `GetStationServlet?citycode=` 提供站点全称与真实坐标提示，均为明文 HTTPS、无 Cookie/签名。
  *
  * 网络结果只做取数和规范化，缓存与提示失败容错由数据层 MetroRepository 负责。
@@ -66,12 +66,12 @@ class MetroApiClient(
     }
 
     /**
-     * 掌上公交地铁城市表（`MetroCitys.json`）：`citycode`（电话区号式城市码）与高德 `adcode` 的对照。
+     * 地铁页数据源地铁城市表（`MetroCitys.json`）：`citycode`（电话区号式城市码）与高德 `adcode` 的对照。
      * 同一 adcode 可能有多条区级记录（如 010 与 01001～01004 都是 1100），由数据层按城市名挑主记录。
      */
     suspend fun fetchLegacyCities(): List<MetroLegacyCity> {
         val root = requestJson("$legacyBaseUrl/MetroCitys.json", referer = "$legacyBaseUrl/")
-        val list = root as? JsonArray ?: throw MetroApiException("掌上公交地铁城市表格式异常")
+        val list = root as? JsonArray ?: throw MetroApiException("地铁页城市表格式异常")
         return list.mapNotNull { item ->
             val obj = item as? JsonObject ?: return@mapNotNull null
             val code = obj.string("citycode").trim()
@@ -87,7 +87,7 @@ class MetroApiClient(
     }
 
     /**
-     * 掌上公交站点提示（`GetStationServlet?citycode=`）：`info` 的 key 是站名简名，值为站名全称 + GCJ-02 坐标。
+     * 地铁页数据源站点提示（`GetStationServlet?citycode=`）：`info` 的 key 是站名简名，值为站名全称 + GCJ-02 坐标。
      * 与 H5 一致：`status != 1` 视为「无提示」返回空表，不当作错误。
      */
     suspend fun fetchStationHints(cityCode: String): Map<String, MetroStationHint> {

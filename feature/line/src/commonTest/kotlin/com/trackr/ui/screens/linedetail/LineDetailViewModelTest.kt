@@ -189,6 +189,7 @@ class LineDetailViewModelTest {
         announcer: FakeAnnouncer = FakeAnnouncer(),
         cityId: String = "034",
         lineId: String = "line_001",
+        lineNameHint: String = "",
         boardStopName: String = "",
         alightStopName: String = ""
     ): LineDetailViewModel {
@@ -198,6 +199,7 @@ class LineDetailViewModelTest {
             initialTargetOrder = targetOrder,
             initialStationId = stationId,
             initialSource = DataSourceType.CUSTOM,
+            lineNameHint = lineNameHint,
             entryBoardStopName = boardStopName,
             entryAlightStopName = alightStopName,
             settings = fakeRepository.settings,

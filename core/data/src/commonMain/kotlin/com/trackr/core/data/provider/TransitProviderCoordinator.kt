@@ -114,6 +114,10 @@ class TransitProviderCoordinator(
     /** 拉取数据源声明的静态图片（城市图标等）；不支持或失败返回 null */
     suspend fun fetchAsset(url: String): ByteArray? = provider?.fetchAsset(url)
 
+    /** 地铁线路实时识别色表（线路名 → "R,G,B"），由规则端点声明；不支持或失败返回空表 */
+    suspend fun getMetroLineColors(city: TransitCity): Map<String, String> =
+        runCatching { provider?.getMetroLineColors(city).orEmpty() }.getOrDefault(emptyMap())
+
     /**
      * 城市全部线路；数据源不支持「列全部」时返回空表（首页退回搜索）。
      */
