@@ -97,7 +97,7 @@
 
 ### 天气与地铁线网
 
-- **天气**：接入彩云天气与高德地点能力，展示实况、逐小时预报、7 日预报、三日对比、分钟级降水、预警以及限行 / 生活指数；头部接入 [Meteocons](https://meteocons.com/) Lottie 动效。
+- **天气**：接入彩云天气与高德地点能力，展示实况、逐小时预报、7 日预报、三日对比、分钟级降水、预警以及限行 / 生活指数；头部接入 [Meteocons — Animated Weather Icons](https://github.com/basmilius/meteocons)（[官网](https://meteocons.com/)）Lottie 动效。
 - **地铁线网**：以高德地铁静态数据（`webapi.amap.com/subway/data/*`）为主体，结合第三方地铁页明文接口补充城市码映射与站点提示，构建可离线浏览的拓扑线网；纯 Canvas 渲染线路、换乘站、线路色块与八方位站名避让，不依赖公交数据源或高德 Key。
 
 ### 我的与个性化
