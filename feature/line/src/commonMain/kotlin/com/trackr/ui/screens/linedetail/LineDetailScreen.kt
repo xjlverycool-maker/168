@@ -460,7 +460,8 @@ fun LineDetailScreen(
                                         scrollState = stripScrollState,
                                         onSelectStop = { onEvent(LineDetailEvent.SelectStop(it)) },
                                         onSelectBus = { onEvent(LineDetailEvent.FollowBus(it)) },
-                                        modifier = Modifier.fillMaxWidth()
+                                        modifier = Modifier.fillMaxWidth(),
+                                        stopDistancesMeters = static.stopDistancesMeters
                                     )
                                 }
                             }

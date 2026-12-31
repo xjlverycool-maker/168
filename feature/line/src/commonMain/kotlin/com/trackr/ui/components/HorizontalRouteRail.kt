@@ -71,8 +71,6 @@ import org.jetbrains.compose.resources.vectorResource
  * 点整列 = 选这个站，点车标 = 跟随这辆车。
  */
 val HorizontalRailColumnWidth = 56.dp
-private val RailColumnWidth = HorizontalRailColumnWidth
-private val RailSidePadding = 16.dp
 private val RailBusLaneHeight = 36.dp
 private val RailTrackHeight = 24.dp
 private val RailChipWidth = 46.dp
@@ -84,7 +82,6 @@ private val RailVerticalPadding = 16.dp
 private val RailNameExtraHeight = 21.dp
 /** 没有站（还在加载）时按几行估高度 */
 private const val RailDefaultNameLines = 5
-private const val RailColumnWidthValue = 56f
 private const val RailChipWidthValue = 46f
 
 /** 测试用的 tag */
@@ -135,20 +132,6 @@ fun horizontalRailHeight(stops: List<BusStop>): Dp {
     return horizontalRailHeight(stops, charHeight)
 }
 
-/**
- * 车在横条上的浮点站下标；null = 这辆车不在本站表里，不画。
- *
- * 用列表下标算，不用 order - 1：个别数据源的站序不连续、或有重复，按下标才不会画到线外面。
- * 没坐标（[LiveBus.hasValidProgress] 为 false）或已到站时贴目标站，不猜中间的进度。
- */
-internal fun busRailPosition(stops: List<BusStop>, bus: LiveBus): Float? {
-    val index = stops.indexOfFirst { it.order == bus.order }
-    if (index < 0) return null
-    if (bus.isArrived || !bus.hasValidProgress) return index.toFloat()
-    if (index == 0) return 0f
-    return (index - 1) + bus.segmentProgress.coerceIn(0f, 1f)
-}
-
 @Composable
 fun HorizontalRouteRail(
     stops: List<BusStop>,
@@ -158,17 +141,20 @@ fun HorizontalRouteRail(
     scrollState: ScrollState,
     onSelectStop: (BusStop) -> Unit,
     onSelectBus: (LiveBus) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** 与 [stops] 对齐的真实站距（米）；空时按等宽列排布 */
+    stopDistancesMeters: List<Double> = emptyList()
 ) {
     if (stops.isEmpty()) return
 
     val railHeight = horizontalRailHeight(stops)
     val stripHeight = railHeight - RailVerticalPadding
     val nameLines = railNameLines(stops)
-    val contentWidth = RailSidePadding * 2 + RailColumnWidth * stops.size
+    val geometry = remember(stops, stopDistancesMeters) { computeRailGeometry(stops, stopDistancesMeters) }
+    val contentWidth = geometry.contentWidth
     val selectedOrder = selectedStop?.order ?: 1
     val busColors = MaterialTheme.busColors
-    val placements = remember(stops, buses) { placeBuses(stops, buses) }
+    val placements = remember(stops, buses, geometry) { placeBuses(stops, buses, geometry) }
 
     // 没有卡片：轨道和站名直接铺在页面背景上，和竖排走向条一致；左右贴满整宽，组件内留 16dp
     Box(
@@ -202,8 +188,8 @@ fun HorizontalRouteRail(
                             onDrawBehind {
                                 val y = (RailBusLaneHeight + RailTrackHeight / 2).toPx()
                                 for (i in 0 until stops.size - 1) {
-                                    val startX = (RailSidePadding + RailColumnWidth * i + RailColumnWidth / 2).toPx()
-                                    val endX = (RailSidePadding + RailColumnWidth * (i + 1) + RailColumnWidth / 2).toPx()
+                                    val startX = geometry.stationCenterX[i].toPx()
+                                    val endX = geometry.stationCenterX[i + 1].toPx()
                                     drawHorizontalTrackSegment(
                                         startX = startX,
                                         endX = endX,
@@ -232,7 +218,7 @@ fun HorizontalRouteRail(
                         .fillMaxSize()
                         .padding(horizontal = RailSidePadding)
                 ) {
-                    stops.forEach { stop ->
+                    stops.forEachIndexed { index, stop ->
                         RailStopColumn(
                             stop = stop,
                             nameLines = nameLines,
@@ -240,7 +226,7 @@ fun HorizontalRouteRail(
                             isPassed = stop.order < selectedOrder,
                             onSelect = { onSelectStop(stop) },
                             modifier = Modifier
-                                .width(RailColumnWidth)
+                                .width(geometry.columnWidths[index])
                                 .height(stripHeight)
                         )
                     }
@@ -250,7 +236,7 @@ fun HorizontalRouteRail(
                     key(placement.bus.busId) {
                         RailBusChip(
                             bus = placement.bus,
-                            position = placement.position,
+                            positionX = placement.positionX,
                             tier = placement.tier,
                             isSelected = placement.bus.busId == selectedBusId,
                             onClick = { onSelectBus(placement.bus) }
@@ -462,15 +448,16 @@ private fun DrawScope.drawRailBracket(
 @Composable
 private fun RailBusChip(
     bus: LiveBus,
-    position: Float,
+    positionX: Float,
     tier: Int,
     isSelected: Boolean,
     onClick: () -> Unit
 ) {
     val density = LocalDensity.current
     val busColors = MaterialTheme.busColors
-    val animatedPosition by animateFloatAsState(
-        targetValue = position,
+    // 动画目标是绝对 x（dp），列宽按真实站距变化或段内进度变化时都能平滑过渡
+    val animatedPositionX by animateFloatAsState(
+        targetValue = positionX,
         animationSpec = busChipSpringSpec(),
         label = "bus_${bus.busId}"
     )
@@ -495,9 +482,7 @@ private fun RailBusChip(
         border = if (isSelected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
         modifier = Modifier
             .offset {
-                val centerPx = with(density) {
-                    (RailSidePadding + RailColumnWidth * animatedPosition + RailColumnWidth / 2).toPx()
-                }
+                val centerPx = with(density) { animatedPositionX.dp.toPx() }
                 val halfChipPx = with(density) { RailChipWidth.toPx() } / 2f
                 IntOffset(
                     x = (centerPx - halfChipPx).roundToInt(),
@@ -532,23 +517,26 @@ private fun RailBusChip(
 
 private data class RailBusPlacement(
     val bus: LiveBus,
-    val position: Float,
+    val positionX: Float,
     val tier: Int
 )
 
-/** 按位置排车，挤在 [RailChipWidthValue] 以内的车上下错开一层 */
-private fun placeBuses(stops: List<BusStop>, buses: List<LiveBus>): List<RailBusPlacement> {
+/** 按绝对 x 排车，挤在 [RailChipWidthValue] 以内的车上下错开一层 */
+private fun placeBuses(
+    stops: List<BusStop>,
+    buses: List<LiveBus>,
+    geometry: RailGeometry
+): List<RailBusPlacement> {
     val positioned = buses.mapNotNull { bus ->
-        val position = busRailPosition(stops, bus) ?: return@mapNotNull null
-        bus to position
+        val x = geometry.busPositionX(stops, bus) ?: return@mapNotNull null
+        bus to x
     }.sortedBy { it.second }
 
     var lastX = Float.NEGATIVE_INFINITY
     var tier = 0
-    return positioned.map { (bus, position) ->
-        val x = position * RailColumnWidthValue
+    return positioned.map { (bus, x) ->
         tier = if (x - lastX < RailChipWidthValue) (1 - tier) else 0
         lastX = x
-        RailBusPlacement(bus = bus, position = position, tier = tier)
+        RailBusPlacement(bus = bus, positionX = x, tier = tier)
     }
 }

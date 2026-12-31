@@ -591,7 +591,13 @@ data class LineBusesRequest(
     /** 站间路况（相邻轨迹点路段，按数组下标对应）；可选 */
     val trafficSegments: TrafficSegmentsMapping? = null,
     /** 服务端没给 ETA / 到站距离时的本地兜底估算；可选 */
-    val fallbackEstimate: FallbackEstimateMapping? = null
+    val fallbackEstimate: FallbackEstimateMapping? = null,
+    /**
+     * 真实站间距离数组（米）；数组元素为标量数字时 [SegmentValuesMapping.value] 留空对象 `{}`。
+     * 与站表对齐：首项 0.0 且长度 = 站点数，或长度 = 站点数 - 1 均可。
+     * 不写时回退读 [fallbackEstimate] 的 `segmentDistances`，两者都无则不提供站距。
+     */
+    val stopDistances: SegmentValuesMapping? = null
 )
 
 /**

@@ -466,7 +466,12 @@ data class BusLineDetail(
     /** 线路拟合轨迹（已按规则坐标系换算为 WGS-84）；空 = 数据源未提供 */
     val polyline: List<GeoPoint> = emptyList(),
     /** 相邻轨迹点（即相邻站点间路段）的路况；空 = 数据源未提供 */
-    val trafficSegments: List<TrafficSegment> = emptyList()
+    val trafficSegments: List<TrafficSegment> = emptyList(),
+    /**
+     * 相邻站距（米），与 [stops] 对齐：`stopDistancesMeters[i]` = 第 i 站 → 第 i+1 站，
+     * 下标 0 恒为 0.0 占位；空 = 数据源未提供。供横排走向条按真实里程分配列宽。
+     */
+    val stopDistancesMeters: List<Double> = emptyList()
 )
 
 /**

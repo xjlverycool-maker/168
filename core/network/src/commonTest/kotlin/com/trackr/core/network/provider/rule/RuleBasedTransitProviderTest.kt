@@ -829,4 +829,75 @@ class RuleBasedTransitProviderTest {
         // 站名关键字仍走原有子串匹配
         assertEquals(listOf("740"), provider.search(city, "樊家十字").lines.map { it.name })
     }
+
+    @Test
+    fun `真实站距数组解析并修正车辆段内进度`() = runTest {
+        val rule = """
+            {
+              "schemaVersion": 1,
+              "name": "真实站距规则",
+              "baseUrl": "https://stopdist.example.org",
+              "endpoints": {
+                "cities": { "static": ["310100"] },
+                "search": {
+                  "request": { "url": "{{baseUrl}}/search" },
+                  "lines": { "mode": "flat", "itemsPath": "$.lines[*]", "lineId": "$.lineId", "name": "$.name" }
+                },
+                "stop": { "request": { "url": "{{baseUrl}}/stop" }, "stops": { "itemsPath": "$", "name": "$.name" } },
+                "line": {
+                  "request": { "url": "{{baseUrl}}/line" },
+                  "line": {
+                    "lineId": "$.line.lineId", "name": "$.line.name",
+                    "startStop": "$.line.startStop", "endStop": "$.line.endStop"
+                  },
+                  "stops": { "itemsPath": "$.stops[*]", "name": "$.name" },
+                  "targetOrder": "$.targetOrder",
+                  "busesRequest": {
+                    "request": { "url": "{{baseUrl}}/buses" },
+                    "stopDistances": { "itemsPath": "$.stopDistances[*]", "value": {} },
+                    "buses": {
+                      "itemsPath": "$.buses[*]",
+                      "busId": "$.id",
+                      "order": "$.order",
+                      "distanceToTargetMeters": "$.distanceToTgt"
+                    }
+                  }
+                }
+              }
+            }
+        """.trimIndent()
+        val lineJson = """
+            {
+              "line": { "lineId": "L1", "name": "1路", "startStop": "A", "endStop": "D" },
+              "stops": [ { "name": "A" }, { "name": "B" }, { "name": "C" }, { "name": "D" } ],
+              "targetOrder": 3
+            }
+        """.trimIndent()
+        val busesJson = """
+            {
+              "stopDistances": [0.0, 1000.0, 800.0, 500.0],
+              "buses": [
+                { "id": "b_eq", "order": 3, "distanceToTgt": 200 },
+                { "id": "b_lt", "order": 2, "distanceToTgt": 1000 }
+              ]
+            }
+        """.trimIndent()
+        val client = ruleHttpClient { req ->
+            when {
+                req.url.endsWith("/buses") -> MockReply(busesJson)
+                req.url.endsWith("/line") -> MockReply(lineJson)
+                else -> MockReply("""{"lines":[]}""")
+            }
+        }
+        val provider = RuleBasedTransitProvider(client) { approvedConfig(rule) }
+        val detail = provider.getLineDetail(shanghai, LineDetailRequest("L1"))
+
+        assertEquals(listOf(0.0, 1000.0, 800.0, 500.0), detail.stopDistancesMeters)
+        assertEquals(2, detail.buses.size)
+        val byId = detail.buses.associateBy { it.busId }
+        // b_eq 在 2→3 段（长 800m），距第 3 站 200m → 0.75
+        assertEquals(0.75f, byId.getValue("b_eq").segmentProgress, 0.001f)
+        // b_lt 在 1→2 段（长 1000m），距第 3 站 = 800 + 200 = 1000m → 0.8
+        assertEquals(0.8f, byId.getValue("b_lt").segmentProgress, 0.001f)
+    }
 }

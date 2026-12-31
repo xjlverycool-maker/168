@@ -213,4 +213,38 @@ class HorizontalRouteRailUiTest {
             horizontalRailHeight(long, lineHeight)
         )
     }
+
+    @Test
+    fun realStopDistances_widenColumnsAroundLongSegments() {
+        val fourStops = stops + BusStop(stopId = "4", name = "丁", order = 4)
+        composeTestRule.setContent {
+            TrackrTheme {
+                HorizontalRouteRail(
+                    stops = fourStops,
+                    buses = emptyList(),
+                    selectedStop = fourStops[1],
+                    selectedBusId = null,
+                    scrollState = rememberScrollState(),
+                    onSelectStop = {},
+                    onSelectBus = {},
+                    stopDistancesMeters = listOf(0.0, 400.0, 4000.0, 400.0)
+                )
+            }
+        }
+
+        fun widthOf(name: String): Float {
+            val b = composeTestRule.onNodeWithContentDescription(name).getUnclippedBoundsInRoot()
+            return (b.right - b.left).value
+        }
+        val firstWidth = widthOf("汉口路")
+        val secondWidth = widthOf("人民广场")
+        val thirdWidth = widthOf("上海体育馆")
+        val lastWidth = widthOf("丁")
+        assert(secondWidth > firstWidth && secondWidth > lastWidth) {
+            "长站距前一站列应更宽: first=$firstWidth second=$secondWidth third=$thirdWidth last=$lastWidth"
+        }
+        assert(thirdWidth > firstWidth && thirdWidth > lastWidth) {
+            "长站距后一站列应更宽: first=$firstWidth second=$secondWidth third=$thirdWidth last=$lastWidth"
+        }
+    }
 }

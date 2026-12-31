@@ -86,7 +86,9 @@ data class LineStatic(
     val reverseDirection: BusLineDirection?,
     val stops: List<BusStop>,
     val polyline: List<GeoPoint> = emptyList(),
-    val trafficSegments: List<TrafficSegment> = emptyList()
+    val trafficSegments: List<TrafficSegment> = emptyList(),
+    /** 与 [stops] 对齐的真实站距（米）；空 = 数据源未提供或站表缓存预显示 */
+    val stopDistancesMeters: List<Double> = emptyList()
 )
 
 /**
@@ -793,7 +795,8 @@ class LineDetailViewModel(
             reverseDirection = detail.reverseDirection,
             stops = detail.stops,
             polyline = detail.polyline,
-            trafficSegments = detail.trafficSegments
+            trafficSegments = detail.trafficSegments,
+            stopDistancesMeters = detail.stopDistancesMeters
         )
         _uiState.update {
             val static = if (it.static == newStatic) it.static else newStatic

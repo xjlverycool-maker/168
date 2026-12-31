@@ -570,6 +570,7 @@ class RuleBasedTransitProvider(
         var nextDepartureRule = endpoint.nextDepartureFromStart
         val targetOrder = rootReader.readInt(endpoint.targetOrder, request.targetOrder ?: 0)
         var trafficSegments: List<TrafficSegment> = emptyList()
+        var stopDistancesMeters: List<Double> = emptyList()
         val buses = when {
             endpoint.busesRequest != null -> {
                 val br = endpoint.busesRequest
@@ -593,6 +594,9 @@ class RuleBasedTransitProvider(
                     }
                 }
                 trafficSegments = mapTrafficSegments(busesRoot, br.trafficSegments, busesScope)
+                val stopDistancesRaw = (br.stopDistances ?: br.fallbackEstimate?.segmentDistances)
+                    ?.let { readSegmentValues(busesRoot, it, busesScope) }
+                stopDistancesMeters = StopDistanceMath.normalize(stopDistancesRaw.orEmpty(), stops.size)
                 mapLiveBuses(
                     root = busesRoot,
                     mapping = br.buses,
@@ -601,7 +605,8 @@ class RuleBasedTransitProvider(
                     responseCoordSystem = doc.coordSystem.response,
                     scope = busesScope,
                     targetOrder = targetOrder,
-                    segmentFallback = prepareSegmentFallback(busesRoot, br, busesScope, trafficSegments)
+                    segmentFallback = prepareSegmentFallback(busesRoot, br, busesScope, trafficSegments),
+                    stopDistancesMeters = stopDistancesMeters
                 )
             }
             endpoint.buses != null -> {
@@ -630,7 +635,8 @@ class RuleBasedTransitProvider(
             nextDepartureFromStart = nextDepartureReader.readStringOrNull(nextDepartureRule),
             targetOrder = targetOrder,
             polyline = polyline,
-            trafficSegments = trafficSegments
+            trafficSegments = trafficSegments,
+            stopDistancesMeters = stopDistancesMeters
         )
     }
 
@@ -983,7 +989,9 @@ class RuleBasedTransitProvider(
         scope: RuleMapScope
     ): List<Double?> =
         RuleJsonPath.selectAll(root, mapping.itemsPath, RuleValidator.MAX_ITEMS).map { el ->
-            scope.on(el).readDoubleOrNull(mapping.value)
+            // value 留空对象 {} 时直接读标量数字数组元素（如 stopDistances: [0.0, 447.08, ...]）
+            if (mapping.value.paths.isEmpty()) (el as? JsonPrimitive)?.content?.toDoubleOrNull()
+            else scope.on(el).readDoubleOrNull(mapping.value)
         }
 
     private fun mapLiveBuses(
@@ -994,7 +1002,8 @@ class RuleBasedTransitProvider(
         responseCoordSystem: CoordSystemType,
         scope: RuleMapScope,
         targetOrder: Int = 0,
-        segmentFallback: SegmentFallbackContext? = null
+        segmentFallback: SegmentFallbackContext? = null,
+        stopDistancesMeters: List<Double> = emptyList()
     ): List<LiveBus> {
         val items = RuleJsonPath.selectAll(root, mapping.itemsPath, RuleValidator.MAX_ITEMS)
         val stopOrderById = stops.associate { it.stopId to it.order }
@@ -1048,9 +1057,17 @@ class RuleBasedTransitProvider(
                 if (normalized < 0f) normalized + 360f else normalized
             }
 
+            val rawDistanceToTargetMeters = f.readIntOrNull(mapping.distanceToTargetMeters)
+            val progressFromDistances = StopDistanceMath.progress(
+                stopDistances = stopDistancesMeters,
+                order = order,
+                targetOrder = targetOrder,
+                distanceToTargetMeters = rawDistanceToTargetMeters
+            )
             val explicitProgress = f.readDoubleOrNull(mapping.segmentProgress)?.toFloat()
             val segmentProgress = when {
                 isArrived -> 1.0f
+                progressFromDistances != null -> progressFromDistances
                 explicitProgress != null -> explicitProgress.coerceIn(0f, 1f)
                 projectedProgress != null -> projectedProgress.coerceIn(0f, 1f)
                 wgsLat != 0.0 && wgsLng != 0.0 -> RouteProjectionMath.computeSegmentProgress(
@@ -1064,7 +1081,7 @@ class RuleBasedTransitProvider(
             }
 
             // 服务端没给到站距离 / ETA 时，按站间数组兜底估算（服务端给了的字段不动）
-            var distanceToTargetMeters = f.readIntOrNull(mapping.distanceToTargetMeters)
+            var distanceToTargetMeters = rawDistanceToTargetMeters
             var etaSeconds = f.readInt(mapping.etaSeconds, -1)
             if (segmentFallback != null && order >= 1 && targetOrder >= order) {
                 val estimated = SegmentEtaEstimator.estimate(

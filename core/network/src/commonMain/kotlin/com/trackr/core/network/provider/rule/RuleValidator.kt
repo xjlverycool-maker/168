@@ -719,6 +719,10 @@ object RuleValidator {
                     }
                 }
             }
+            br.stopDistances?.let { sd ->
+                checkPath(sd.itemsPath, "endpoints.line.busesRequest.stopDistances.itemsPath")
+                checkField(sd.value, "endpoints.line.busesRequest.stopDistances.value")
+            }
         }
 
         checkStops(eps.stop.stops, "endpoints.stop.stops")
