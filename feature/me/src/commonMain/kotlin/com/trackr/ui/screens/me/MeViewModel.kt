@@ -133,6 +133,9 @@ sealed interface MeEvent {
 /** 点了「导出上车判定记录」但还没有记录（或分享面板打不开）时的提示 */
 const val NO_BOARDING_TRACE_MESSAGE = "还没有判定记录：开着「上车后自动结束追踪」追一次车之后再导出"
 
+/** 系统通知设置页打不开时的兜底指引：不能让「去开启」静默无响应 */
+const val NOTIFICATION_SETTINGS_OPEN_FAILED = "打不开系统通知设置，请手动进入：系统设置 → 应用 → 追客 → 通知，打开「允许通知」"
+
 /** 到站前提醒能选的站数（和通知上「切换」按钮的 1 → 2 → 3 一致） */
 val ALERT_THRESHOLD_CHOICES: List<Int> = listOf(1, 2, 3)
 
@@ -258,7 +261,10 @@ class MeViewModel(
             is MeEvent.SetLiveNotificationEnabled -> settings.setLiveNotificationEnabled(event.enabled)
             is MeEvent.SetShowOnLockScreen -> settings.setShowOnLockScreen(event.enabled)
             MeEvent.OpenLiveUpdateSettings -> liveUpdateAccess?.openSettings()
-            MeEvent.OpenAlertChannelSettings -> notificationHealthAccess?.openAlertChannelSettings()
+            MeEvent.OpenAlertChannelSettings -> {
+                val opened = notificationHealthAccess?.openAlertChannelSettings() ?: false
+                if (!opened) notices.post(NOTIFICATION_SETTINGS_OPEN_FAILED)
+            }
             // 第 30 步只换主题；长辈版导航和页面在第 31–34 步
             is MeEvent.SetElderMode -> settings.setUiMode(if (event.enabled) UiMode.Elder else UiMode.Standard)
             is MeEvent.SetRailMode -> settings.setRailMode(event.mode)
@@ -340,8 +346,11 @@ class MeViewModel(
         locationPolicy = part.locationPolicy,
         locateMode = part.locateMode,
         locationConsented = part.locationConsented,
-        // 和原来一样：实时通知关着时不显示胶囊权限
-        liveUpdate = platform.liveUpdate?.takeIf { part.liveNotification },
+        // 实时通知关着、或系统通知总开关没开时不显示「实时活动通知」行：
+        // 系统通知都没开时它无从生效，通知区只留一条明确的「提醒可能收不到」行动项，避免两条入口互相干扰。
+        liveUpdate = platform.liveUpdate?.takeIf {
+            part.liveNotification && platform.notificationHealth?.notificationsEnabled != false
+        },
         // 只在真有问题时出现，正常时那一行不该占地方
         notificationHealth = platform.notificationHealth?.takeIf { !it.healthy },
         amapKeyStatus = keyStatus,

@@ -413,7 +413,8 @@ fun MeScreen(
                             },
                             value = stringResource(MeRes.string.me_notify_fix),
                             valueColor = TrackrTheme.colors.warn,
-                            onClick = { onEvent(MeEvent.OpenAlertChannelSettings) }
+                            onClick = { onEvent(MeEvent.OpenAlertChannelSettings) },
+                            modifier = Modifier.testTag("row_notify_broken")
                         )
                     }
                     state.liveUpdate?.let { liveUpdate ->

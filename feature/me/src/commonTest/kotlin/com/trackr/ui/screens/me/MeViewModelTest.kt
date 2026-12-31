@@ -25,6 +25,8 @@ import com.trackr.core.testing.MainDispatcherHolder
 import com.trackr.data.repository.FakeScheduledReminderRepository
 import com.trackr.ui.platform.LiveUpdateAccess
 import com.trackr.ui.platform.LiveUpdateStatus
+import com.trackr.ui.platform.NotificationHealth
+import com.trackr.ui.platform.NotificationHealthAccess
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
@@ -70,7 +72,8 @@ class MeViewModelTest {
         switcher: DataSourceSwitcher? = null,
         deviceInfoProvider: DeviceInfoProvider? = null,
         locationPrivacyRepository: InMemoryLocationPrivacyRepository? = null,
-        locationConsentRequester: LocationConsentRequester? = null
+        locationConsentRequester: LocationConsentRequester? = null,
+        notificationHealthAccess: NotificationHealthAccess? = null
     ) = MeViewModel(
         settings = settings,
         reminderRepository = reminders,
@@ -78,6 +81,7 @@ class MeViewModelTest {
         notices = notices,
         liveUpdateAccess = liveUpdateAccess,
         versionName = versionName,
+        notificationHealthAccess = notificationHealthAccess,
         boardingTrace = boardingTrace,
         locationSource = locationSource,
         switcher = switcher,
@@ -590,6 +594,82 @@ class MeViewModelTest {
         targetStopName = "南京东路",
         targetOrder = 5
     )
+
+    @Test
+    fun notificationPermissionOff_hidesLiveUpdateRow_andOpensSystemNotificationSettings() =
+        runTest(main.dispatcher) {
+            val health = FakeNotificationHealthAccess(
+                NotificationHealth(notificationsEnabled = false)
+            )
+            val viewModel = createViewModel(notificationHealthAccess = health)
+            testScheduler.advanceUntilIdle()
+
+            // 通知总开关没开时，通知区只留「提醒可能收不到」一条明确行动项，不再叠「实时活动通知」
+            assertEquals(NotificationHealth(notificationsEnabled = false), viewModel.uiState.value.notificationHealth)
+            assertEquals(null, viewModel.uiState.value.liveUpdate)
+
+            viewModel.onEvent(MeEvent.OpenAlertChannelSettings)
+            assertEquals(1, health.openCount)
+            assertTrue(viewModel.uiState.value.userMessages.isEmpty())
+
+            // 从系统设置回来后开启通知，警告行自动消失、实时活动行恢复
+            health.current = NotificationHealth()
+            viewModel.onScreenResumed()
+            testScheduler.advanceUntilIdle()
+            assertEquals(null, viewModel.uiState.value.notificationHealth)
+            assertEquals(true, viewModel.uiState.value.liveUpdate != null)
+        }
+
+    @Test
+    fun notificationChannelMuted_showsAlertRow_andKeepsLiveUpdateRow() =
+        runTest(main.dispatcher) {
+            val health = FakeNotificationHealthAccess(
+                NotificationHealth(notificationsEnabled = true, alertChannelAudible = false)
+            )
+            val viewModel = createViewModel(notificationHealthAccess = health)
+            testScheduler.advanceUntilIdle()
+
+            assertEquals(false, viewModel.uiState.value.notificationHealth?.alertChannelAudible)
+            assertEquals(true, viewModel.uiState.value.liveUpdate != null)
+
+            viewModel.onEvent(MeEvent.OpenAlertChannelSettings)
+            assertEquals(1, health.openCount)
+        }
+
+    @Test
+    fun notificationSettingsOpenFailed_showsManualGuidanceInsteadOfSilentNoOp() =
+        runTest(main.dispatcher) {
+            val health = FakeNotificationHealthAccess(
+                NotificationHealth(notificationsEnabled = false),
+                openResult = false
+            )
+            val viewModel = createViewModel(notificationHealthAccess = health)
+            testScheduler.advanceUntilIdle()
+
+            viewModel.onEvent(MeEvent.OpenAlertChannelSettings)
+            testScheduler.advanceUntilIdle()
+            assertEquals(1, health.openCount)
+            assertEquals(
+                listOf(NOTIFICATION_SETTINGS_OPEN_FAILED),
+                viewModel.uiState.value.userMessages.map { it.text }
+            )
+        }
+}
+
+/** 通知可靠性体检的 Fake：[openResult] 控制跳转是否成功 */
+class FakeNotificationHealthAccess(
+    var current: NotificationHealth = NotificationHealth(),
+    private val openResult: Boolean = true
+) : NotificationHealthAccess {
+    var openCount: Int = 0
+        private set
+
+    override fun status(): NotificationHealth = current
+
+    override fun openAlertChannelSettings(): Boolean {
+        openCount++
+        return openResult
+    }
 }
 
 /** 状态栏胶囊的 Fake：默认小米、没开权限 */

@@ -211,15 +211,11 @@ class AndroidNotificationHealthAccess(context: Context) : NotificationHealthAcce
         )
     }
 
-    override fun openAlertChannelSettings() {
-        val intent = Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).apply {
-            putExtra(Settings.EXTRA_APP_PACKAGE, appContext.packageName)
-            putExtra(Settings.EXTRA_CHANNEL_ID, ArrivalAlertNotifier.CHANNEL_ID_ALERT)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        val opened = runCatching { appContext.startActivity(intent) }.isSuccess
-        if (!opened) LiveUpdatePromotion.openAppNotificationSettings(appContext)
-    }
+    override fun openAlertChannelSettings(): Boolean =
+        // 统一进应用通知设置页：总开关、「通知类别」都在这一页。
+        // 实测 MIUI / HyperOS（23078RKD5C）对 ACTION_CHANNEL_NOTIFICATION_SETTINGS 静默忽略，
+        // 无论通知总开关是否打开都不会跳转，且 startActivity 不抛异常导致旧代码白屏无反馈。
+        LiveUpdatePromotion.openAppNotificationSettings(appContext)
 }
 
 /** 首页定位写入的最近坐标：仍存在 [ITransitRepository] 里，这里只是把那两个成员露给功能模块 */

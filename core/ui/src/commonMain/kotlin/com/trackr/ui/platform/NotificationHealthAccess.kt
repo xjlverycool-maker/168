@@ -16,8 +16,14 @@ interface NotificationHealthAccess {
     /** 现在的状态；每次回到前台重查（用户可能刚去过系统设置） */
     fun status(): NotificationHealth
 
-    /** 打开「公交到站与进站强提醒」渠道的设置页；渠道不存在时退到应用通知设置 */
-    fun openAlertChannelSettings()
+    /**
+     * 打开系统里这个应用的通知设置页（总开关与「通知类别」都在这一页）。
+     *
+     * 不用 `ACTION_CHANNEL_NOTIFICATION_SETTINGS` 直达渠道：MIUI / HyperOS 等 ROM 对这条 Intent
+     * 会静默忽略（不抛异常、也不启动 Activity），总开关没开时用户点了「去开启」会毫无反应。
+     * 返回是否成功发出跳转；false 时页面要给出手动路径提示，不能静默无反馈。
+     */
+    fun openAlertChannelSettings(): Boolean
 }
 
 /**
