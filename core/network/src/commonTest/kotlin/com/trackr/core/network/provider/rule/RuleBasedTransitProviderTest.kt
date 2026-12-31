@@ -900,4 +900,188 @@ class RuleBasedTransitProviderTest {
         // b_lt 在 1→2 段（长 1000m），距第 3 站 = 800 + 200 = 1000m → 0.8
         assertEquals(0.8f, byId.getValue("b_lt").segmentProgress, 0.001f)
     }
+
+    @Test
+    fun `规则未提供站距时由站表坐标推算供走向条使用`() = runTest {
+        val rule = """
+            {
+              "schemaVersion": 1,
+              "name": "坐标兜底站距规则",
+              "baseUrl": "https://stopdist.example.org",
+              "endpoints": {
+                "cities": { "static": ["310100"] },
+                "search": {
+                  "request": { "url": "{{baseUrl}}/search" },
+                  "lines": { "mode": "flat", "itemsPath": "$.lines[*]", "lineId": "$.lineId", "name": "$.name" }
+                },
+                "stop": { "request": { "url": "{{baseUrl}}/stop" }, "stops": { "itemsPath": "$", "name": "$.name" } },
+                "line": {
+                  "request": { "url": "{{baseUrl}}/line" },
+                  "line": { "lineId": "$.line.lineId", "name": "$.line.name" },
+                  "stops": {
+                    "itemsPath": "$.stops[*]", "name": "$.name", "order": "$.order",
+                    "lat": "$.lat", "lng": "$.lng"
+                  }
+                }
+              }
+            }
+        """.trimIndent()
+        val lineJson = """
+            {
+              "line": { "lineId": "L1", "name": "1路" },
+              "stops": [
+                { "name": "A", "order": 1, "lat": 31.23000, "lng": 121.47000 },
+                { "name": "B", "order": 2, "lat": 31.23000, "lng": 121.47100 },
+                { "name": "C", "order": 3, "lat": 31.23000, "lng": 121.47300 },
+                { "name": "D", "order": 4, "lat": 31.23200, "lng": 121.47300 }
+              ]
+            }
+        """.trimIndent()
+        val client = ruleHttpClient { req ->
+            when {
+                req.url.endsWith("/line") -> MockReply(lineJson)
+                else -> MockReply("""{"lines":[]}""")
+            }
+        }
+        val provider = RuleBasedTransitProvider(client) { approvedConfig(rule) }
+        val detail = provider.getLineDetail(shanghai, LineDetailRequest("L1"))
+
+        assertEquals(4, detail.stops.size)
+        assertEquals(4, detail.stopDistancesMeters.size)
+        assertEquals(0.0, detail.stopDistancesMeters[0])
+        assertEquals(95.2, detail.stopDistancesMeters[1], 3.0)
+        assertEquals(190.4, detail.stopDistancesMeters[2], 5.0)
+        assertEquals(222.4, detail.stopDistancesMeters[3], 5.0)
+    }
+
+    @Test
+    fun `方向隔离 两个方向各自解析自己的站距数组`() = runTest {
+        val rule = """
+            {
+              "schemaVersion": 1,
+              "name": "方向隔离站距规则",
+              "baseUrl": "https://direction.example.org",
+              "endpoints": {
+                "cities": { "static": ["310100"] },
+                "search": {
+                  "request": { "url": "{{baseUrl}}/search" },
+                  "lines": { "mode": "flat", "itemsPath": "$.lines[*]", "lineId": "$.lineId", "name": "$.name" }
+                },
+                "stop": { "request": { "url": "{{baseUrl}}/stop" }, "stops": { "itemsPath": "$", "name": "$.name" } },
+                "line": {
+                  "request": { "url": "{{baseUrl}}/line?lineId={{lineId}}" },
+                  "line": { "lineId": "$.line.lineId", "name": "$.line.name" },
+                  "stops": { "itemsPath": "$.stops[*]", "name": "$.name", "order": "$.order" },
+                  "targetOrder": "$.targetOrder",
+                  "busesRequest": {
+                    "request": { "url": "{{baseUrl}}/buses?lineId={{lineId}}" },
+                    "stopDistances": { "itemsPath": "$.stopDistances[*]", "value": {} },
+                    "buses": {
+                      "itemsPath": "$.buses[*]",
+                      "busId": "$.id",
+                      "order": "$.order",
+                      "distanceToTargetMeters": "$.distanceToTgt"
+                    }
+                  }
+                }
+              }
+            }
+        """.trimIndent()
+        fun lineJson(id: String) = """
+            {
+              "line": { "lineId": "$id", "name": "1路" },
+              "stops": [
+                {"name":"A","order":1}, {"name":"B","order":2},
+                {"name":"C","order":3}, {"name":"D","order":4}
+              ],
+              "targetOrder": 3
+            }
+        """.trimIndent()
+        fun busesJson(distances: String) = """
+            {
+              "stopDistances": $distances,
+              "buses": [ { "id": "b1", "order": 3, "distanceToTgt": 200 } ]
+            }
+        """.trimIndent()
+        val client = ruleHttpClient { req ->
+            when {
+                req.url.contains("/buses?lineId=L1") -> MockReply(busesJson("[0.0, 1000.0, 800.0, 500.0]"))
+                req.url.contains("/buses?lineId=L2") -> MockReply(busesJson("[0.0, 500.0, 400.0, 300.0]"))
+                req.url.contains("/line?lineId=L1") -> MockReply(lineJson("L1"))
+                req.url.contains("/line?lineId=L2") -> MockReply(lineJson("L2"))
+                else -> MockReply("""{"lines":[]}""")
+            }
+        }
+        val provider = RuleBasedTransitProvider(client) { approvedConfig(rule) }
+        val a = provider.getLineDetail(shanghai, LineDetailRequest("L1"))
+        val b = provider.getLineDetail(shanghai, LineDetailRequest("L2"))
+
+        assertEquals(listOf(0.0, 1000.0, 800.0, 500.0), a.stopDistancesMeters)
+        assertEquals(listOf(0.0, 500.0, 400.0, 300.0), b.stopDistancesMeters)
+        assertEquals(0.75f, a.buses.single().segmentProgress, 0.001f)
+        assertEquals(0.50f, b.buses.single().segmentProgress, 0.001f)
+    }
+
+    @Test
+    fun `数组对齐 站表 order 跳号时拒绝真实站距`() = runTest {
+        val rule = """
+            {
+              "schemaVersion": 1,
+              "name": "数组对齐站距规则",
+              "baseUrl": "https://align.example.org",
+              "endpoints": {
+                "cities": { "static": ["310100"] },
+                "search": {
+                  "request": { "url": "{{baseUrl}}/search" },
+                  "lines": { "mode": "flat", "itemsPath": "$.lines[*]", "lineId": "$.lineId", "name": "$.name" }
+                },
+                "stop": { "request": { "url": "{{baseUrl}}/stop" }, "stops": { "itemsPath": "$", "name": "$.name" } },
+                "line": {
+                  "request": { "url": "{{baseUrl}}/line" },
+                  "line": { "lineId": "$.line.lineId", "name": "$.line.name" },
+                  "stops": { "itemsPath": "$.stops[*]", "name": "$.name", "order": "$.order" },
+                  "targetOrder": "$.targetOrder",
+                  "busesRequest": {
+                    "request": { "url": "{{baseUrl}}/buses" },
+                    "stopDistances": { "itemsPath": "$.stopDistances[*]", "value": {} },
+                    "buses": {
+                      "itemsPath": "$.buses[*]",
+                      "busId": "$.id",
+                      "order": "$.order",
+                      "distanceToTargetMeters": "$.distanceToTgt"
+                    }
+                  }
+                }
+              }
+            }
+        """.trimIndent()
+        val lineJson = """
+            {
+              "line": { "lineId": "L1", "name": "1路" },
+              "stops": [
+                {"name":"A","order":1}, {"name":"B","order":2},
+                {"name":"D","order":4}, {"name":"E","order":5}
+              ],
+              "targetOrder": 4
+            }
+        """.trimIndent()
+        val busesJson = """
+            {
+              "stopDistances": [0.0, 1000.0, 800.0, 500.0],
+              "buses": [ { "id": "b1", "order": 4, "distanceToTgt": 200 } ]
+            }
+        """.trimIndent()
+        val client = ruleHttpClient { req ->
+            when {
+                req.url.endsWith("/buses") -> MockReply(busesJson)
+                req.url.endsWith("/line") -> MockReply(lineJson)
+                else -> MockReply("""{"lines":[]}""")
+            }
+        }
+        val provider = RuleBasedTransitProvider(client) { approvedConfig(rule) }
+        val detail = provider.getLineDetail(shanghai, LineDetailRequest("L1"))
+
+        assertTrue(detail.stopDistancesMeters.isEmpty())
+        assertEquals(1.0f, detail.buses.single().segmentProgress, 0.001f)
+    }
 }

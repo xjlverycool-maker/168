@@ -18,7 +18,8 @@ private const val MaxWidthRatio = 2.2f
  * 横排走向条的纯几何布局：列宽、每站中心 x、内容总宽（均含 [RailSidePadding]）。
  *
  * 站距有效时按相邻两段站距的均值相对中位数的比例分配列宽（钳制在 [MinRailColumnWidth, MaxRailColumnWidth]），
- * 让长站距在视觉上真正更长；缺站距、长度不对齐或含非法值时退化为等宽 [HorizontalRailColumnWidth]。
+ * 让长站距在视觉上真正更长；站距来自数据源真实站间里程，缺失时由站表坐标推算地理距离，
+ * 两者皆不可得（缺站距、长度不对齐或含非法值）时退化为等宽 [HorizontalRailColumnWidth]。
  * 计算过程无组合、无动画、无状态槽，可直接单测。
  */
 internal data class RailGeometry(

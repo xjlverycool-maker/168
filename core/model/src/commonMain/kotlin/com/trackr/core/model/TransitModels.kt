@@ -469,7 +469,8 @@ data class BusLineDetail(
     val trafficSegments: List<TrafficSegment> = emptyList(),
     /**
      * 相邻站距（米），与 [stops] 对齐：`stopDistancesMeters[i]` = 第 i 站 → 第 i+1 站，
-     * 下标 0 恒为 0.0 占位；空 = 数据源未提供。供横排走向条按真实里程分配列宽。
+     * 下标 0 恒为 0.0 占位；空 = 数据源无站距且站表缺坐标。供横排走向条按真实里程分配列宽。
+     * 数据源未提供真实站距时由站表 WGS84 坐标推算地理距离（仅用于列宽，不用于车辆段内进度）。
      */
     val stopDistancesMeters: List<Double> = emptyList()
 )

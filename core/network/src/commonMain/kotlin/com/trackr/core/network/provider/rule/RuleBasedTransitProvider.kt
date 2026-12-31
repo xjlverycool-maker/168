@@ -570,7 +570,8 @@ class RuleBasedTransitProvider(
         var nextDepartureRule = endpoint.nextDepartureFromStart
         val targetOrder = rootReader.readInt(endpoint.targetOrder, request.targetOrder ?: 0)
         var trafficSegments: List<TrafficSegment> = emptyList()
-        var stopDistancesMeters: List<Double> = emptyList()
+        // 方向隔离：站距档案只按当前方向的 lineId 与站表 order 构建，反方向不参与
+        var directionProfile: DirectionDistanceProfile? = null
         val buses = when {
             endpoint.busesRequest != null -> {
                 val br = endpoint.busesRequest
@@ -596,7 +597,11 @@ class RuleBasedTransitProvider(
                 trafficSegments = mapTrafficSegments(busesRoot, br.trafficSegments, busesScope)
                 val stopDistancesRaw = (br.stopDistances ?: br.fallbackEstimate?.segmentDistances)
                     ?.let { readSegmentValues(busesRoot, it, busesScope) }
-                stopDistancesMeters = StopDistanceMath.normalize(stopDistancesRaw.orEmpty(), stops.size)
+                directionProfile = DirectionDistanceProfile.resolveReal(
+                    directionId = lineDir.lineId,
+                    stops = stops,
+                    rawDistances = stopDistancesRaw
+                )
                 mapLiveBuses(
                     root = busesRoot,
                     mapping = br.buses,
@@ -606,7 +611,8 @@ class RuleBasedTransitProvider(
                     scope = busesScope,
                     targetOrder = targetOrder,
                     segmentFallback = prepareSegmentFallback(busesRoot, br, busesScope, trafficSegments),
-                    stopDistancesMeters = stopDistancesMeters
+                    directionId = lineDir.lineId,
+                    directionProfile = directionProfile
                 )
             }
             endpoint.buses != null -> {
@@ -617,13 +623,19 @@ class RuleBasedTransitProvider(
                     orderResolve = endpoint.busesOrderResolve,
                     responseCoordSystem = doc.coordSystem.response,
                     scope = scope,
-                    targetOrder = targetOrder
+                    targetOrder = targetOrder,
+                    directionId = lineDir.lineId
                 )
             }
             else -> emptyList()
         }
 
         val operatingState = parseOperatingState(stateReader.readString(stateRule, "RUNNING"))
+        // 数据源提供真实站距时优先使用；否则由同方向站表坐标推算地理站距，让横排走向条按里程分配列宽。
+        // 坐标推算值只进 stopDistancesMeters，不参与车辆段内进度（避免直线距离与道路里程偏差影响进度）。
+        val railStopDistances = directionProfile?.stopDistances
+            ?: DirectionDistanceProfile.fromCoordinates(lineDir.lineId, stops)?.stopDistances
+            ?: emptyList()
 
         BusLineDetail(
             line = lineDir,
@@ -636,7 +648,7 @@ class RuleBasedTransitProvider(
             targetOrder = targetOrder,
             polyline = polyline,
             trafficSegments = trafficSegments,
-            stopDistancesMeters = stopDistancesMeters
+            stopDistancesMeters = railStopDistances
         )
     }
 
@@ -1003,7 +1015,8 @@ class RuleBasedTransitProvider(
         scope: RuleMapScope,
         targetOrder: Int = 0,
         segmentFallback: SegmentFallbackContext? = null,
-        stopDistancesMeters: List<Double> = emptyList()
+        directionId: String = "",
+        directionProfile: DirectionDistanceProfile? = null
     ): List<LiveBus> {
         val items = RuleJsonPath.selectAll(root, mapping.itemsPath, RuleValidator.MAX_ITEMS)
         val stopOrderById = stops.associate { it.stopId to it.order }
@@ -1058,11 +1071,12 @@ class RuleBasedTransitProvider(
             }
 
             val rawDistanceToTargetMeters = f.readIntOrNull(mapping.distanceToTargetMeters)
-            val progressFromDistances = StopDistanceMath.progress(
-                stopDistances = stopDistancesMeters,
+            val progressFromDistances = directionProfile?.progressFor(
+                directionId = directionId,
                 order = order,
                 targetOrder = targetOrder,
-                distanceToTargetMeters = rawDistanceToTargetMeters
+                distanceToTargetMeters = rawDistanceToTargetMeters,
+                isArrived = isArrived
             )
             val explicitProgress = f.readDoubleOrNull(mapping.segmentProgress)?.toFloat()
             val segmentProgress = when {
