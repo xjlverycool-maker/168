@@ -1,13 +1,13 @@
 {
-  "versionCode": 103,
-  "versionName": "1.0.3",
+  "versionCode": 104,
+  "versionName": "1.0.4",
   "minSupportedVersionCode": 1,
-  "changelog": "fix(route): 修复路线规划高德线路编号未对齐导致的 0002 业务错误，版本升至 1.0.3/103",
-  "downloadUrl": "https://github.com/xjlverycool-maker/168/releases/tag/v1.0.3",
+  "changelog": "fix(notify): 修复 MIUI/HyperOS 通知设置跳转静默无响应，版本升至 1.0.4/104",
+  "downloadUrl": "https://github.com/xjlverycool-maker/168/releases/tag/v1.0.4",
   "downloadUrls": {
-    "arm64-v8a": "https://github.com/xjlverycool-maker/168/releases/download/v1.0.3/trackr-1.0.3-arm64-v8a.apk",
-    "armeabi-v7a": "https://github.com/xjlverycool-maker/168/releases/download/v1.0.3/trackr-1.0.3-armeabi-v7a.apk"
+    "arm64-v8a": "https://github.com/xjlverycool-maker/168/releases/download/v1.0.4/trackr-1.0.4-arm64-v8a.apk",
+    "armeabi-v7a": "https://github.com/xjlverycool-maker/168/releases/download/v1.0.4/trackr-1.0.4-armeabi-v7a.apk"
   },
-  "publishTime": "2026-12-30",
+  "publishTime": "2026-12-31",
   "forceUpdate": false
 }
