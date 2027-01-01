@@ -53,7 +53,6 @@ import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
-import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -93,7 +92,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 import org.jetbrains.compose.resources.ExperimentalResourceApi
-import org.jetbrains.compose.resources.decodeToImageBitmap
 import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.resources.vectorResource
 
@@ -265,23 +263,12 @@ private data class CityLogoArt(
     val backdrop: Color?
 )
 
-/** 图标 URL 是内容寻址的，解码与底色分析只在首次加载时做一次，跨弹窗复用 */
+/** 图标 URL 是内容寻址的，解码与底色分析只在首次加载时做一次，跨弹窗复用；上限 32 张防止驻留内存只增不减 */
 private object CityLogoCache {
-    val arts = mutableMapOf<String, CityLogoArt>()
+    val arts = BoundedLogoLruCache<String, CityLogoArt>(maxEntries = 32)
 }
 
 private val MUNICIPALITY_NAMES = setOf("北京", "上海", "天津", "重庆")
-
-/** 圆环带采样范围（相对外接圆半径），避开最外层抗锯齿边缘 */
-private const val LOGO_RING_INNER = 0.88f
-private const val LOGO_RING_OUTER = 0.96f
-
-/** 超出此半径视为圆外区域，用来检测圆外装饰元素 */
-private const val LOGO_OUTSIDE_RADIUS = 1.03f
-
-/** 圆外不透明像素占比超过该值说明不是标准纯圆图标，降级 */
-private const val LOGO_OUTSIDE_OPAQUE_MAX = 0.02f
-private const val LOGO_MIN_RING_SAMPLES = 16
 
 /** 卡片最大 104dp，3x 屏约 312px；缓存 320px 足够清晰且内存只有原图的四分之一 */
 private const val LOGO_CACHE_MAX_PX = 320
@@ -317,7 +304,7 @@ private fun rememberCityLogoArt(
     url: String?,
     load: (suspend (String) -> ByteArray?)?
 ): CityLogoArt? {
-    val art by produceState(initialValue = url?.let { CityLogoCache.arts[it] }, url) {
+    val art by produceState(initialValue = url?.let { CityLogoCache.arts.get(it) }, url) {
         val target = url ?: return@produceState
         val loader = load ?: return@produceState
         if (value == null) {
@@ -325,86 +312,18 @@ private fun rememberCityLogoArt(
             val result = bytes?.let {
                 withContext(Dispatchers.Default) {
                     runCatching {
-                        val bitmap = downscaleLogo(it.decodeToImageBitmap())
-                        CityLogoArt(bitmap, analyzeLogoBackdrop(bitmap))
+                        val bitmap = downscaleLogo(
+                            it.decodeSampledCityLogo(targetMaxSidePx = LOGO_CACHE_MAX_PX)
+                        )
+                        CityLogoArt(bitmap, analyzeLogoBackdropSparse(bitmap))
                     }.getOrNull()
                 }
             }
-            if (result != null) CityLogoCache.arts[target] = result
+            if (result != null) CityLogoCache.arts.put(target, result)
             value = result
         }
     }
     return art
-}
-
-/**
- * 采样圆形插画外环的底色，让卡片的四个透明角与圆形同色、视觉上连成一整块。
- * 任一保险触发（圆外有装饰元素 / 圆环采样不足 / 底色过亮）都返回 null，由调用方降级。
- */
-private fun analyzeLogoBackdrop(bitmap: ImageBitmap): Color? {
-    val width = bitmap.width
-    val height = bitmap.height
-    if (width < 32 || height < 32) return null
-    val pixels = bitmap.toPixelMap()
-    val centerX = (width - 1) / 2f
-    val centerY = (height - 1) / 2f
-    val radius = minOf(width, height) / 2f
-    val ringInner2 = (radius * LOGO_RING_INNER).let { it * it }
-    val ringOuter2 = (radius * LOGO_RING_OUTER).let { it * it }
-    val outside2 = (radius * LOGO_OUTSIDE_RADIUS).let { it * it }
-    val step = maxOf(1, minOf(width, height) / 160)
-
-    val reds = ArrayList<Int>(1024)
-    val greens = ArrayList<Int>(1024)
-    val blues = ArrayList<Int>(1024)
-    var outsideTotal = 0
-    var outsideOpaque = 0
-
-    var y = 0
-    while (y < height) {
-        var x = 0
-        while (x < width) {
-            val dx = x - centerX
-            val dy = y - centerY
-            val distance2 = dx * dx + dy * dy
-            val color = pixels[x, y]
-            if (distance2 > outside2) {
-                outsideTotal++
-                if (color.alpha > 0.08f) outsideOpaque++
-            } else if (distance2 in ringInner2..ringOuter2 && color.alpha > 0.9f) {
-                reds.add((color.red * 255f).roundToInt())
-                greens.add((color.green * 255f).roundToInt())
-                blues.add((color.blue * 255f).roundToInt())
-            }
-            x += step
-        }
-        y += step
-    }
-
-    if (outsideTotal == 0) return null
-    val strictCircle = outsideOpaque.toFloat() / outsideTotal <= LOGO_OUTSIDE_OPAQUE_MAX
-    if (!strictCircle || reds.size < LOGO_MIN_RING_SAMPLES) return null
-
-    return constrainLogoBackdrop(median(reds), median(greens), median(blues))
-}
-
-private fun median(values: MutableList<Int>): Int {
-    values.sort()
-    val mid = values.size / 2
-    return if (values.size % 2 == 0) (values[mid - 1] + values[mid]) / 2 else values[mid]
-}
-
-/**
- * 亮度约束：接近纯白会和弹窗背景融在一起，过暗显得压抑；返回 null 即降级。
- * 注意不做调色——浅色插画的 HSL 饱和度普遍接近 1，钳制会改色并让四角与圆缘出现色差，
- * 这里只做接受区间判断，通过的色一律用环带中位数原值，保证无缝。
- */
-private fun constrainLogoBackdrop(red: Int, green: Int, blue: Int): Color? {
-    val max = maxOf(red, green, blue) / 255f
-    val min = minOf(red, green, blue) / 255f
-    val lightness = (max + min) / 2f
-    if (lightness > 0.94f || lightness < 0.15f) return null
-    return Color(red, green, blue)
 }
 
 /**

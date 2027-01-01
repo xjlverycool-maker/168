@@ -63,6 +63,8 @@ compottie = "2.4.0"
 deviceCompat = "2.6"
 # 轻量彩带粒子动画（仅 Android 产物；只在 :core:ui 的 androidMain 引入，iOS 走 Canvas/空实现）
 konfetti = "2.2.0"
+# 隔离对照演示：Landscapist 核心解码/缓存引擎（仅 :feature:bus androidMain playground，不进生产城市图标链路）
+landscapistCore = "2.13.2"
 
 materialKolor = "5.0.1"
 
@@ -168,6 +170,8 @@ coil-gif = { group = "io.coil-kt.coil3", name = "coil-gif", version.ref = "coil"
 compottie = { group = "io.github.alexzhirkevich", name = "compottie", version.ref = "compottie" }
 # 庆祝彩带粒子（Android 专用，仅 :core:ui androidMain 引用）
 konfetti-compose = { group = "nl.dionsegijn", name = "konfetti-compose", version.ref = "konfetti" }
+# 隔离对照演示：Landscapist 核心引擎（仅 :feature:bus androidMain playground，不进入生产城市图标链路）
+landscapist-core = { group = "com.github.skydoves", name = "landscapist-core", version.ref = "landscapistCore" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

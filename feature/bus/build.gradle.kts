@@ -19,10 +19,14 @@ kotlin {
             // 公告多图：AsyncImage + 复用 Ktor HttpClient 的网络 fetcher
             implementation(libs.coil.compose)
             implementation(libs.coil.network.ktor3)
+            // 城市图标有界 LRU 锁（commonMain 纯 Kotlin）
+            implementation(libs.atomicfu)
         }
         androidMain.dependencies {
             // 公告尾部引导图是 GIF，Android 需要显式的动图解码器（API 28+ 用 AnimatedImageDecoder）
             implementation(libs.coil.gif)
+            // 隔离对照演示：Landscapist 核心解码/内存缓存引擎，只被 playground 引用，不接生产城市图标链路
+            implementation(libs.landscapist.core)
         }
     }
 }
