@@ -1,15 +1,5 @@
 package com.trackr.feature.bus.home
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -28,6 +18,7 @@ import com.trackr.core.designsystem.resources.action_end
 import com.trackr.core.designsystem.theme.TrackrTheme
 import com.trackr.core.designsystem.theme.eta
 import com.trackr.ui.animation.LocalAnimationEnabled
+import com.trackr.ui.components.arrival.RollingDigitsText
 import com.trackr.ui.components.arrival.arrivalToneColor
 import org.jetbrains.compose.resources.stringResource
 
@@ -68,29 +59,12 @@ internal fun TrackingCard(
                 }
             }
             Column(modifier = Modifier.padding(end = dimens.spaceM)) {
-                val animationsEnabled = LocalAnimationEnabled.current
-                AnimatedContent(
-                    targetState = card.arrival.big,
-                    transitionSpec = {
-                        if (animationsEnabled) {
-                            (fadeIn(tween(180, easing = FastOutSlowInEasing)) +
-                                slideInVertically(tween(180, easing = FastOutSlowInEasing)) { it / 3 }) togetherWith
-                                (fadeOut(tween(120, easing = FastOutSlowInEasing)) +
-                                    slideOutVertically(tween(120, easing = FastOutSlowInEasing)) { -it / 3 })
-                        } else {
-                            EnterTransition.None togetherWith ExitTransition.None
-                        }
-                    },
-                    label = "bus_tracking_arrival"
-                ) { text ->
-                    Text(
-                        text = text,
-                        style = MaterialTheme.typography.eta,
-                        color = arrivalToneColor(card.arrival.tone),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+                RollingDigitsText(
+                    text = card.arrival.big,
+                    style = MaterialTheme.typography.eta,
+                    color = arrivalToneColor(card.arrival.tone),
+                    animationsEnabled = LocalAnimationEnabled.current
+                )
                 if (card.detail.isNotBlank()) {
                     Text(text = card.detail, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }

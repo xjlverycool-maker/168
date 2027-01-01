@@ -104,9 +104,28 @@ class OnboardingDialogOrderTest {
         composeTestRule.onNodeWithText(disclosure).assertDoesNotExist()
         composeTestRule.onNodeWithText(fontPrompt).assertDoesNotExist()
 
+        // 真实系统在回调 granted 时会同时把权限写进包状态，复查依赖这一点
+        grant(
+            Manifest.permission.ACCESS_FINE_LOCATION,
+            Manifest.permission.ACCESS_COARSE_LOCATION
+        )
         answerPermissionRequest(granted = true)
         assertEquals(1, locationGrantedCalls)
         composeTestRule.onNodeWithText(fontPrompt).assertExists()
+    }
+
+    @Test
+    fun callbackGrantedButStillDenied_recheckBlocksActivationAndShowsManualPath() {
+        // 模拟 ROM 假授予：回调报 granted，但系统真实权限状态仍为拒绝
+        grant(Manifest.permission.POST_NOTIFICATIONS)
+        setContent()
+        composeTestRule.onNodeWithText("同意并授权").performClick()
+        composeTestRule.waitForIdle()
+
+        answerPermissionRequest(granted = true)
+        assertEquals(0, locationGrantedCalls)
+        composeTestRule.onNodeWithText("定位权限未生效").assertExists()
+        composeTestRule.onNodeWithText(fontPrompt).assertDoesNotExist()
     }
 
     @Test

@@ -12,5 +12,12 @@ interface BackgroundLocationRequester {
     fun request()
 }
 
+/**
+ * @param onResult 权限结果返回 / 从系统设置页回来时刷新页面状态
+ * @param onSettingsOpenFailed 无法打开系统设置页时回调，由页面给出手动路径提示，避免静默无反馈
+ */
 @Composable
-expect fun rememberBackgroundLocationRequester(onResult: () -> Unit): BackgroundLocationRequester?
+expect fun rememberBackgroundLocationRequester(
+    onResult: () -> Unit,
+    onSettingsOpenFailed: () -> Unit = {},
+): BackgroundLocationRequester?

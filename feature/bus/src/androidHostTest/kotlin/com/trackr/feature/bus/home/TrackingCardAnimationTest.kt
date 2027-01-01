@@ -56,4 +56,55 @@ class TrackingCardAnimationTest {
         // 动画关闭时是瞬时替换：不会同时保留旧文案
         composeTestRule.onNodeWithText("3 分钟").assertDoesNotExist()
     }
+
+    @Test
+    fun arrivalText_carryOver_withAnimationDisabled_landsOnTenMinutes() {
+        val arrival = mutableStateOf(card("9 分钟"))
+        composeTestRule.setContent {
+            TrackrTheme {
+                CompositionLocalProvider(LocalAnimationEnabled provides false) {
+                    TrackingCard(card = arrival.value, onOpen = {}, onStop = {})
+                }
+            }
+        }
+
+        composeTestRule.runOnIdle { arrival.value = card("10 分钟") }
+
+        composeTestRule.onNodeWithText("10 分钟").assertExists()
+        composeTestRule.onNodeWithText("9 分钟").assertDoesNotExist()
+    }
+
+    @Test
+    fun arrivalText_borrow_withAnimationDisabled_landsOnNineMinutes() {
+        val arrival = mutableStateOf(card("10 分钟"))
+        composeTestRule.setContent {
+            TrackrTheme {
+                CompositionLocalProvider(LocalAnimationEnabled provides false) {
+                    TrackingCard(card = arrival.value, onOpen = {}, onStop = {})
+                }
+            }
+        }
+
+        composeTestRule.runOnIdle { arrival.value = card("9 分钟") }
+
+        composeTestRule.onNodeWithText("9 分钟").assertExists()
+        composeTestRule.onNodeWithText("10 分钟").assertDoesNotExist()
+    }
+
+    @Test
+    fun arrivalText_withAnimationEnabled_landsOnNewText() {
+        val arrival = mutableStateOf(card("3 分钟"))
+        composeTestRule.setContent {
+            TrackrTheme {
+                TrackingCard(card = arrival.value, onOpen = {}, onStop = {})
+            }
+        }
+
+        composeTestRule.runOnIdle { arrival.value = card("2 分钟") }
+        composeTestRule.waitForIdle()
+
+        // 语义树合并为完整大字（读屏不读碎数字位）；逐位静止由 RollingDigitsDiffTest 覆盖
+        composeTestRule.onNodeWithText("2 分钟").assertExists()
+        composeTestRule.onNodeWithText("3 分钟").assertDoesNotExist()
+    }
 }

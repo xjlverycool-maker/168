@@ -10,9 +10,11 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -117,6 +119,10 @@ internal fun LocationPermissionOnboarding(
     // 下面的 LaunchedEffect 跑完（且隐私状态已从 DataStore 读出）前还不知道要不要弹告知：先别组合后面的内容，免得闪一帧
     var checked by remember { mutableStateOf(false) }
     var showConsentDialog by rememberSaveable { mutableStateOf(false) }
+    // 系统回调报已授权，但复查真实状态仍为拒绝（ROM 永久拒绝 / 设置页无效，不能当成授权成功）
+    var permissionRecheckFailed by rememberSaveable { mutableStateOf(false) }
+    // Manifest 未声明待申请权限，或设置页跳转失败：给手动路径，避免「点了没反应」
+    var showManualSettingsHint by rememberSaveable { mutableStateOf(false) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
@@ -125,13 +131,22 @@ internal fun LocationPermissionOnboarding(
         val locationGranted = grants[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
             grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true
         if (locationGranted) {
-            onLocationGranted()
+            if (AndroidPermissionChecks.isLocationActuallyGranted(context)) {
+                permissionRecheckFailed = false
+                onLocationGranted()
+            } else {
+                // 回调与实际授权不一致：不激活自动定位，改走手动设置引导
+                permissionRecheckFailed = true
+            }
         }
     }
-    val requestPermissions: (Array<String>) -> Unit = { permissions ->
-        if (permissions.isNotEmpty()) {
+    val requestPermissions: (Array<String>) -> Unit = { requested ->
+        val declared = AndroidPermissionChecks.filterDeclared(context, requested)
+        if (declared.isNotEmpty()) {
             awaitingPermissionResult = true
-            permissionLauncher.launch(permissions)
+            permissionLauncher.launch(declared)
+        } else {
+            showManualSettingsHint = true
         }
     }
 
@@ -219,7 +234,49 @@ internal fun LocationPermissionOnboarding(
         )
     }
 
-    if (checked && !showConsentDialog && !awaitingPermissionResult && !consentWriteInFlight) {
+    // 「说明 → 申请 → 复查」闭环的最后一环：复查失败或无法发请求时，给可执行的设置路径，不静默吞掉
+    if (permissionRecheckFailed || showManualSettingsHint) {
+        val recheckFailed = permissionRecheckFailed
+        AlertDialog(
+            onDismissRequest = {
+                permissionRecheckFailed = false
+                showManualSettingsHint = false
+            },
+            title = {
+                Text(if (recheckFailed) "定位权限未生效" else "需要手动开启权限")
+            },
+            text = {
+                Text(
+                    if (recheckFailed) {
+                        "系统返回已授权，但当前仍无法读取位置。请到系统设置中关闭再重新打开定位权限；若仍不生效，可清除应用数据后重试。"
+                    } else {
+                        "无法直接打开系统权限设置，请手动进入：设置 → 应用管理 → 追客 → 权限 → 位置信息 / 通知。"
+                    }
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val opened = AndroidPermissionChecks.openAppSettings(context)
+                        permissionRecheckFailed = false
+                        showManualSettingsHint = !opened
+                    }
+                ) { Text("去设置") }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        permissionRecheckFailed = false
+                        showManualSettingsHint = false
+                    }
+                ) { Text("知道了") }
+            },
+        )
+    }
+
+    if (checked && !showConsentDialog && !awaitingPermissionResult && !consentWriteInFlight &&
+        !permissionRecheckFailed && !showManualSettingsHint
+    ) {
         afterOnboarding()
     }
 }

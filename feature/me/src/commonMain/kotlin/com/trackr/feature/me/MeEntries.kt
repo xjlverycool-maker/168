@@ -50,6 +50,7 @@ import com.trackr.ui.screens.me.rememberJsonFilePicker
 import com.trackr.ui.screens.me.MeEvent
 import com.trackr.ui.screens.me.MeScreen
 import com.trackr.ui.screens.me.MeViewModel
+import com.trackr.ui.screens.me.MeNotices
 import com.trackr.ui.screens.me.PredictiveBackPreviewScreen
 import com.trackr.ui.screens.me.rememberBackgroundLocationRequester
 import com.trackr.ui.screens.me.ReminderEditEvent
@@ -143,7 +144,13 @@ private fun MeRoute(viewModel: MeViewModel, navigator: TrackrNavigator) {
         onPauseOrDispose { }
     }
 
-    val bgLocationRequester = rememberBackgroundLocationRequester { viewModel.onScreenResumed() }
+    val notices: MeNotices = koinInject()
+    val bgLocationRequester = rememberBackgroundLocationRequester(
+        onResult = { viewModel.onScreenResumed() },
+        onSettingsOpenFailed = {
+            notices.post("无法打开系统设置，请手动进入：设置 → 应用管理 → 追客 → 权限 → 位置信息")
+        },
+    )
 
     // 跳转只在 RESUMED 时做（防连点压两层，和 dropUnlessResumed 一样）
     val lifecycleOwner = LocalLifecycleOwner.current
