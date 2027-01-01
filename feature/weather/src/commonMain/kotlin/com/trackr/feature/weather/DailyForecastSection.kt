@@ -2,11 +2,14 @@
 
 package com.trackr.feature.weather
 
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -22,12 +25,22 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.toImmutableList
 
 /** 逐日预报默认展示天数；展开后展示上游返回的全部 15~16 天。 */
 const val DEFAULT_DAILY_COUNT: Int = 7
@@ -35,6 +48,8 @@ const val DEFAULT_DAILY_COUNT: Int = 7
 /**
  * 15~16 天逐日预报列表：
  * - 默认折叠展示前 [DEFAULT_DAILY_COUNT] 天，点击「展开全部」一键展开全部天数；
+ * - 顶部新增高/低温双线温度带轮廓，与下方列表共用 [selectedDateKey] 单一状态源，
+ *   点击轮廓对应日期可同时切换行高亮与生活指数；
  * - 每行含日期 / 天气图标与文案 / 最低温 / [TemperatureRangeBar] / 最高温，温度条在全部天数共用温标；
  * - 每行可点击：按 `yyyy-MM-dd` 发出 [onSelectDate]，与生活指数卡片联动切换对应日期的穿衣 / 路况 / 洗车建议；
  *   当前选中日期使用 `primaryContainer / onPrimaryContainer` 高亮。
@@ -49,7 +64,11 @@ fun DailyForecastSection(
     onSelectDate: (String) -> Unit = {},
 ) {
     if (daily.isEmpty()) return
-    val visible = if (isExpanded) daily else daily.take(DEFAULT_DAILY_COUNT)
+    val visible: ImmutableList<DailyPointUi> = if (isExpanded) {
+        daily
+    } else {
+        daily.take(DEFAULT_DAILY_COUNT).toImmutableList()
+    }
     val canExpand = daily.size > DEFAULT_DAILY_COUNT
 
     ElevatedCard(
@@ -93,6 +112,16 @@ fun DailyForecastSection(
                         )
                     }
                 }
+            }
+            if (visible.size >= 2) {
+                DailyTrendBand(
+                    daily = visible,
+                    selectedDateKey = selectedDateKey,
+                    onSelectDate = onSelectDate,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(64.dp),
+                )
             }
             visible.forEachIndexed { index, day ->
                 val isSelected = selectedDateKey != null && day.dateKey == selectedDateKey
@@ -193,6 +222,92 @@ fun DailyForecastSection(
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun DailyTrendBand(
+    daily: ImmutableList<DailyPointUi>,
+    selectedDateKey: String?,
+    onSelectDate: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val highColor = MaterialTheme.colorScheme.primary
+    val lowColor = MaterialTheme.colorScheme.tertiary
+    val bandColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)
+    val guideColor = MaterialTheme.colorScheme.outlineVariant
+    val (minTemp, span) = temperatureScale(daily.flatMap { listOf(it.lowValue, it.highValue) })
+    val selectedIndex = daily.indexOfFirst { it.dateKey == selectedDateKey }
+
+    Canvas(
+        modifier = modifier
+            .testTag("weather_daily_trend")
+            .semantics(mergeDescendants = true) {
+                contentDescription = "逐日温度趋势，点击选择日期"
+                onClick {
+                    val key = if (selectedIndex >= 0) {
+                        daily[selectedIndex].dateKey
+                    } else {
+                        daily.firstOrNull()?.dateKey.orEmpty()
+                    }
+                    if (key.isNotBlank()) onSelectDate(key)
+                    true
+                }
+            }
+            .pointerInput(daily, onSelectDate) {
+                detectTapGestures { offset ->
+                    val xs = daily.indices.map { size.width * (it + 0.5f) / daily.size }
+                    val index = nearestIndexByX(offset.x, xs)
+                    val key = daily.getOrNull(index)?.dateKey.orEmpty()
+                    if (key.isNotBlank()) onSelectDate(key)
+                }
+            },
+    ) {
+        val pad = 6.dp.toPx()
+        val usable = (size.height - pad * 2f).coerceAtLeast(1f)
+        fun yOf(value: Double): Float = pad + usable * (1f - normalizeTemperature(value, minTemp, span))
+        fun xOf(index: Int): Float = size.width * (index + 0.5f) / daily.size
+        val highPoints = daily.mapIndexed { i, day -> ChartPoint(xOf(i), yOf(day.highValue)) }
+        val lowPoints = daily.mapIndexed { i, day -> ChartPoint(xOf(i), yOf(day.lowValue)) }
+        val highSegments = monotoneCubicSegments(highPoints)
+        val lowSegments = monotoneCubicSegments(lowPoints)
+
+        if (selectedIndex in daily.indices) {
+            val x = xOf(selectedIndex)
+            drawLine(
+                color = guideColor,
+                start = Offset(x, 0f),
+                end = Offset(x, size.height),
+                strokeWidth = 1.dp.toPx(),
+            )
+        }
+        val bandPath = Path().apply {
+            appendMonotoneCubicSegments(highSegments)
+            appendMonotoneCubicSegmentsReversed(lowSegments)
+            close()
+        }
+        drawPath(path = bandPath, color = bandColor)
+        val stroke = Stroke(
+            width = 2.dp.toPx(),
+            cap = StrokeCap.Round,
+            join = StrokeJoin.Round,
+        )
+        drawPath(
+            path = Path().apply { appendMonotoneCubicSegments(highSegments) },
+            color = highColor,
+            style = stroke,
+        )
+        drawPath(
+            path = Path().apply { appendMonotoneCubicSegments(lowSegments) },
+            color = lowColor,
+            style = stroke,
+        )
+        daily.forEachIndexed { index, day ->
+            val selected = index == selectedIndex
+            val radius = (if (selected) 4f else 2.5f).dp.toPx()
+            drawCircle(color = highColor, radius = radius, center = Offset(xOf(index), yOf(day.highValue)))
+            drawCircle(color = lowColor, radius = radius, center = Offset(xOf(index), yOf(day.lowValue)))
         }
     }
 }

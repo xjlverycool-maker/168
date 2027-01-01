@@ -2,10 +2,12 @@
 
 package com.trackr.feature.weather
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -19,7 +21,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -30,7 +38,8 @@ import kotlinx.collections.immutable.ImmutableList
  * “昨天 · 今天 · 明天”三日横向对比卡片：
  * - 利用 `begin = now - 86400` 返回的昨日数据，突出今日/明日相对昨日的最高温、最低温变化；
  * - 三日共用同一温度刻度，用 [TemperatureRangeBar] 直观呈现升降温；
- * - 今天列使用 primaryContainer 高亮，昨日 / 明日使用 surfaceContainerLow。
+ * - 今天列使用 primaryContainer 高亮，昨日 / 明日使用 surfaceContainerLow；
+ * - 卡片底部叠加最高/最低双线走势与半透明温度带，与温度条共用温标，突出三日升降趋势。
  */
 @Composable
 fun ThreeDayComparisonCard(
@@ -165,6 +174,68 @@ fun ThreeDayComparisonCard(
                     }
                 }
             }
+            if (days.size >= 2) {
+                ThreeDayTrendChart(
+                    days = days,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(64.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ThreeDayTrendChart(
+    days: ImmutableList<ThreeDayPointUi>,
+    modifier: Modifier = Modifier,
+) {
+    val highColor = MaterialTheme.colorScheme.primary
+    val lowColor = MaterialTheme.colorScheme.tertiary
+    val bandColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)
+    val (minTemp, span) = temperatureScale(days.flatMap { listOf(it.lowValue, it.highValue) })
+    Canvas(
+        modifier = modifier
+            .clearAndSetSemantics {}
+            .testTag("weather_three_day_trend"),
+    ) {
+        val pad = 6.dp.toPx()
+        val usable = (size.height - pad * 2f).coerceAtLeast(1f)
+        fun yOf(value: Double): Float = pad + usable * (1f - normalizeTemperature(value, minTemp, span))
+        fun xOf(index: Int): Float = size.width * (index + 0.5f) / days.size
+        val highPoints = days.mapIndexed { i, day -> ChartPoint(xOf(i), yOf(day.highValue)) }
+        val lowPoints = days.mapIndexed { i, day -> ChartPoint(xOf(i), yOf(day.lowValue)) }
+        val highSegments = monotoneCubicSegments(highPoints)
+        val lowSegments = monotoneCubicSegments(lowPoints)
+
+        if (highSegments.isNotEmpty() && lowSegments.isNotEmpty()) {
+            val bandPath = Path().apply {
+                appendMonotoneCubicSegments(highSegments)
+                appendMonotoneCubicSegmentsReversed(lowSegments)
+                close()
+            }
+            drawPath(path = bandPath, color = bandColor)
+            val stroke = Stroke(
+                width = 2.dp.toPx(),
+                cap = StrokeCap.Round,
+                join = StrokeJoin.Round,
+            )
+            drawPath(
+                path = Path().apply { appendMonotoneCubicSegments(highSegments) },
+                color = highColor,
+                style = stroke,
+            )
+            drawPath(
+                path = Path().apply { appendMonotoneCubicSegments(lowSegments) },
+                color = lowColor,
+                style = stroke,
+            )
+        }
+        days.forEachIndexed { index, day ->
+            val radius = (if (day.role == ThreeDayRole.TODAY) 4f else 3f).dp.toPx()
+            drawCircle(color = highColor, radius = radius, center = Offset(xOf(index), yOf(day.highValue)))
+            drawCircle(color = lowColor, radius = radius, center = Offset(xOf(index), yOf(day.lowValue)))
         }
     }
 }
